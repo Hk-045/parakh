@@ -95,6 +95,8 @@ const publishInput = z.object({
   cohort_ids: z.array(z.string().uuid()).min(1, 'Pick at least one cohort.'),
   deadline: z.string().datetime({ offset: true, message: 'Pick a deadline.' }),
   late_policy: z.enum(['none', 'penalty', 'hard']),
+  /** GitHub only: a missing deployed URL is flagged for faculty. Off: it is only a suggestion. */
+  deployment_required: z.boolean().optional().default(false),
 });
 
 const isUuid = (id: string) => z.string().uuid().safeParse(id).success;
@@ -454,6 +456,7 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
         JSON.stringify({
           ...(sqlRun ? { sql_check: sqlRun.check } : {}),
           type_notes: draft.type_notes,
+          deployment_required: draft.submission_type === 'github' && body.deployment_required,
           // Non-SQL tasks live here; SQL questions go to sql_questions.
           questions: draft.submission_type === 'sql' ? [] : draft.questions.map((q, i) => ({ label: `Q${i + 1}`, prompt: q.prompt })),
         }),

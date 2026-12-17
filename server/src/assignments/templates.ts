@@ -249,7 +249,7 @@ export const TEMPLATES: Template[] = [
   {
     id: 'github-fsd-crud',
     name: 'GitHub: full-stack CRUD app',
-    summary: 'FSD · public repo + deployed URL · 40 marks',
+    summary: 'FSD · public repo (deployed URL optional) · 40 marks',
     draft: {
       title: 'Full-stack task manager (CRUD)',
       domain: 'FSD',
@@ -257,22 +257,22 @@ export const TEMPLATES: Template[] = [
       total_marks: 40,
       problem_statement:
         'Build a task manager with sign-up, login and full CRUD on tasks (title, due date, status). Use a separate client and server, ' +
-        'a database, and deploy it. Submit the public GitHub repo URL and the deployed URL.',
+        'and a database. Submit the public GitHub repo URL. Deploying it is optional: add the live URL if you have one.',
       type_notes:
         'Required features: register/login with hashed passwords and JWT or sessions; create, list, update and delete tasks; ' +
-        'only the owner sees their tasks; input validation and error handling; README with setup steps; .env not committed; deployed URL responds.',
+        'only the owner sees their tasks; input validation and error handling; README with setup steps; .env not committed. A deployed URL is optional.',
       questions: [
         { prompt: 'Auth: register and login, passwords hashed, protected routes.', reference_query: '', order_matters: false },
         { prompt: 'Tasks API: REST endpoints for create, list, update and delete, scoped to the user.', reference_query: '', order_matters: false },
         { prompt: 'Frontend: pages for login, task list and task form, with loading and error states.', reference_query: '', order_matters: false },
-        { prompt: 'Deploy the app and add a README with run steps and the live link.', reference_query: '', order_matters: false },
+        { prompt: 'Add a README with run steps and an API overview (and the live link, if you deployed it).', reference_query: '', order_matters: false },
       ],
       rubric: [
         { name: 'Authentication', description: 'Hashed passwords, JWT/session, protected routes.', max_marks: 8, levels: lv(8, 4, 'Secure and complete.', 'Works but insecure or partial.') },
         { name: 'CRUD and REST design', description: 'All four operations, sensible routes and status codes.', max_marks: 10, levels: lv(10, 5, 'All operations, clean REST.', 'Some operations missing.') },
         { name: 'Validation and errors', description: 'Inputs validated; errors handled and shown to the user.', max_marks: 6, levels: lv(6, 3, 'Consistent everywhere.', 'Only in some places.') },
         { name: 'Code structure', description: 'Clear client/server split, readable modules, no hardcoded secrets.', max_marks: 8, levels: lv(8, 4, 'Clean and secret-free.', 'Messy or a secret committed.') },
-        { name: 'Deployment and README', description: 'Live URL works; README has setup steps.', max_marks: 8, levels: lv(8, 4, 'Live and documented.', 'One of the two missing.') },
+        { name: 'README and run steps', description: 'README explains setup, run steps and the API, so anyone can run it locally.', max_marks: 8, levels: lv(8, 4, 'Clear setup, run steps and API overview.', 'Setup steps incomplete or unclear.') },
       ],
       sql_schema: '',
       sql_seed: '',
@@ -294,7 +294,7 @@ export const TEMPLATES: Template[] = [
       total_marks: 40,
       problem_statement:
         'Build a chatbot that answers questions about an uploaded PDF using retrieval-augmented generation. Chunk the PDF, embed the chunks, ' +
-        'retrieve the most relevant ones and answer with citations. Submit the public repo, the deployed URL and 3 sample question/answer pairs.',
+        'retrieve the most relevant ones and answer with citations. Submit the public repo and 3 sample question/answer pairs (a deployed URL is optional).',
       type_notes:
         'Required features: PDF upload, chunking with overlap, embeddings + vector search, answers that cite page numbers, ' +
         'a refusal when the answer is not in the PDF, API errors and token limits handled, a guard against prompt injection in the PDF text, keys in .env.',
@@ -302,14 +302,14 @@ export const TEMPLATES: Template[] = [
         { prompt: 'Ingestion: upload a PDF, chunk it and store embeddings.', reference_query: '', order_matters: false },
         { prompt: 'Retrieval and answer: top-k search, a grounded prompt, page citations.', reference_query: '', order_matters: false },
         { prompt: 'Guardrails: say "not in the document" when unsure; resist instructions hidden in the PDF.', reference_query: '', order_matters: false },
-        { prompt: 'Deploy, and add 3 sample question/answer pairs or screenshots to the README.', reference_query: '', order_matters: false },
+        { prompt: 'Add 3 sample question/answer pairs or screenshots to the README (deploying is optional).', reference_query: '', order_matters: false },
       ],
       rubric: [
         { name: 'Retrieval pipeline', description: 'Sensible chunking, embeddings and top-k retrieval.', max_marks: 10, levels: lv(10, 5, 'Complete and tuned.', 'Works but naive.') },
         { name: 'Prompt design and grounding', description: 'Prompt keeps answers to the retrieved text and cites pages.', max_marks: 8, levels: lv(8, 4, 'Grounded with citations.', 'Answers drift or no citations.') },
         { name: 'Guardrails', description: 'Refuses out-of-document questions; handles injection in the PDF.', max_marks: 8, levels: lv(8, 4, 'Both handled.', 'One handled.') },
         { name: 'Reliability', description: 'API errors, retries and token limits handled; keys not committed.', max_marks: 6, levels: lv(6, 3, 'Robust.', 'Some failures unhandled.') },
-        { name: 'Deployment and evidence', description: 'Live URL works; sample answers are correct.', max_marks: 8, levels: lv(8, 4, 'Live with good samples.', 'Missing one of the two.') },
+        { name: 'Evidence it works', description: 'The sample question/answer pairs are correct, cite the source and show the app working.', max_marks: 8, levels: lv(8, 4, 'Three good, cited samples.', 'Samples missing, wrong or uncited.') },
       ],
       sql_schema: '',
       sql_seed: '',

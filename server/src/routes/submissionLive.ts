@@ -49,11 +49,14 @@ submissionLiveRouter.get('/submissions/:id/events', requireAuth, async (req, res
     [s.id, afterRaw],
   );
   const student = req.user!.role === 'student';
+  // Per-question check results (Q1 ✓ / Q4 ×) stay with faculty until release: resubmitting is
+  // allowed, and the ticks would let a student guess the expected answer.
+  const visible = student && s.status !== 'released' ? rows.filter((e) => e.stage !== 'verify_detail') : rows;
   res.json({
     status: s.status,
     is_latest: s.is_latest,
     manual_review_reason: s.manual_review_reason && (student ? studentSafe(s.manual_review_reason) : s.manual_review_reason),
-    events: student ? rows.map((e) => ({ ...e, level: e.stage === 'eval_paused' ? 'info' : e.level, message: forStudent(e) })) : rows,
+    events: student ? visible.map((e) => ({ ...e, level: e.stage === 'eval_paused' ? 'info' : e.level, message: forStudent(e) })) : rows,
   });
 });
 
@@ -67,7 +70,7 @@ submissionLiveRouter.get('/faculty/submissions/:id', requireAuth, requireRole('f
             a.id as assignment_id, a.title as assignment_title, a.deadline,
             (select json_build_object('status', j.status, 'attempts', j.attempts, 'last_error', j.last_error, 'updated_at', j.updated_at)
                from public.jobs j where j.submission_id = s.id order by j.created_at desc limit 1) as job,
-            b.type as bundle_type, b.bundle, b.size_bytes, b.ms,
+            b.type as bundle_type, b.bundle, b.size_bytes, b.ms, b.checks,
             (select json_build_object('ai_result', e.ai_result, 'total_ai', e.total_ai, 'penalty_applied', e.penalty_applied, 'confidence', e.confidence,
                                       'badge', e.badge, 'flags', e.flags, 'ingestion_report', e.ingestion_report, 'model', e.model,
                                       'input_tokens', e.input_tokens, 'output_tokens', e.output_tokens, 'cache_read_tokens', e.cache_read_tokens,
@@ -83,10 +86,11 @@ submissionLiveRouter.get('/faculty/submissions/:id', requireAuth, requireRole('f
     [s.id],
   );
   const r = rows[0];
-  const { bundle, bundle_type, size_bytes, ms, file_paths, ...rest } = r;
+  const { bundle, bundle_type, size_bytes, ms, file_paths, checks, ...rest } = r;
   res.json({
     ...rest,
     files: ((file_paths ?? []) as { name: string; size: number; mime: string }[]).map((f, index) => ({ index, name: f.name, size: f.size, mime: f.mime })),
     evidence: bundle ? { size_bytes, ms, ...bundleFacts(bundle_type, bundle) } : null,
+    sql_check: checks?.sql ?? null,
   });
 });

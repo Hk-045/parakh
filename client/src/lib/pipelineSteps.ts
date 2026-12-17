@@ -94,7 +94,8 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
       started: !!first('verify_started'),
       optional: true,
       at: verifyDone?.created_at,
-      detail: verifyDone?.message,
+      detail: verifyDone?.message.replace(/^Verified with code · /, ''),
+      // Per-question results (Q1 ✓ / Q4 ×) reach students only after release: the API holds them back.
       items: all('verify_detail').map((e) => e.message),
       hint: aiFinished ? 'Not run for this type yet' : 'Up next: your answers are compared with the expected results',
       runningText: type === 'sql' ? 'Running each query and comparing it with the expected result' : 'Checking formulas, typed numbers and charts',

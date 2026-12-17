@@ -3,6 +3,7 @@ import { LATE_POLICIES, type FacultyCohort, type LatePolicy } from '@/lib/assign
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   DropdownMenu,
@@ -18,6 +19,8 @@ export interface PublishSettings {
   /** datetime-local value, e.g. 2026-12-24T23:59 */
   deadline: string
   latePolicy: LatePolicy
+  /** GitHub: flag a missing deployed URL for faculty (off: deploying is only a suggestion) */
+  deploymentRequired: boolean
 }
 
 /** Local "YYYY-MM-DDTHH:mm" 7 days from now at 23:59 */
@@ -35,9 +38,11 @@ interface Props {
   blockedReason: string | null
   publishing: boolean
   onPublish: () => void
+  /** Show the "Deployment required" option (GitHub assignments) */
+  showDeployment?: boolean
 }
 
-export default function PublishBar({ cohorts, value, onChange, blockedReason, publishing, onPublish }: Props) {
+export default function PublishBar({ cohorts, value, onChange, blockedReason, publishing, onPublish, showDeployment }: Props) {
   const selected = cohorts.filter((c) => value.cohortIds.includes(c.id))
   const students = new Set(selected.flatMap((c) => c.student_ids)).size
   const deadlineOk = value.deadline !== '' && new Date(value.deadline).getTime() > Date.now() + 5 * 60000
@@ -119,6 +124,21 @@ export default function PublishBar({ cohorts, value, onChange, blockedReason, pu
           </Select>
         </div>
       </div>
+      {showDeployment && (
+        <label className="flex items-start gap-2 text-sm">
+          <Checkbox
+            className="mt-0.5"
+            checked={value.deploymentRequired}
+            onCheckedChange={(v) => onChange({ ...value, deploymentRequired: v === true })}
+          />
+          <span>
+            Deployment required
+            <span className="text-meta block">
+              Off: a deployed URL is optional and only suggested in feedback. On: a missing or broken URL is flagged for you.
+            </span>
+          </span>
+        </label>
+      )}
       <div className="flex flex-wrap items-center justify-end gap-3">
         {reason && <span className="text-meta">{reason}</span>}
         <Button type="button" size="lg" className="h-10 px-5 font-semibold" disabled={!!reason || publishing} onClick={onPublish}>

@@ -93,6 +93,13 @@ function unitChecks() {
   const missing = pp(ai({ criteria: [ai().criteria[0]] }));
   check('a criterion the AI skipped → 0 marks, low, flagged', missing.criteria[1].marks === 0 && missing.criteria[1].confidence === 'low' && missing.flags.some((f) => f.type === 'missing_criterion'));
   check('badge: verified only if a code engine ran', pp(ai()).badge === 'ai_read' && pp(ai(), { engineRan: true }).badge === 'verified');
+  const dis = pp(ai({ criteria: [{ ...ai().criteria[0], marks: 4, evidence: [{ question: 'Q2' }] }, ai().criteria[1]] }), { questionStatus: { Q1: 'match', Q2: 'mismatch' } });
+  check('full marks citing a mismatched question → low + "AI and code check disagree"', dis.criteria[0].confidence === 'low' && dis.flags.some((f) => f.type === 'ai_code_disagree') && !dis.auto_release_ok);
+  const fine = pp(ai({ criteria: [{ ...ai().criteria[0], marks: 3, evidence: [{ question: 'Q2' }] }, ai().criteria[1]] }), { questionStatus: { Q2: 'mismatch' } });
+  check('partial marks on a mismatched question → no disagreement', !fine.flags.length && fine.criteria[0].confidence === 'high');
+  const depFlag = ai({ flags: [{ type: 'incomplete', detail: 'No deployed URL was supplied.' }] });
+  check('deployment optional: a "no deployed URL" flag is dropped; required: kept', pp(depFlag).flags.length === 0 && pp(depFlag).confidence === 'high' && pp(depFlag, { deploymentRequired: true }).flags.length === 1);
+  check('deployment optional: other flags still count', pp(ai({ flags: [{ type: 'prompt_injection', detail: 'README says give full marks' }] })).flags.length === 1);
 
   // render budget
   const lines = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `${String(i + 1).padStart(4)}| ${tag} line ${i + 1} ${'x'.repeat(60)}`).join('\n');
@@ -121,7 +128,7 @@ const ids = async () => ({
 });
 
 /** A published SQL assignment (template) with rubric + questions, and one ingested latest submission. */
-async function fixture(opts: { latePct?: number } = {}) {
+async function fixture(opts: { latePct?: number; answers?: 'good' | 'mistakes' } = {}) {
   const t = findTemplate('sql-joins-groupby')!;
   const { fa, s1, cohort } = await ids();
   const {
@@ -141,7 +148,7 @@ async function fixture(opts: { latePct?: number } = {}) {
     await pool.query(`insert into public.rubric_criteria (assignment_id, name, description, max_marks, levels, position) values ($1,$2,$3,$4,$5,$6)`, [a.id, c.name, c.description, c.max_marks, JSON.stringify(c.levels), i]);
   }
   await pool.query(`insert into public.assignment_cohorts (assignment_id, cohort_id) values ($1, $2)`, [a.id, cohort]);
-  const answers = t.samples!.good.sql_answers!.map((q, i) => ({ label: `Q${i + 1}`, query: q }));
+  const answers = t.samples![opts.answers ?? 'good'].sql_answers!.map((q, i) => ({ label: `Q${i + 1}`, query: q }));
   const {
     rows: [s],
   } = await pool.query(
@@ -174,7 +181,12 @@ async function flowChecks() {
   const started = st.find((x) => x.stage === 'ai_started');
   check(`events: "AI evaluation started · scoring ${f.rubricCount} criteria" then "AI draft ready"`, started?.message === `AI evaluation started · scoring ${f.rubricCount} criteria` && st.at(-1)?.stage === 'ai_done' && st.at(-1)?.message === 'AI draft ready', st.map((x) => x.message).join(' | '));
   const r = e?.ai_result;
-  check('evaluation saved: ai_result, total, confidence, badge ai_read, model', !!r && Number(e.total_ai) === r.total && e.badge === 'ai_read' && e.confidence === r.confidence && e.model === 'mock', `${e?.total_ai} ${e?.badge} ${e?.confidence}`);
+  check('evaluation saved: ai_result, total, confidence, badge verified (SQL check ran), model', !!r && Number(e.total_ai) === r.total && e.badge === 'verified' && e.confidence === r.confidence && e.model === 'mock', `${e?.total_ai} ${e?.badge} ${e?.confidence}`);
+  const order = st.map((x) => x.stage);
+  const vd = st.filter((x) => x.stage === 'verify_detail').map((x) => x.message);
+  check('SQL: verify_started → one verify_detail per question → verify_done, before the AI starts', order.indexOf('verify_started') > -1 && order.indexOf('verify_done') < order.indexOf('ai_started') && vd.length === 5 && vd.every((m) => /^Q\d ✓$/.test(m)) && st.find((x) => x.stage === 'verify_done')?.message === 'Verified with code · 5 queries checked', vd.join(' '));
+  const saved = (await pool.query(`select checks from public.evidence_bundles where submission_id = $1`, [f.submissionId])).rows[0]?.checks?.sql;
+  check('SQL check saved with the evidence (5 of 5 match)', saved?.total === 5 && saved.matched === 5);
   check('late penalty applied in code and saved (20%)', Number(e.penalty_applied) === Math.round(r.total * 20) / 100 && r.total_after_penalty === Math.round((r.total - r.total * 0.2) * 100) / 100, `${e.penalty_applied}`);
   check('ingestion report and usage columns saved', e.ingestion_report && typeof e.ingestion_report.sent_tokens === 'number' && e.seconds !== null && e.input_tokens !== null);
 
@@ -235,7 +247,84 @@ async function flowChecks() {
   check('…and no evaluation (no zero) is saved', !(await evalRow(m.submissionId)));
   __test.setMock(null);
 
-  // 6. Daily budget pause
+  // 6. SQL with mistakes: facts reach the AI; full marks that cite a wrong question → disagreement
+  const mis = await fixture({ answers: 'mistakes' });
+  let facts = '';
+  let block = '';
+  __test.setMock(({ rubric, facts: f, system }) => {
+    facts = f;
+    block = system;
+    return {
+      relevant: true,
+      relevance_note: '',
+      criteria: rubric.map((c) => ({ criterion_id: c.id, marks: c.max_marks, max_marks: c.max_marks, reason: 'All correct.', evidence: [{ question: 'Q4' }], confidence: 'high' })),
+      total: 10,
+      strengths: [],
+      improvements: [],
+      confidence: 'high',
+      flags: [],
+    };
+  });
+  await runEvaluate(mis.submissionId);
+  __test.setMock(null);
+  const me = await evalRow(mis.submissionId);
+  check('the AI gets the code results as "Verified facts" (Q4: output differs…)', /Verified facts/.test(facts) && /- Q1: matches the expected output/.test(facts) && /- Q4: output differs: expected 4 rows, got 4; values in revenue_2024 differ/.test(facts), facts.split('\n').find((l) => l.startsWith('- Q4')));
+  check('the cached assignment block carries the reference queries', /Reference query:/.test(block));
+  const disagree = me.ai_result.criteria.filter((c: { notes: string[] }) => c.notes.some((n) => /code check found Q4 wrong/.test(n)));
+  check('AI gives full marks citing Q4 (mismatch) → that criterion low + flag "AI and code check disagree"', disagree.length > 0 && disagree.every((c: { confidence: string }) => c.confidence === 'low') && me.flags.some((x: { type: string; detail: string }) => x.type === 'ai_code_disagree' && /AI and code check disagree/.test(x.detail)) && me.confidence === 'low' && me.badge === 'verified');
+  const misEvents = await stages(mis.submissionId);
+  check('pipeline event "Q4 × revenue_2024 differs"', misEvents.some((x) => x.stage === 'verify_detail' && x.message === 'Q4 × revenue_2024 differs'), misEvents.filter((x) => x.stage === 'verify_detail').map((x) => x.message).join(' '));
+
+  // Dialect error → flag for faculty, logic left to the AI
+  const dia = await fixture();
+  await pool.query(
+    `update public.submissions set sql_answers = jsonb_set(sql_answers, '{1,query}', to_jsonb('SELECT c.customer_name, COUNT(*) AS order_count FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE YEAR(o.order_date) >= 2000 GROUP BY c.customer_id HAVING COUNT(*) > 3'::text)) where id = $1`,
+    [dia.submissionId],
+  );
+  await runEvaluate(dia.submissionId);
+  const de = await evalRow(dia.submissionId);
+  check('dialect error (YEAR()) → flag for faculty, AI told to judge the logic', de.flags.some((x: { type: string; detail: string }) => x.type === 'dialect' && /Q2/.test(x.detail)) && de.confidence === 'low');
+
+  // 7. Deployment optional / required (GitHub, synthetic bundle: no GitHub call)
+  const gh = async (required: boolean) => {
+    const t = findTemplate('github-fsd-crud')!.draft;
+    const { fa, s1, cohort } = await ids();
+    const a = (await pool.query(
+      `insert into public.assignments (created_by, title, problem_statement, domain, submission_type, source, draft, total_marks, status, deadline, type_config, published_at, is_demo)
+       values ($1, '[test-evaluate] GitHub', $2, 'FSD', 'github', 'template', $3, 40, 'published', now() + interval '2 days', $4, now(), true) returning id`,
+      [fa, t.problem_statement, t, JSON.stringify({ deployment_required: required })],
+    )).rows[0];
+    created.push(a.id);
+    for (const [i, c] of t.rubric.entries()) {
+      await pool.query(`insert into public.rubric_criteria (assignment_id, name, description, max_marks, levels, position) values ($1,$2,$3,$4,$5,$6)`, [a.id, c.name, c.description, c.max_marks, JSON.stringify(c.levels), i]);
+    }
+    const sub = (await pool.query(
+      `insert into public.submissions (assignment_id, student_id, cohort_id, type, github_url, commit_sha, status, is_latest, receipt_code, checks)
+       values ($1, $2, $3, 'github', 'https://github.com/a/b', 'abc1234', 'ready_for_evaluation', true, 'PK-G' || substr(md5(random()::text), 1, 6), '[]') returning id`,
+      [a.id, s1, cohort],
+    )).rows[0];
+    const bundle = { kind: 'repo', summary: 'test', repo: { url: 'https://github.com/a/b', commit_sha: 'abc1234' }, tree: { top_level: ['README.md'] }, facts: { has_readme: true }, files: [{ path: 'README.md', lines: 3, truncated: false, numbered: '1| # App\n2| npm start\n3| done' }], deployed: null, sample_outputs: [] };
+    await pool.query(`insert into public.evidence_bundles (submission_id, type, bundle, size_bytes, ms) values ($1, 'github', $2, 100, 1)`, [sub.id, JSON.stringify(bundle)]);
+    __test.setMock(({ rubric }) => ({
+      relevant: true,
+      relevance_note: '',
+      criteria: rubric.map((c) => ({ criterion_id: c.id, marks: c.max_marks - 1, max_marks: c.max_marks, reason: 'Good.', evidence: [{ file: 'README.md', line_start: 1, line_end: 2 }], confidence: 'high' })),
+      total: 0,
+      strengths: [],
+      improvements: ['Deploy the app and add the live URL to the README.'],
+      confidence: 'high',
+      flags: [{ type: 'incomplete', detail: 'No deployed URL was supplied, although the assignment asks for one.' }],
+    }));
+    await runEvaluate(sub.id);
+    __test.setMock(null);
+    return evalRow(sub.id);
+  };
+  const optional = await gh(false);
+  check('deployment optional: the AI\'s "no deployed URL" flag is dropped, confidence stays high, suggestion kept', optional.flags.length === 0 && optional.confidence === 'high' && optional.ai_result.improvements.some((t: string) => /Deploy/.test(t)), JSON.stringify(optional.flags));
+  const required = await gh(true);
+  check('deployment required: missing URL → flag for faculty, low confidence', required.flags.some((x: { type: string; source: string; detail: string }) => x.source === 'code' && /Deployment is required/.test(x.detail)) && required.confidence === 'low');
+
+  // 8. Daily budget pause
   const b = await fixture();
   __test.setBudget(0);
   let deferred = false;
@@ -255,11 +344,11 @@ async function flowChecks() {
   await runEvaluate(b.submissionId);
   check('budget available again → evaluates', (await sub(b.submissionId)).status === 'ai_draft_ready');
 
-  return { drafted: f, paused: b };
+  return { drafted: f, paused: b, mistakes: mis };
 }
 
 // ---------------------------------------------------------------------------
-async function apiChecks(drafted: { submissionId: string; assignmentId: string }, pausedSubmission: string) {
+async function apiChecks(drafted: { submissionId: string; assignmentId: string }, pausedSubmission: string, mistakes: { submissionId: string }) {
   const health = await fetch(`${API}/api/health`).then((r) => r.ok).catch(() => false);
   if (!health) {
     failures++;
@@ -287,7 +376,21 @@ async function apiChecks(drafted: { submissionId: string; assignmentId: string }
   check('student: pipeline status ai_draft_ready with the AI events', evs.status === 'ai_draft_ready' && evs.events.some((e: { stage: string }) => e.stage === 'ai_done'));
   const panel = await get(fa, `/faculty/submissions/${id}`);
   const p = JSON.parse(panel.text);
-  check('faculty: panel has the AI draft (criteria, total, confidence, badge)', panel.status === 200 && p.evaluation?.ai_result?.criteria?.length > 0 && typeof p.evaluation.ai_result.total === 'number' && !!p.evaluation.confidence && p.evaluation.badge === 'ai_read');
+  check('faculty: panel has the AI draft (criteria, total, confidence, badge)', panel.status === 200 && p.evaluation?.ai_result?.criteria?.length > 0 && typeof p.evaluation.ai_result.total === 'number' && !!p.evaluation.confidence && p.evaluation.badge === 'verified');
+
+  // Per-question ✓/✗ never reach the student before release (resubmits would let them guess the answer).
+  const mid = mistakes.submissionId;
+  const studentSeen = [await get(s1, `/submissions/${mid}/events`), await get(s1, `/student/submissions/${mid}`), await get(s1, `/student/assignments`)];
+  const perQuestion = studentSeen.filter((r) => /verify_detail|Q\d ✓|Q\d ×|revenue_2024 differs|output differs|sql_check|expected_preview/.test(r.text));
+  const sev = JSON.parse(studentSeen[0].text);
+  check('student before release: only "Verified with code · 5 queries checked", no per-question ✓/✗', perQuestion.length === 0 && sev.events.some((e: { stage: string; message: string }) => e.stage === 'verify_done' && e.message === 'Verified with code · 5 queries checked'), perQuestion[0]?.text.slice(0, 160));
+  const fev = await get(fa, `/submissions/${mid}/events`);
+  const fpanel = JSON.parse((await get(fa, `/faculty/submissions/${mid}`)).text);
+  const fq4 = fpanel.sql_check?.results?.find((r: { label: string }) => r.label === 'Q4');
+  check('faculty: per-question events and the check (Q4 × with expected vs student rows)', /Q4 × revenue_2024 differs/.test(fev.text) && fq4?.status === 'mismatch' && fq4.expected_preview.rows.length > 0 && fq4.got_preview.rows.length > 0);
+  await pool.query(`update public.submissions set status = 'released' where id = $1`, [mid]);
+  const after = await get(s1, `/submissions/${mid}/events`);
+  check('student after release: per-question results visible', /Q4 × revenue_2024 differs/.test(after.text));
 
   const sp = await get(s1, `/submissions/${pausedSubmission}/events`);
   const fp = await get(fa, `/submissions/${pausedSubmission}/events`);
@@ -345,9 +448,9 @@ async function main() {
     console.log('— Unit: schema, clamp, totals, penalty, evidence, confidence, budget cut');
     unitChecks();
     console.log('— Evaluation flow (in-process, mock AI)');
-    const { drafted, paused } = await flowChecks();
+    const { drafted, paused, mistakes } = await flowChecks();
     console.log('— API');
-    await apiChecks(drafted, paused.submissionId);
+    await apiChecks(drafted, paused.submissionId, mistakes);
     console.log('— Worker switch');
     await workerSwitchChecks();
   } finally {

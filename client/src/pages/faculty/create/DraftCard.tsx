@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, Loader2, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { DOMAINS, type Domain } from '@/lib/types'
-import { TYPE_LABEL, type DraftDoc, type Question, type QuestionCheckState } from '@/lib/assignments'
+import { TYPE_LABEL, hasOuterOrderBy, type DraftDoc, type Question, type QuestionCheckState } from '@/lib/assignments'
 import StatusBadge from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -164,13 +164,19 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
                       id={`d-ref-${i}`}
                       rows={Math.min(8, Math.max(3, q.reference_query.split('\n').length))}
                       value={q.reference_query}
-                      onChange={(e) => setQ(i, { reference_query: e.target.value })}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        // Keep "Row order matters" on its default (ORDER BY at the end) unless faculty changed it.
+                        const onDefault = q.order_matters === hasOuterOrderBy(q.reference_query)
+                        setQ(i, onDefault ? { reference_query: v, order_matters: hasOuterOrderBy(v) } : { reference_query: v })
+                      }}
                       spellCheck={false}
                       className="font-mono text-[13px]"
                     />
                     <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
                       <Checkbox checked={q.order_matters} onCheckedChange={(v) => setQ(i, { order_matters: v === true })} />
                       Row order matters
+                      <span className="text-xs">(on by default when the query ends with ORDER BY)</span>
                     </label>
                     {checks?.[i] && <QueryCheckView state={checks[i]} />}
                   </div>

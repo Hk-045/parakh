@@ -131,7 +131,12 @@ async function apiChecks() {
   check('no login → 401', (await get(null, `/submissions/${id}/events`)).status === 401);
   check('a random id → 404', (await get(s1, `/submissions/00000000-0000-4000-8000-000000000000/events`)).status === 404);
   const faEv = await get(fa, `/submissions/${id}/events`);
-  check("the assignment's faculty sees the events", faEv.status === 200 && json(faEv).events.length === done.events.length);
+  const facultyEvents = json(faEv).events as { stage: string }[];
+  check(
+    "the assignment's faculty sees the events, plus the per-question SQL results the student doesn't get before release",
+    faEv.status === 200 && facultyEvents.length === done.events.length + 5 && facultyEvents.filter((e) => e.stage === 'verify_detail').length === 5 && !done.events.some((e: { stage: string }) => e.stage === 'verify_detail'),
+    `${facultyEvents.length} vs ${done.events.length}`,
+  );
 
   // Cursor
   const ids = (done.events as { id: number }[]).map((e) => e.id);

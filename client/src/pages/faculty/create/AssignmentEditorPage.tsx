@@ -97,7 +97,7 @@ export default function AssignmentEditorPage() {
   useEffect(() => {
     if (!settings && doc && cohorts.data) {
       const same = cohorts.data.filter((c) => c.domain === doc.domain).map((c) => c.id)
-      setSettings({ cohortIds: same, deadline: defaultDeadline(), latePolicy: 'penalty' })
+      setSettings({ cohortIds: same, deadline: defaultDeadline(), latePolicy: 'penalty', deploymentRequired: false })
     }
   }, [settings, doc, cohorts.data])
 
@@ -291,6 +291,7 @@ export default function AssignmentEditorPage() {
           cohort_ids: settings.cohortIds,
           deadline: new Date(settings.deadline).toISOString(),
           late_policy: settings.latePolicy,
+          deployment_required: doc.submission_type === 'github' && settings.deploymentRequired,
         }),
       })
       toast.success(`Published to ${r.students} students`)
@@ -447,6 +448,7 @@ export default function AssignmentEditorPage() {
                   blockedReason={blockedReason}
                   publishing={publishing}
                   onPublish={publish}
+                  showDeployment={doc?.submission_type === 'github'}
                 />
               ) : (
                 <Skeleton className="h-16 w-full" />

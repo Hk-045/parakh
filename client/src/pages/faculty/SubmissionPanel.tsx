@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -32,6 +32,7 @@ interface Detail {
   files: { index: number; name: string; size: number }[]
   evidence: { size_bytes: number; ms: number; summary: string; facts: { label: string; value: string; tone?: 'warning' }[] } | null
   evaluation: Evaluation | null
+  sql_check: SqlCheck | null
 }
 
 type Confidence = 'high' | 'medium' | 'low'
@@ -171,6 +172,8 @@ function PanelBody({ id }: { id: string }) {
               </div>
             )}
 
+            {d.sql_check && <SqlChecks check={d.sql_check} />}
+
             {d.evaluation?.ai_result ? (
               <AiDraft ev={d.evaluation} />
             ) : (
@@ -301,5 +304,112 @@ function AiDraft({ ev }: { ev: Evaluation }) {
         {ev.ingestion_report?.cut_ratio ? ` · ${Math.round(ev.ingestion_report.cut_ratio * 100)}% of the work did not fit the AI's budget` : ''}
       </p>
     </section>
+  )
+}
+
+type CheckStatus = 'match' | 'mismatch' | 'error' | 'dialect_error' | 'empty'
+interface QuestionCheck {
+  label: string
+  status: CheckStatus
+  summary: string
+  chip: string
+  expected_rows: number
+  got_rows: number | null
+  error?: string
+  expected_preview: { columns: string[]; rows: unknown[][] }
+  got_preview: { columns: string[]; rows: unknown[][] } | null
+  order_matters: boolean
+}
+interface SqlCheck {
+  total: number
+  matched: number
+  results: QuestionCheck[]
+}
+
+/** Code check per question: chips, and one question's output next to the expected output. */
+function SqlChecks({ check }: { check: SqlCheck }) {
+  const firstWrong = check.results.find((r) => r.status !== 'match')
+  const [open, setOpen] = useState<string | null>(firstWrong?.label ?? null)
+  const sel = check.results.find((r) => r.label === open)
+  return (
+    <section className="flex flex-col gap-2" aria-label="Verified with code">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[13px] font-semibold">Verified with code</h3>
+        <span className="text-meta tabular-nums">
+          {check.matched} of {check.total} match the expected output
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5" role="tablist">
+        {check.results.map((r) => (
+          <button
+            key={r.label}
+            type="button"
+            role="tab"
+            aria-selected={open === r.label}
+            onClick={() => setOpen(open === r.label ? null : r.label)}
+            className={cn(
+              'rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              open === r.label && 'ring-2 ring-primary/40',
+            )}
+          >
+            <StatusBadge
+              label={`${r.label} ${r.status === 'match' ? '✓' : r.chip}`}
+              tone={r.status === 'match' ? 'success' : r.status === 'empty' ? 'neutral' : 'warning'}
+              className="cursor-pointer"
+            />
+          </button>
+        ))}
+      </div>
+      {sel && (
+        <div className="flex flex-col gap-2 rounded-lg border p-3">
+          <p className="text-sm">
+            <span className="font-semibold">{sel.label}:</span> {sel.summary}
+            {sel.order_matters && <span className="text-meta"> Row order is checked.</span>}
+          </p>
+          {sel.status !== 'empty' && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <MiniTable title={`Expected (${sel.expected_rows} rows)`} data={sel.expected_preview} />
+              {sel.got_preview ? (
+                <MiniTable title={`Student (${sel.got_rows} rows)`} data={sel.got_preview} />
+              ) : (
+                <div className="text-meta rounded border border-dashed p-2">No output: {sel.error ?? 'the query did not run.'}</div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function MiniTable({ title, data }: { title: string; data: { columns: string[]; rows: unknown[][] } }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-meta mb-1">{title}</div>
+      <div className="overflow-x-auto rounded border">
+        <table className="w-full font-mono text-[11px] tabular-nums">
+          <thead className="bg-muted text-left">
+            <tr>
+              {data.columns.map((c, i) => (
+                <th key={i} className="px-1.5 py-1 font-medium whitespace-nowrap">
+                  {c}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.rows.map((r, i) => (
+              <tr key={i} className="border-t">
+                {r.map((v, j) => (
+                  <td key={j} className="px-1.5 py-1 whitespace-nowrap">
+                    {v === null ? <span className="text-muted-foreground">NULL</span> : String(v)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   )
 }

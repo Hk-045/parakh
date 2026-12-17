@@ -18,7 +18,8 @@
     "test:submissions": "tsx src/scripts/test-submissions.ts",
     "test:jobs": "tsx src/scripts/test-jobs.ts",
     "test:pipeline": "tsx src/scripts/test-pipeline.ts",
-    "test:evaluate": "tsx src/scripts/test-evaluate.ts"
+    "test:evaluate": "tsx src/scripts/test-evaluate.ts",
+    "test:sql-compare": "tsx src/scripts/test-sql-compare.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

@@ -6,6 +6,8 @@ import { downloadSubmissionFile } from '../../ingest/util.js';
 import { aiEvaluationSchema, type AiEvaluation } from './schema.js';
 import { postprocess, type EvidenceIndex } from './postprocess.js';
 import { renderBundle } from './render.js';
+import type { Flag } from './schema.js';
+import { checkSqlAnswers, eventLine, type SqlCheckReport } from '../sql/compare.js';
 
 /**
  * The evaluation job (CLAUDE.md §9): one AI call per submission, then code checks on the answer.
@@ -27,7 +29,7 @@ export const PAUSED_MESSAGE = 'Evaluation paused: daily AI budget reached';
 export const BUDGET_RETRY_MS = 15 * 60 * 1000;
 
 // ---- test hooks (in-process tests only) -----------------------------------------------------
-type MockFn = (ctx: { rubric: Rubric[]; index: EvidenceIndex; attempt: number }) => unknown;
+type MockFn = (ctx: { rubric: Rubric[]; index: EvidenceIndex; attempt: number; facts: string; system: string }) => unknown;
 let mockOverride: MockFn | null = null;
 let budgetOverride: number | null = null;
 export const __test = {
@@ -49,6 +51,8 @@ How to mark
 - First decide relevance: does the work attempt this assignment? If it is for a different task, empty or placeholder, set relevant=false, explain in relevance_note, and still mark what is there.
 - Mark every rubric criterion exactly once, using its criterion_id. Use the levels as anchors; half marks are fine. Never exceed max_marks.
 - "Verified facts" were produced by code (queries actually run, formulas inspected, cells executed). Treat them as ground truth: never contradict them. Where there are none, judge from the work itself.
+- SQL facts: a question whose output matches the expected output is correct, so it earns full credit in the correctness criterion. A question whose output differs, errors or is empty cannot earn full credit there: explain the likely mistake (e.g. a missing date filter, a wrong join key) and cite the question. A dialect error means the query uses syntax SQLite does not run: judge its logic and give partial credit if it is right. Other criteria (readability, structure) are judged on the query text as usual.
+- Deployment: follow the assignment's deployment line. When deployment is optional, a missing deployed URL is not a flag, does not lower confidence and costs no marks; you may suggest deploying once in improvements.
 - reason: 1-3 plain sentences for the student: what earned marks and what lost them. No praise words without a concrete point.
 - evidence: cite only what you were shown. For a file or notebook cell: {file, line_start, line_end} using the line numbers on the left ("cell 3" is the file name of notebook cell 3). For a SQL question: {question: "Q2"}. For Excel: {sheet, cell}. For a PDF page or screenshot: {page}. For a GenAI sample pair: {sample}. Add a short quote when it helps. Every criterion needs at least one citation unless the work is missing entirely.
 - strengths: up to 4 specific things done well. improvements: up to 4 specific, actionable next steps.
@@ -70,6 +74,13 @@ function assignmentBlock(a: any, rubric: Rubric[], questions: any[]): string {
     `Problem statement:\n${a.problem_statement}`,
   ];
   if (a.type_config?.type_notes) parts.push(`Details for the grader:\n${a.type_config.type_notes}`);
+  if (a.submission_type === 'github') {
+    parts.push(
+      a.type_config?.deployment_required
+        ? 'Deployment: required. A missing or broken deployed URL is a flag (type incomplete) and loses the deployment marks.'
+        : 'Deployment: optional. Do not flag or deduct for a missing deployed URL; at most suggest deploying in improvements.',
+    );
+  }
   if (a.submission_type === 'sql') {
     if (a.sql_schema) parts.push(`Database schema (SQLite):\n${a.sql_schema}`);
     parts.push(
@@ -159,7 +170,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     rows: [s],
   } = await pool.query(
     `select s.id, s.type, s.status, s.is_latest, s.assignment_id, s.file_paths, s.sample_outputs, s.late_penalty_pct::float as late_penalty_pct,
-            b.bundle
+            s.sql_answers, s.deployed_url, b.bundle, b.checks
        from public.submissions s left join public.evidence_bundles b on b.submission_id = s.id
       where s.id = $1`,
     [submissionId],
@@ -183,9 +194,9 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   }
 
   const [{ rows: [a] }, { rows: rubricRows }, { rows: questions }, { rows: overrides }] = await Promise.all([
-    pool.query(`select id, title, problem_statement, domain, submission_type, sql_schema, type_config from public.assignments where id = $1`, [s.assignment_id]),
+    pool.query(`select id, title, problem_statement, domain, submission_type, sql_schema, sql_seed, type_config from public.assignments where id = $1`, [s.assignment_id]),
     pool.query(`select id, name, description, max_marks::float as max_marks, levels from public.rubric_criteria where assignment_id = $1 order by position, name`, [s.assignment_id]),
-    pool.query(`select label, prompt, reference_query, order_matters from public.sql_questions where assignment_id = $1 order by position, label`, [s.assignment_id]),
+    pool.query(`select label, prompt, reference_query, order_matters, expected_output from public.sql_questions where assignment_id = $1 order by position, label`, [s.assignment_id]),
     pool.query(
       `select rc.name, o.ai_marks::float as ai_marks, o.final_marks::float as final_marks, rc.max_marks::float as max_marks, o.ai_reason, o.faculty_note
          from public.overrides o
@@ -201,6 +212,35 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   if (!rubric.length) throw new Error('The assignment has no rubric.');
 
   await pool.query(`update public.submissions set status = 'evaluating' where id = $1 and status = 'ready_for_evaluation'`, [s.id]);
+
+  // Code checks first (ground truth for the AI). Saved with the evidence, so a retry reuses them.
+  const codeFlags: Flag[] = [];
+  let sqlCheck: SqlCheckReport | null = s.checks?.sql ?? null;
+  if (s.type === 'sql' && questions.length && !sqlCheck) {
+    await event(s.id, 'verify_started', 'Running your queries on the sample database');
+    try {
+      sqlCheck = await checkSqlAnswers(a.sql_schema ?? '', a.sql_seed ?? '', questions, (s.sql_answers ?? []) as { label: string; query: string }[]);
+      await pool.query(`update public.evidence_bundles set checks = coalesce(checks, '{}'::jsonb) || jsonb_build_object('sql', $2::jsonb) where submission_id = $1`, [s.id, JSON.stringify(sqlCheck)]);
+      for (const r of sqlCheck.results) await event(s.id, 'verify_detail', eventLine(r), r.status === 'match' ? 'success' : 'warning');
+      await event(s.id, 'verify_done', `Verified with code · ${sqlCheck.total} ${sqlCheck.total === 1 ? 'query' : 'queries'} checked`, 'success');
+    } catch (err) {
+      // The assignment's own reference query fails: our setup problem, so the AI judges alone and faculty are told.
+      console.error(`[evaluate] SQL check failed for ${s.id}:`, (err as Error).message);
+      codeFlags.push({ type: 'check_failed', detail: `The SQL check couldn't run: ${(err as Error).message}`, source: 'code' });
+      sqlCheck = null;
+    }
+  }
+  if (sqlCheck) {
+    for (const r of sqlCheck.results.filter((x) => x.status === 'dialect_error')) {
+      codeFlags.push({ type: 'dialect', detail: `${r.label} uses syntax SQLite does not run (${r.error}). The AI judged its logic; check the marks.`, source: 'code' });
+    }
+  }
+  const deploymentRequired = a.type_config?.deployment_required === true;
+  if (s.type === 'github' && deploymentRequired) {
+    if (!s.deployed_url) codeFlags.push({ type: 'incomplete', detail: 'Deployment is required, but no deployed URL was submitted.', source: 'code' });
+    else if (s.bundle?.deployed && !s.bundle.deployed.ok) codeFlags.push({ type: 'incomplete', detail: `Deployment is required, but the deployed URL did not respond (${s.bundle.deployed.error}).`, source: 'code' });
+  }
+
   await event(s.id, 'ai_started', `AI evaluation started · scoring ${rubric.length} ${rubric.length === 1 ? 'criterion' : 'criteria'}`);
 
   const rendered = renderBundle(s.type, s.bundle, { sampleOutputs: s.sample_outputs ?? undefined });
@@ -208,7 +248,11 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   const attached = await attachments(s.type, files);
   if (s.type === 'dashboard') rendered.index.pages = Math.max(rendered.index.pages, files.length);
 
-  const facts = 'Verified facts: none for this submission type yet. Judge from the work itself.';
+  const facts = sqlCheck
+    ? `Verified facts (code ran each query on the sample database and compared its output with the expected output; column names are ignored; row order is compared only where it matters):\n${sqlCheck.results
+        .map((r) => `- ${r.label}: ${r.summary}`)
+        .join('\n')}`
+    : 'Verified facts: none for this submission type yet. Judge from the work itself.';
   const fewShot = overrides.length
     ? `Past faculty corrections on this assignment (follow the faculty's judgement in similar cases):\n${overrides
         .map((o: any) => `- ${o.name ?? 'criterion'}: AI gave ${o.ai_marks}/${o.max_marks}, faculty changed it to ${o.final_marks}. AI reason: "${o.ai_reason ?? ''}". Faculty note: "${o.faculty_note ?? ''}"`)
@@ -239,7 +283,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
       if (dupes.length) problems.push(`criteria marked twice: ${[...new Set(dupes)].join(', ')}`);
       return problems;
     },
-    mock: (attempt) => (mockOverride ? mockOverride({ rubric, index: rendered.index, attempt }) : defaultMock(rubric, rendered.index)),
+    mock: (attempt) => (mockOverride ? mockOverride({ rubric, index: rendered.index, attempt, facts, system: assignmentBlock(a, rubric, questions) }) : defaultMock(rubric, rendered.index)),
   });
 
   const result = postprocess({
@@ -247,9 +291,12 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     rubric,
     index: rendered.index,
     latePenaltyPct: s.late_penalty_pct ?? 0,
-    engineRan: false, // the SQL / Excel / notebook checkers plug in here (next steps)
+    engineRan: !!sqlCheck, // Excel / notebook checkers plug in here next
     fallbackUsed: meta.fallback_used,
     cutRatio: rendered.report.cut_ratio,
+    questionStatus: sqlCheck ? Object.fromEntries(sqlCheck.results.map((r) => [r.label, r.status])) : undefined,
+    deploymentRequired,
+    codeFlags,
   });
   const seconds = Math.round((Date.now() - started) / 10) / 100;
   const report = { ...rendered.report, attachments: attached.filter((b) => b.type !== 'text').length, overrides_used: overrides.length };

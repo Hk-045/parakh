@@ -26,7 +26,16 @@ export interface PostprocessInput {
   fallbackUsed: boolean;
   /** Share of the evidence bundle that did not fit the evaluator's budget (0..1) */
   cutRatio: number;
+  /** SQL: the code check per question label (match | mismatch | error | dialect_error | empty) */
+  questionStatus?: Record<string, string>;
+  /** false: a missing deployed URL is only a suggestion, never a flag */
+  deploymentRequired?: boolean;
+  /** Flags found by our own checks before the AI (e.g. dialect errors, missing required deployment) */
+  codeFlags?: Flag[];
 }
+
+/** An AI flag that is only about a missing / unreachable deployed URL. */
+export const isDeploymentFlag = (f: { detail: string }) => /\b(deploy(ed|ment)?|live (url|link|app|site|demo)|hosted|hosting)\b/i.test(f.detail);
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const RANK: Record<Confidence, number> = { high: 2, medium: 1, low: 0 };
@@ -58,8 +67,11 @@ export function evidenceProblem(e: Evidence, index: EvidenceIndex): string | nul
 
 export function postprocess(input: PostprocessInput): StoredResult {
   const { ai, rubric, index } = input;
-  const flags: Flag[] = ai.flags.map((f) => ({ type: f.type, detail: f.detail, source: 'ai' as const }));
+  // Deployment optional: the AI may suggest it in improvements, but it is never a flag.
+  const aiFlags = input.deploymentRequired ? ai.flags : ai.flags.filter((f) => !isDeploymentFlag(f));
+  const flags: Flag[] = [...aiFlags.map((f) => ({ type: f.type, detail: f.detail, source: 'ai' as const })), ...(input.codeFlags ?? [])];
   const confidenceReasons: string[] = [];
+  const qs = input.questionStatus ?? {};
 
   const criteria: FinalCriterion[] = rubric.map((r) => {
     const got = ai.criteria.find((c) => c.criterion_id === r.id);
@@ -87,6 +99,14 @@ export function postprocess(input: PostprocessInput): StoredResult {
     if (kept.length === 0 && confidence !== 'low') {
       notes.push('no valid evidence');
       confidence = 'low';
+    }
+    // Full marks while citing a question the code check found wrong: the AI and the code disagree.
+    const wrong = kept.filter((e) => e.question !== undefined && qs[e.question] && qs[e.question] !== 'match').map((e) => e.question!);
+    if (marks === r.max_marks && wrong.length) {
+      const list = [...new Set(wrong)].join(', ');
+      notes.push(`full marks, but the code check found ${list} wrong`);
+      confidence = 'low';
+      flags.push({ type: 'ai_code_disagree', detail: `AI and code check disagree: "${r.name}" got full marks, but ${list} ${wrong.length === 1 ? 'does' : 'do'} not match the expected output.`, source: 'code' });
     }
     return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason: got.reason, evidence: kept, confidence, notes };
   });

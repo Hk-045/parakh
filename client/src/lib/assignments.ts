@@ -204,3 +204,22 @@ export function questionChecks(doc: DraftDoc, check: SqlCheck | null): QuestionC
 }
 
 export const rowsLabel = (n: number) => `${n} ${n === 1 ? 'row' : 'rows'}`
+
+/**
+ * true when a query ends with ORDER BY at the outermost level (not inside a subquery or CTE).
+ * The default for "Row order matters" (same rule as the server).
+ */
+export function hasOuterOrderBy(sql: string): boolean {
+  const masked = sql
+    .replace(/--[^\n]*/g, ' ')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"/g, "''")
+  let depth = 0
+  let found = false
+  for (const m of masked.matchAll(/[()]|\border\s+by\b/gi)) {
+    if (m[0] === '(') depth++
+    else if (m[0] === ')') depth = Math.max(0, depth - 1)
+    else if (depth === 0) found = true
+  }
+  return found
+}

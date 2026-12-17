@@ -181,3 +181,33 @@ Multi-part assignments, running code in a sandbox / live app tests, direct .pbix
 - Never put secrets in the frontend or in git.
 - Prefer simple, readable code over clever abstractions. This is a 4-day build.
 - After each step, tell the user exactly what to click or run to test it.
+
+## 17. Design system: "Calm pro" (clean, like a Linear/Stripe dashboard)
+Every screen uses these tokens and the shared components in `client/src/components/`. Light mode only.
+- Colors (Tailwind theme + shadcn CSS variables in `client/src/index.css`): background #F8F9FA, surface/cards #FFFFFF, border #E2E8F0, text #0F172A, secondary text #64748B. Primary (buttons, links, focus) teal #0F766E, hover #115E59.
+- Status colors (bg / text), used only through `StatusBadge`:
+  - Teal #CCFBF1 / #115E59: Verified, AI draft ready
+  - Green #DCFCE7 / #166534: Released, On time
+  - Amber #FEF3C7 / #92400E: Flagged, Late, Under review, Low confidence
+  - Red #FEE2E2 / #991B1B: Manual review, Error, Missing
+  - Slate #F1F5F9 / #334155: Submitted, Evaluating, AI-read, neutral
+- Typography: Inter only (400/500/600). Base 14px, secondary 13px, page title 24px/600. `tabular-nums` for marks and numbers. JetBrains Mono for code previews.
+- Shape: radius 8px on controls, 12px on cards. 1px borders. Shadows only on popovers and dialogs.
+- Icons: lucide-react only, one stroke width. No emoji in the UI.
+- No "AI look": no gradients, glassmorphism, glow, neon or purple. No "AI-powered" or sparkle icons; name AI work plainly ("AI draft", "AI second opinion"). No big hero; the landing page is a one-line pitch, 4 demo role cards and 3 short points about what the product does.
+- Tables and lists are dense and clean; do not wrap everything in cards.
+- Shared components (one place each): AppShell (240px white sidebar + header with page title and persona switcher + content max-width 1280px), PageHeader (title, subtitle, primary action on the right), StatusBadge, CheckBadge (Verified / AI-read, with tooltip), StatCard (clickable number), DataTable (sorting, filter, row click), EmptyState (heading + one line + action button), LoadingSkeleton, toasts (sonner), ConfirmDialog.
+
+## 18. UX principles (every screen)
+1. One primary action per page, the most prominent thing, so "what do I do now" is obvious.
+2. Few clicks: creating an assignment takes at most 3 screens; submitting takes at most 2 clicks.
+3. Every action has a loading state, a success/error toast, and blocks double submit.
+4. Autosave drafts for the assignment form and long text answers; warn before leaving with unsaved changes.
+5. Show the next step next to a status ("AI draft ready, review it"). Error messages say what the user should do now.
+6. Badges (Verified, AI-read, confidence) have tooltip explanations; clicking any mark shows its evidence.
+7. Every dashboard number is clickable and opens the filtered list.
+8. Student: assignments sorted by deadline; a receipt with timestamp after submitting; results show "Done well" first, then "Improve next"; a concern button on every criterion.
+9. Faculty: home is a to-do list (reviews pending, concerns, late). Review drawer keyboard shortcuts (J/K next/prev, R release); after release the next submission opens automatically. Bulk actions.
+10. Head: overview first, then drill down. Status colors always come with a text label.
+11. Accessibility: good contrast, visible keyboard focus, labels on all inputs.
+12. Copy: sentence case, short plain English. No "please" or "successfully". E.g. "Result released", "Couldn't load submissions. Try again."

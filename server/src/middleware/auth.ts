@@ -33,12 +33,12 @@ export class HttpError extends Error {
 export const requireAuth: RequestHandler = async (req, _res, next) => {
   const header = req.headers.authorization ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-  if (!token) return next(new HttpError(401, 'Please sign in.'));
+  if (!token) return next(new HttpError(401, 'Sign in to continue.'));
 
   // getClaims verifies the JWT signature (locally via JWKS for asymmetric keys, otherwise via the Auth server).
   const { data, error } = await supabaseAdmin.auth.getClaims(token);
   const userId = data?.claims?.sub;
-  if (error || !userId) return next(new HttpError(401, 'Your session has expired. Please sign in again.'));
+  if (error || !userId) return next(new HttpError(401, 'Your session expired. Sign in again.'));
 
   const { rows } = await pool.query<AuthUser>(
     `select id, email, name, role, head_scope, head_domain, is_demo from public.profiles where id = $1`,
@@ -54,7 +54,7 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
 export const requireRole =
   (...roles: Role[]): RequestHandler =>
   (req, _res, next) => {
-    if (!req.user) return next(new HttpError(401, 'Please sign in.'));
+    if (!req.user) return next(new HttpError(401, 'Sign in to continue.'));
     if (!roles.includes(req.user.role)) return next(new HttpError(403, 'You do not have access to this page.'));
     next();
   };

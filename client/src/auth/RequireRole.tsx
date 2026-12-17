@@ -13,7 +13,7 @@ export default function RequireRole({ role }: { role: Role }) {
   const { session, loading, me, meError, signOut } = useAuth()
   const queryClient = useQueryClient()
 
-  if (loading) return <FullPageLoader label="Signing you in…" />
+  if (loading) return <FullPageLoader label="Signing in" />
   if (!session) return <Navigate to="/" replace />
 
   if (meError || !me) {
@@ -22,8 +22,8 @@ export default function RequireRole({ role }: { role: Role }) {
         <Card className="max-w-md">
           <CardHeader>
             <AlertTriangle className="size-6 text-amber-500" />
-            <CardTitle className="mt-2">We could not load your account</CardTitle>
-            <CardDescription>{meError?.message ?? 'Please try again.'}</CardDescription>
+            <CardTitle className="mt-2">Couldn't load your account</CardTitle>
+            <CardDescription>{meError?.message ?? 'Try again.'}</CardDescription>
           </CardHeader>
           <CardContent className="flex gap-2">
             <Button onClick={() => queryClient.invalidateQueries({ queryKey: ['me'] })}>Try again</Button>

@@ -29,7 +29,7 @@ export default function PersonaSwitcher() {
     try {
       const next = await signInDemo(email)
       navigate(homePathFor(next.profile.role), { replace: true })
-      toast.success(`Now viewing as ${next.profile.name}`)
+      toast.success(`Signed in as ${next.profile.name}`)
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -52,7 +52,7 @@ export default function PersonaSwitcher() {
         {DEMO_PERSONAS.map((p) => (
           <DropdownMenuItem key={p.email} onSelect={() => switchTo(p.email)} className="justify-between">
             <span>{p.label}</span>
-            {p.email === me.profile.email && <Check className="size-4 text-indigo-600" />}
+            {p.email === me.profile.email && <Check className="size-4 text-primary" />}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

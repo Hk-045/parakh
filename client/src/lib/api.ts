@@ -25,7 +25,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       },
     })
   } catch {
-    throw new ApiError(0, 'Cannot reach the Parakh server. It may be waking up; please try again in a few seconds.')
+    throw new ApiError(0, "Couldn't reach the server. It may be waking up; try again in a few seconds.")
   }
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new ApiError(res.status, body.error || `Request failed (${res.status})`)

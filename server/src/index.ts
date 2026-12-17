@@ -25,7 +25,7 @@ const onError: ErrorRequestHandler = (err, _req, res, _next) => {
   // Expected 4xx (auth, validation) are not bugs: log one line. Log the full error only for 500s.
   if (status >= 500) console.error(err);
   else console.warn(`${status} ${_req.method} ${_req.originalUrl}: ${err.message}`);
-  res.status(status).json({ error: status === 500 ? 'Something went wrong on our side. Please try again.' : err.message });
+  res.status(status).json({ error: status === 500 ? 'Something went wrong on our side. Try again in a moment.' : err.message });
 };
 app.use(onError);
 

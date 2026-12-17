@@ -1,0 +1,150 @@
+import { useQuery } from '@tanstack/react-query'
+import { ExternalLink } from 'lucide-react'
+import { api } from '@/lib/api'
+import { TYPE_LABEL, formatBytes, type SubmissionType } from '@/lib/assignments'
+import { formatWhen } from '@/lib/student'
+import { clock, useSubmissionEvents } from '@/lib/pipeline'
+import StatusBadge from '@/components/StatusBadge'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { cn } from '@/lib/utils'
+
+interface Detail {
+  id: string
+  receipt_code: string
+  submitted_at: string
+  is_late: boolean
+  late_penalty_pct: number
+  status: string
+  manual_review_reason: string | null
+  type: SubmissionType
+  github_url: string | null
+  deployed_url: string | null
+  commit_sha: string | null
+  student_name: string
+  student_email: string
+  cohort_name: string | null
+  assignment_title: string
+  job: { status: string; attempts: number; last_error: string | null } | null
+  files: { index: number; name: string; size: number }[]
+  evidence: { size_bytes: number; ms: number; summary: string; facts: { label: string; value: string; tone?: 'warning' }[] } | null
+}
+
+/** Side panel for one submission (base of the Day 4 review workspace). */
+export default function SubmissionPanel({ submissionId, onClose }: { submissionId: string | null; onClose: () => void }) {
+  return (
+    <Sheet open={!!submissionId} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent side="right" className="w-full gap-0 overflow-y-auto p-0 sm:max-w-[480px]">
+        {submissionId && <PanelBody id={submissionId} />}
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+function PanelBody({ id }: { id: string }) {
+  const q = useQuery({ queryKey: ['faculty', 'submission', id], queryFn: () => api<Detail>(`/faculty/submissions/${id}`) })
+  const live = useSubmissionEvents(id)
+  const d = q.data
+  const status = live.data?.status ?? d?.status
+  return (
+    <>
+      <SheetHeader className="border-b px-5 py-4">
+        <SheetTitle className="pr-8 text-base">{d ? d.student_name : 'Submission'}</SheetTitle>
+        <SheetDescription>{d ? `${d.student_email}${d.cohort_name ? ` · ${d.cohort_name}` : ''}` : 'Loading…'}</SheetDescription>
+      </SheetHeader>
+      {q.isPending ? (
+        <div className="flex flex-col gap-3 p-5">
+          <Skeleton className="h-6 w-2/3" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      ) : q.isError ? (
+        <div className="flex flex-col gap-3 p-5 text-sm">
+          <span>Couldn't load this submission. {q.error.message}</span>
+          <Button variant="outline" size="sm" className="self-start" onClick={() => q.refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : (
+        d && (
+          <div className="flex flex-col gap-5 p-5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {status && <StatusBadge status={status} />}
+              {d.is_late ? <StatusBadge status="late" label={`Late · −${d.late_penalty_pct}%`} /> : <StatusBadge status="on_time" />}
+              <StatusBadge label={TYPE_LABEL[d.type]} tone="neutral" />
+            </div>
+            <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-sm">
+              <dt className="text-muted-foreground">Submitted</dt>
+              <dd className="tabular-nums">{formatWhen(d.submitted_at)}</dd>
+              <dt className="text-muted-foreground">Receipt</dt>
+              <dd>#{d.receipt_code}</dd>
+              {d.github_url && (
+                <>
+                  <dt className="text-muted-foreground">Repository</dt>
+                  <dd className="min-w-0">
+                    <a href={d.github_url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 text-link">
+                      <span className="truncate">{d.github_url.replace('https://github.com/', '')}</span> <ExternalLink className="size-3.5 shrink-0" />
+                    </a>
+                    {d.commit_sha && <div className="text-meta">commit {d.commit_sha.slice(0, 7)}</div>}
+                  </dd>
+                </>
+              )}
+              {d.files.length > 0 && (
+                <>
+                  <dt className="text-muted-foreground">Files</dt>
+                  <dd>{d.files.map((f) => `${f.name} (${formatBytes(f.size)})`).join(', ')}</dd>
+                </>
+              )}
+            </dl>
+
+            {status === 'needs_manual_review' && (
+              <div className="flex flex-col gap-1 rounded-lg bg-status-warning-bg px-3 py-2.5 text-sm text-status-warning-fg">
+                <span className="font-semibold">Needs manual review</span>
+                {d.manual_review_reason && <span>{d.manual_review_reason}</span>}
+                {d.job?.last_error && <span className="font-mono text-xs break-words">Technical detail: {d.job.last_error}</span>}
+              </div>
+            )}
+
+            <section className="flex flex-col gap-2">
+              <h3 className="text-[13px] font-semibold">What was read</h3>
+              {d.evidence ? (
+                <>
+                  <p className="text-sm">{d.evidence.summary}</p>
+                  <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-sm">
+                    {d.evidence.facts.map((f, i) => (
+                      <div key={i} className="contents">
+                        <dt className="text-muted-foreground">{f.label}</dt>
+                        <dd className={cn('break-words', f.tone === 'warning' && 'text-status-warning-fg')}>{f.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <p className="text-meta">
+                    Evidence bundle {formatBytes(d.evidence.size_bytes)}, read in {(d.evidence.ms / 1000).toFixed(1)} s
+                  </p>
+                </>
+              ) : (
+                <p className="text-meta">{status === 'needs_manual_review' ? 'Nothing could be read.' : 'Not read yet. This takes a few seconds after submitting.'}</p>
+              )}
+            </section>
+
+            <section className="flex flex-col gap-2">
+              <h3 className="text-[13px] font-semibold">Events</h3>
+              {live.data && live.data.events.length > 0 ? (
+                <ol className="font-mono text-xs leading-[1.8] text-[#34403A]">
+                  {live.data.events.map((e) => (
+                    <li key={e.id} className="flex gap-2">
+                      <span className="shrink-0 text-[#66726B] tabular-nums">{clock(e.created_at)}</span>
+                      <span className={cn('min-w-0 break-words', e.level === 'warning' && 'text-status-warning-fg', e.level === 'error' && 'text-status-error-fg')}>{e.message}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-meta">{live.error ? "Couldn't load events." : 'No events yet.'}</p>
+              )}
+            </section>
+          </div>
+        )
+      )}
+    </>
+  )
+}

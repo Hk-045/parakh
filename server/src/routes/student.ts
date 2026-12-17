@@ -4,6 +4,7 @@ import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { pool } from '../lib/db.js';
+import { studentSafe } from './submissionLive.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { getVisibleCohortIds } from '../middleware/roles.js';
 import { findTemplate } from '../assignments/templates.js';
@@ -399,7 +400,8 @@ studentRouter.get('/student/submissions/:id', async (req, res) => {
             s.type, s.github_url, s.deployed_url, s.commit_sha, s.file_paths, s.sql_answers, s.insights_text, s.text_answer, s.checks,
             s.manual_review_reason, s.sample_outputs,
             a.id as assignment_id, a.title, a.deadline, a.late_policy, a.late_penalty_pct_per_day::float as late_penalty_pct_per_day,
-            a.total_marks::float as total_marks
+            a.total_marks::float as total_marks, a.domain,
+            (select c.name from public.cohorts c where c.id = s.cohort_id) as cohort_name
        from public.submissions s join public.assignments a on a.id = s.assignment_id
       where s.id = $1 and s.student_id = $2`,
     [req.params.id, req.user!.id],
@@ -407,13 +409,9 @@ studentRouter.get('/student/submissions/:id', async (req, res) => {
   if (rows.length === 0) throw new HttpError(404, 'Submission not found. It may have been removed by a demo reset.');
   const s = rows[0];
   const { file_paths, ...rest } = s;
-  const { rows: events } = await pool.query(
-    `select id, stage, message, level, created_at from public.evaluation_events where submission_id = $1 order by id`,
-    [s.id],
-  );
   res.json({
     ...rest,
-    events,
+    manual_review_reason: s.manual_review_reason && studentSafe(s.manual_review_reason),
     files: (file_paths as { name: string; size: number; mime: string }[]).map((f, index) => ({ index, name: f.name, size: f.size, mime: f.mime })),
     can_resubmit: !isClosed(s) && (s.late_policy !== 'hard' || Date.now() <= new Date(s.deadline).getTime()),
   });

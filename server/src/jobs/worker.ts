@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { pool } from '../lib/db.js';
 import { supabaseAdmin } from '../lib/supabase.js';
 import { runIngest } from '../ingest/index.js';
-import { addEvent, IngestError } from '../ingest/util.js';
+import { IngestError } from '../ingest/util.js';
 
 /**
  * Job queue on Postgres (CLAUDE.md §3): jobs are claimed through public.claim_jobs, which uses
@@ -27,22 +27,38 @@ export interface Handler {
 export const MAX_ATTEMPTS = 3;
 export const STALE_SECONDS = 300;
 
-/** The reason shown to faculty and the student when we stop trying. */
+/**
+ * The reason shown to the student (and faculty) when we stop trying. IngestError messages are
+ * written for people; anything else is an internal error, so its text stays in jobs.last_error
+ * (faculty and server logs only) and the student gets a plain sentence.
+ */
 export function failureReason(err: unknown, attempts: number): string {
   if (err instanceof IngestError) return err.message;
-  const msg = (err as Error)?.message ?? String(err);
-  return `We couldn't read this submission after ${attempts} ${attempts === 1 ? 'try' : 'tries'} (${msg.slice(0, 300)}).`;
+  return `We couldn't read this submission after ${attempts} ${attempts === 1 ? 'try' : 'tries'} because of a problem on our side.`;
 }
 
 export const ingestHandler: Handler = {
   run: (job) => runIngest(job.submission_id),
   async giveUp(job, reason) {
-    await pool.query(
-      `update public.submissions set status = 'needs_manual_review', manual_review_reason = $2
-        where id = $1 and status in ('submitted', 'processing')`,
-      [job.submission_id, reason],
-    );
-    await addEvent(job.submission_id, 'ingest_failed', `We couldn't read your work. Your faculty will review it. Reason: ${reason}`, 'error');
+    const db = await pool.connect();
+    try {
+      await db.query('begin');
+      await db.query(
+        `insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'ingest_failed', $2, 'error')`,
+        [job.submission_id, `We couldn't read your work. Your faculty will review it. Reason: ${reason}`],
+      );
+      await db.query(
+        `update public.submissions set status = 'needs_manual_review', manual_review_reason = $2
+          where id = $1 and status in ('submitted', 'processing')`,
+        [job.submission_id, reason],
+      );
+      await db.query('commit');
+    } catch (e) {
+      await db.query('rollback');
+      throw e;
+    } finally {
+      db.release();
+    }
   },
 };
 
@@ -56,8 +72,8 @@ export async function claimJobs(kinds: string[], limit: number, worker: string):
 export async function processJob(job: Job, handler: Handler, backoffMs: number[] = [10_000, 60_000]): Promise<'done' | 'retry' | 'failed'> {
   // A job that was requeued after its worker died may already be past the limit.
   if (job.attempts > MAX_ATTEMPTS) {
-    const reason = `Reading stopped ${MAX_ATTEMPTS} times without finishing. ${job.last_error ?? ''}`.trim();
-    await pool.query(`update public.jobs set status = 'failed', last_error = $2, error = $2, finished_at = now(), locked_at = null, updated_at = now() where id = $1`, [job.id, reason]);
+    const reason = `Reading stopped ${MAX_ATTEMPTS} times without finishing because of a problem on our side.`;
+    await pool.query(`update public.jobs set status = 'failed', error = $2, finished_at = now(), locked_at = null, updated_at = now() where id = $1`, [job.id, reason]);
     await handler.giveUp(job, reason);
     return 'failed';
   }
@@ -79,7 +95,8 @@ export async function processJob(job: Job, handler: Handler, backoffMs: number[]
       return 'retry';
     }
     const reason = failureReason(err, job.attempts);
-    await pool.query(`update public.jobs set status = 'failed', last_error = $2, error = $2, finished_at = now(), locked_at = null, updated_at = now() where id = $1`, [job.id, reason]);
+    // last_error keeps the technical message for faculty; error is the plain reason.
+    await pool.query(`update public.jobs set status = 'failed', last_error = $3, error = $2, finished_at = now(), locked_at = null, updated_at = now() where id = $1`, [job.id, reason, message.slice(0, 1000)]);
     console.error(`[worker] job ${job.id} failed for good: ${message}`);
     await handler.giveUp(job, reason);
     return 'failed';

@@ -105,7 +105,18 @@ export async function runIngest(submissionId: string): Promise<{ type: string; s
     [s.id, s.type, json, size, ms],
   );
   for (const l of lines) await addEvent(s.id, 'ingest_detail', l.text, l.level);
-  await pool.query(`update public.submissions set status = 'ready_for_evaluation', manual_review_reason = null where id = $1 and status = 'processing'`, [s.id]);
-  await addEvent(s.id, 'ingest_done', 'Your work was read. Ready for evaluation.', 'success');
+  // The event and the status change land together, so a poll never sees one without the other.
+  const db = await pool.connect();
+  try {
+    await db.query('begin');
+    await db.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'ingest_done', $2, 'success')`, [s.id, 'Your work was read. Ready for evaluation.']);
+    await db.query(`update public.submissions set status = 'ready_for_evaluation', manual_review_reason = null where id = $1 and status = 'processing'`, [s.id]);
+    await db.query('commit');
+  } catch (e) {
+    await db.query('rollback');
+    throw e;
+  } finally {
+    db.release();
+  }
   return { type: s.type, size_bytes: size, ms };
 }

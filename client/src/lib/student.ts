@@ -87,7 +87,8 @@ export interface Receipt {
   checks: QuickCheck[]
   manual_review_reason: string | null
   sample_outputs: SamplePair[] | null
-  events: PipelineEvent[]
+  cohort_name: string | null
+  domain: string
   files: { index: number; name: string; size: number; mime: string }[]
   assignment_id: string
   title: string
@@ -112,8 +113,8 @@ export interface PipelineEvent {
   created_at: string
 }
 
-/** Statuses where the server is still working on the submission (poll while in these). */
-export const IN_PROGRESS = ['submitted', 'processing', 'evaluating']
+/** Statuses where the submission is still moving through the pipeline (shown as "live"). */
+export const LIVE = ['submitted', 'processing', 'ready_for_evaluation', 'evaluating']
 
 export const MANUAL_REVIEW_TEXT = "We couldn't read your file. Your faculty will review it."
 
@@ -154,10 +155,14 @@ export function formatWhen(iso: string) {
 export function rowState(a: StudentListItem, now: number): {
   label: string
   tone: Tone
-  action: 'Submit' | 'Open' | 'View'
+  action: 'Submit' | 'Open' | 'View' | 'Track'
 } {
   if (a.result) return { label: 'Released', tone: 'success', action: 'View' }
-  if (a.latest?.status === 'needs_manual_review') return { label: 'Needs manual review', tone: 'error', action: 'Open' }
+  if (a.latest?.status === 'needs_manual_review') return { label: 'Needs manual review', tone: 'error', action: 'Track' }
+  if (a.latest && LIVE.includes(a.latest.status)) {
+    const label = a.latest.status === 'ready_for_evaluation' ? 'Ready for evaluation' : a.latest.status === 'evaluating' ? 'Evaluating' : 'Processing'
+    return { label: a.latest.is_late ? `${label} · Late` : label, tone: a.latest.is_late ? 'warning' : 'neutral', action: 'Track' }
+  }
   if (a.latest) return a.latest.is_late ? { label: 'Late', tone: 'warning', action: 'Open' } : { label: 'Submitted', tone: 'neutral', action: 'Open' }
   if (a.closed) return { label: 'Closed', tone: 'neutral', action: 'View' }
   if (new Date(a.deadline).getTime() < now) return { label: 'Late', tone: 'warning', action: 'Submit' }

@@ -1,0 +1,80 @@
+import { Check, Clock3, TriangleAlert } from 'lucide-react'
+import { clock, type Step } from '@/lib/pipeline'
+import { cn } from '@/lib/utils'
+
+/** Vertical step list for the live pipeline (design/Pipeline). "mini" is the student home card. */
+export default function PipelineTimeline({ steps, mini = false }: { steps: Step[]; mini?: boolean }) {
+  return (
+    <ol className="flex flex-col" aria-label="Evaluation steps">
+      {steps.map((s, i) => {
+        const last = i === steps.length - 1
+        const dim = s.state === 'upcoming'
+        return (
+          <li key={s.key} className={cn('flex', mini ? 'gap-2.5' : 'gap-4')} aria-current={s.state === 'running' || s.state === 'waiting' ? 'step' : undefined}>
+            <div className="flex flex-col items-center pt-0.5">
+              <Dot state={s.state} mini={mini} />
+              {!last && <span className={cn('w-0.5 flex-1', mini ? 'min-h-3' : 'min-h-7', s.state === 'done' ? 'bg-primary' : 'bg-border')} />}
+            </div>
+            <div className={cn('min-w-0 flex-1', last ? '' : mini ? 'pb-2.5' : 'pb-4')}>
+              <div className={cn('font-semibold', dim && 'text-[#475249]', s.state === 'stopped' && 'text-status-warning-fg')}>
+                {s.label}
+                <span className="sr-only"> ({STATE_TEXT[s.state]})</span>
+              </div>
+              {(s.detail || s.at) && !(mini && dim) && (
+                <div className={cn('text-[13px]', dim ? 'text-[#66726B]' : 'text-muted-foreground')}>
+                  {s.at && s.state !== 'upcoming' && !mini && <span className="tabular-nums">{clock(s.at)}</span>}
+                  {s.at && s.detail && s.state !== 'upcoming' && !mini && ' · '}
+                  {s.detail}
+                </div>
+              )}
+              {s.items && (
+                <ul className={cn('mt-1.5 flex flex-wrap gap-1.5', mini && 'mt-1')}>
+                  {s.items.map((t, k) => (
+                    <li key={k} className="rounded-md bg-status-neutral-bg px-2 py-0.5 text-[12.5px] font-medium text-status-neutral-fg">
+                      {t}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+const STATE_TEXT: Record<Step['state'], string> = { done: 'done', running: 'in progress', waiting: 'waiting', stopped: 'stopped', upcoming: 'not started' }
+
+function Dot({ state, mini }: { state: Step['state']; mini: boolean }) {
+  const size = mini ? 'size-5' : 'size-6'
+  if (state === 'done') {
+    return (
+      <span className={cn(size, 'flex shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground')}>
+        <Check className={mini ? 'size-3' : 'size-3.5'} strokeWidth={3} />
+      </span>
+    )
+  }
+  if (state === 'running') {
+    return (
+      <span className={cn(size, 'pk-live flex shrink-0 items-center justify-center rounded-full border-2 border-primary bg-card')}>
+        <span className="size-2 rounded-full bg-primary" />
+      </span>
+    )
+  }
+  if (state === 'waiting') {
+    return (
+      <span className={cn(size, 'flex shrink-0 items-center justify-center rounded-full border-2 border-primary bg-card text-primary')}>
+        <Clock3 className={mini ? 'size-3' : 'size-3.5'} />
+      </span>
+    )
+  }
+  if (state === 'stopped') {
+    return (
+      <span className={cn(size, 'flex shrink-0 items-center justify-center rounded-full bg-status-warning-bg text-status-warning-fg')}>
+        <TriangleAlert className={mini ? 'size-3' : 'size-3.5'} />
+      </span>
+    )
+  }
+  return <span className={cn(size, 'shrink-0 rounded-full border-2 border-[#C9D3CB]')} />
+}

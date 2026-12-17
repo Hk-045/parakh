@@ -6,6 +6,7 @@ import { adminRouter } from './routes/admin.js';
 import { facultyRouter } from './routes/faculty.js';
 import { studentRouter } from './routes/student.js';
 import { submissionFilesRouter } from './routes/submissionFiles.js';
+import { submissionLiveRouter } from './routes/submissionLive.js';
 import { ingestHandler, startWorker } from './jobs/worker.js';
 
 const app = express();
@@ -22,9 +23,11 @@ app.use('/api', adminRouter);
 app.use('/api', facultyRouter);
 app.use('/api', studentRouter);
 app.use('/api', submissionFilesRouter);
+app.use('/api', submissionLiveRouter);
 
 // Unknown API routes
-app.use('/api', (_req, res) => {
+app.use('/api', (req, res) => {
+  console.warn(`404 ${req.method} ${req.originalUrl}: no such route`);
   res.status(404).json({ error: 'Not found' });
 });
 

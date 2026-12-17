@@ -142,7 +142,8 @@ async function queueChecks() {
   row = await jobRow(rid);
   check(`failure ${MAX_ATTEMPTS} → failed for good`, last === 'failed' && row.status === 'failed' && row.attempts === 3, `${last} ${row.status}`);
   const sub = (await pool.query(`select status, manual_review_reason from public.submissions where id = $1`, [submissionId])).rows[0];
-  check('…and the submission needs manual review with a clear reason', sub.status === 'needs_manual_review' && /after 3 tries/.test(sub.manual_review_reason) && /storage timed out/.test(sub.manual_review_reason), sub.manual_review_reason);
+  check('…and the submission needs manual review with a plain reason', sub.status === 'needs_manual_review' && /after 3 tries/.test(sub.manual_review_reason) && !/storage timed out/.test(sub.manual_review_reason), sub.manual_review_reason);
+  check('…while the technical error stays in jobs.last_error', row.last_error === 'storage timed out', row.last_error);
   const ev = (await pool.query(`select message, level from public.evaluation_events where submission_id = $1 and stage = 'ingest_failed'`, [submissionId])).rows;
   check('…and an ingest_failed event tells the student', ev.length === 1 && ev[0].level === 'error' && /faculty will review/.test(ev[0].message));
 
@@ -337,10 +338,10 @@ async function apiFlowCheck() {
   let status = '';
   const t0 = Date.now();
   while (Date.now() - t0 < 30_000) {
-    const r = await fetch(`${API}/api/student/submissions/${sub.id}`, { headers: { Authorization: `Bearer ${token}` } }).then((x) => x.json() as Promise<{ status: string; events: { stage: string }[] }>);
+    const r = await fetch(`${API}/api/submissions/${sub.id}/events`, { headers: { Authorization: `Bearer ${token}` } }).then((x) => x.json() as Promise<{ status: string; events: { stage: string }[] }>);
     status = r.status;
     if (status === 'ready_for_evaluation' || status === 'needs_manual_review') {
-      check('student receipt lists the pipeline events', ['submitted', 'validated', 'ingest_started', 'ingest_done'].every((s) => r.events.some((e) => e.stage === s)), r.events.map((e) => e.stage).join(','));
+      check('the events endpoint lists the pipeline events', ['submitted', 'validated', 'ingest_started', 'ingest_done'].every((s) => r.events.some((e) => e.stage === s)), r.events.map((e) => e.stage).join(','));
       break;
     }
     await new Promise((r) => setTimeout(r, 500));

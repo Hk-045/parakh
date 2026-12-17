@@ -1,0 +1,141 @@
+import type { SubmissionType } from './assignments'
+import type { PipelineEvent } from './student'
+
+/**
+ * The live pipeline (CLAUDE.md §5 Student, design/Pipeline). Built only from real events and the
+ * real status: a step is never shown as done before the server says so.
+ */
+export type StepState = 'done' | 'running' | 'waiting' | 'stopped' | 'upcoming'
+
+export interface Step {
+  key: string
+  label: string
+  state: StepState
+  /** When it finished (or started, for running) */
+  at?: string
+  /** One-line detail under the label */
+  detail?: string
+  /** Extra lines (ingest findings) */
+  items?: string[]
+}
+
+export interface Pipeline {
+  steps: Step[]
+  /** 1-based index of the step in progress (or the last one when everything is done) */
+  position: number
+  phase: 'running' | 'waiting' | 'stopped' | 'done'
+  startedAt?: string
+  /** Last event time (elapsed stops here when nothing is running) */
+  lastAt?: string
+}
+
+export interface EventsResponse {
+  status: string
+  is_latest: boolean
+  manual_review_reason: string | null
+  events: PipelineEvent[]
+}
+
+const AFTER_REVIEW = ['ai_draft_ready', 'under_review', 'released']
+const VERIFIED_TYPES: SubmissionType[] = ['sql', 'excel']
+
+export function buildPipeline(type: SubmissionType, status: string, events: PipelineEvent[]): Pipeline {
+  const first = (stage: string) => events.find((e) => e.stage === stage)
+  const all = (stage: string) => events.filter((e) => e.stage === stage)
+  const released = status === 'released'
+  const draftReady = AFTER_REVIEW.includes(status)
+
+  type Def = { key: string; label: string; done: boolean; started: boolean; failed?: boolean; at?: string; detail?: string; items?: string[]; hint: string; runningText?: string }
+  const submitted = first('submitted')
+  const validated = first('validated')
+  const ingestStart = first('ingest_started')
+  const ingestDone = first('ingest_done')
+  const ingestFailed = first('ingest_failed')
+  const verifyDone = first('verify_done')
+  const aiStart = first('ai_started')
+  const aiDone = first('ai_done')
+
+  const defs: Def[] = [
+    { key: 'submitted', label: 'Submitted', done: !!submitted, started: true, at: submitted?.created_at, detail: submitted?.message, hint: '' },
+    { key: 'validated', label: 'Validated', done: !!validated, started: !!submitted, at: validated?.created_at, detail: validated?.message, hint: 'Files and answers are checked' },
+    {
+      key: 'reading',
+      label: 'Reading your work',
+      done: !!ingestDone,
+      started: !!validated,
+      failed: !!ingestFailed,
+      at: ingestDone?.created_at ?? ingestFailed?.created_at ?? ingestStart?.created_at,
+      items: all('ingest_detail').map((e) => e.message),
+      hint: 'Code reads your files, cells, formulas or queries',
+      runningText: ingestStart ? 'Reading your files…' : 'In the queue, starting in a moment…',
+    },
+  ]
+  if (VERIFIED_TYPES.includes(type)) {
+    defs.push({
+      key: 'verified',
+      label: 'Verified with code',
+      done: !!verifyDone || draftReady,
+      started: !!first('verify_started') || status === 'evaluating',
+      at: verifyDone?.created_at,
+      detail: verifyDone?.message,
+      items: all('verify_detail').map((e) => e.message),
+      hint: type === 'sql' ? 'Each query runs on a sandbox database and is compared with the expected result' : 'Formulas, typed numbers and charts are checked by code',
+    })
+  }
+  defs.push(
+    {
+      key: 'ai',
+      label: 'AI evaluation',
+      done: !!aiDone || draftReady,
+      started: !!aiStart || status === 'evaluating',
+      at: aiDone?.created_at,
+      detail: aiDone?.message,
+      hint: 'Each rubric criterion gets marks with a reason and evidence',
+      runningText: 'Scoring each rubric criterion, with a reason and evidence',
+    },
+    { key: 'draft', label: 'AI draft ready', done: draftReady, started: draftReady, hint: 'Your faculty gets the draft with all the evidence' },
+    { key: 'review', label: 'Faculty review', done: released, started: status === 'under_review' || status === 'ai_draft_ready', hint: 'Your faculty checks it and may adjust marks', runningText: 'Your faculty is reviewing it' },
+    { key: 'released', label: 'Released to you', done: released, started: released, hint: 'Marks, feedback and next steps appear here' },
+  )
+
+  // Everything before a done step is done too (e.g. after release).
+  for (let i = defs.length - 1, later = false; i >= 0; i--) {
+    if (later) defs[i].done = true
+    if (defs[i].done) later = true
+  }
+
+  const idx = defs.findIndex((d) => !d.done)
+  const stopped = status === 'needs_manual_review' || status === 'manual_review'
+  const waiting = status === 'ready_for_evaluation'
+  const steps: Step[] = defs.map((d, i) => {
+    if (d.done) return { key: d.key, label: d.label, state: 'done', at: d.at, detail: d.detail, items: d.items?.length ? d.items : undefined }
+    if (i !== idx) return { key: d.key, label: d.label, state: 'upcoming', detail: d.hint }
+    if (stopped) return { key: d.key, label: d.label, state: 'stopped', at: d.at, detail: "We couldn't read your work. Your faculty will review it.", items: d.items?.length ? d.items : undefined }
+    if (waiting) return { key: d.key, label: d.label, state: 'waiting', detail: 'Waiting for AI evaluation' }
+    return { key: d.key, label: d.label, state: 'running', at: d.at, detail: d.runningText ?? d.hint, items: d.items?.length ? d.items : undefined }
+  })
+  return {
+    steps,
+    position: idx === -1 ? steps.length : idx + 1,
+    phase: idx === -1 ? 'done' : stopped ? 'stopped' : waiting ? 'waiting' : 'running',
+    startedAt: events[0]?.created_at,
+    lastAt: events[events.length - 1]?.created_at,
+  }
+}
+
+/** No more changes expected without a person acting: stop polling. */
+export function isSettled(status: string | undefined, isLatest = true) {
+  if (!status) return false
+  return !isLatest || ['released', 'needs_manual_review', 'manual_review', 'ai_draft_ready', 'under_review'].includes(status)
+}
+
+export const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+
+/** m:ss (or h:mm:ss) */
+export function elapsed(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const ss = String(s % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
+}

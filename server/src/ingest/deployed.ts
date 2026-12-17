@@ -155,7 +155,7 @@ export async function checkDeployedUrl(raw: string, opts: { timeoutMs?: number; 
         : code === 'E_NO_RESPONSE' ? 'No response within 5 seconds.'
         : code === 'ETIMEDOUT' || code === 'ECONNREFUSED' ? "The site couldn't be reached (connection failed)."
         : code === 'ENOTFOUND' ? "The deployed link's domain doesn't exist."
-        : `The site couldn't be reached (${code ?? 'network error'}).`;
+        : "The site couldn't be reached.";
       return result({ error });
     }
   }

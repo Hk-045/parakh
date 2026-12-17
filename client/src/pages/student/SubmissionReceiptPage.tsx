@@ -1,30 +1,28 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowLeft, CircleAlert, CircleCheck, Circle, Download, ExternalLink, Loader2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Download, ExternalLink, Loader2, TriangleAlert } from 'lucide-react'
 import { api } from '@/lib/api'
-import { formatBytes } from '@/lib/assignments'
-import { IN_PROGRESS, MANUAL_REVIEW_TEXT, type PipelineEvent, type Receipt } from '@/lib/student'
+import { TYPE_LABEL, formatBytes } from '@/lib/assignments'
+import { MANUAL_REVIEW_TEXT, formatWhen, type Receipt } from '@/lib/student'
+import { buildPipeline, clock, elapsed, useSubmissionEvents, type Pipeline } from '@/lib/pipeline'
 import PageHeader from '@/components/PageHeader'
+import PipelineTimeline from '@/components/PipelineTimeline'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
 import { PageSkeleton } from '@/components/LoadingSkeleton'
 import { Button } from '@/components/ui/button'
 import QuickChecks from './submit/QuickChecks'
 
-const fullTime = (iso: string) =>
-  new Date(iso).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
-
-/** Receipt after submitting: "Submitted · Receipt #PK-XXXXX · time". /student/submissions/:id */
+/**
+ * Live pipeline for one submission (design/Pipeline), also its receipt. /student/submissions/:id
+ * Steps come only from real events; nothing is shown as done before it happened.
+ */
 export default function SubmissionReceiptPage() {
   const { id } = useParams()
-  const q = useQuery({
-    queryKey: ['student', 'submission', id],
-    queryFn: () => api<Receipt>(`/student/submissions/${id}`),
-    // Poll while the server is still reading the work (no Realtime, CLAUDE.md §3).
-    refetchInterval: (query) => (query.state.data && query.state.data.is_latest && IN_PROGRESS.includes(query.state.data.status) ? 2000 : false),
-  })
+  const q = useQuery({ queryKey: ['student', 'submission', id], queryFn: () => api<Receipt>(`/student/submissions/${id}`) })
+  const live = useSubmissionEvents(id)
   const back = (
     <Link to="/student" className="text-meta mb-4 inline-flex items-center gap-1 font-medium hover:text-foreground">
       <ArrowLeft className="size-4" /> My assignments
@@ -34,64 +32,70 @@ export default function SubmissionReceiptPage() {
   if (q.isError) {
     return (
       <>
-        <PageHeader title="Receipt" />
+        <PageHeader title="Submission" />
         {back}
-        <EmptyState title="Couldn't load this receipt" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
+        <EmptyState title="Couldn't load this submission" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
       </>
     )
   }
   const s = q.data
+  const status = live.data?.status ?? s.status
+  const reason = live.data?.manual_review_reason ?? s.manual_review_reason
+  const pipeline = buildPipeline(s.type, status, live.data?.events ?? [])
+  const meta = [s.cohort_name, TYPE_LABEL[s.type], `${s.total_marks} marks`].filter(Boolean).join(' · ')
+
   return (
     <>
-      <PageHeader title="Submission receipt" subtitle={s.title} />
+      <PageHeader title={s.title} subtitle={`Receipt #${s.receipt_code} · submitted ${formatWhen(s.submitted_at)}`} />
       {back}
-      <div className="mx-auto flex max-w-[720px] flex-col gap-4">
-        <section className="flex flex-col items-center gap-2 rounded-xl border bg-card px-5 py-7 text-center">
-          <CircleCheck className="size-9 text-primary" strokeWidth={1.75} />
-          <h2 className="text-lg font-semibold">
-            Submitted · Receipt #<span className="tabular-nums">{s.receipt_code}</span>
-          </h2>
-          <p className="text-meta tabular-nums">{fullTime(s.submitted_at)} (server time)</p>
-          <div className="flex flex-wrap justify-center gap-2 pt-1">
-            {s.is_late ? <StatusBadge status="late" label={`Late · −${s.late_penalty_pct}% penalty`} /> : <StatusBadge status="on_time" />}
-            {s.is_latest && <StatusBadge status={s.status} />}
-            {!s.is_latest && <StatusBadge label="Replaced by a later submission" tone="neutral" />}
-          </div>
-          {s.is_late && (
-            <p className="text-meta max-w-md">
-              The {s.late_penalty_pct}% late penalty is taken off your final marks when the result is released.
-            </p>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <StatusBadge label={meta} tone="neutral" />
+        {s.is_late ? <StatusBadge status="late" label={`Late · −${s.late_penalty_pct}% at release`} /> : <StatusBadge status="on_time" />}
+        {!s.is_latest && <StatusBadge label="Replaced by a later submission" tone="neutral" />}
+      </div>
+
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(300px,2fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
+          {status === 'needs_manual_review' && (
+            <section className="flex gap-3 rounded-xl bg-status-warning-bg px-4 py-4 text-status-warning-fg sm:px-5" role="status">
+              <TriangleAlert className="mt-0.5 size-5 shrink-0" />
+              <div className="flex flex-col gap-1 text-sm">
+                <span className="font-semibold">{MANUAL_REVIEW_TEXT}</span>
+                {reason && <span>Reason: {reason}</span>}
+                <span>
+                  You don't lose marks because of this.
+                  {s.is_latest && s.can_resubmit ? ' You can also fix the file and submit again before the deadline.' : ''}
+                </span>
+              </div>
+            </section>
           )}
-          <p className="text-meta max-w-md pt-2">
-            {s.is_latest
-              ? 'Your work is saved. Your faculty reviews the evaluation before marks are released, and you will get a notification.'
-              : 'This is an earlier submission. Only your latest submission is evaluated.'}
-          </p>
-          <div className="flex flex-wrap justify-center gap-2 pt-3">
-            <Button asChild>
-              <Link to="/student">Back to my assignments</Link>
-            </Button>
+          <StepsCard pipeline={pipeline} isLatest={s.is_latest} loading={!live.data && !live.error} error={live.error} />
+        </div>
+
+        <aside className="flex min-w-0 flex-col gap-4">
+          <section className="flex flex-col gap-2.5 rounded-xl border bg-card px-5 py-4">
+            <h2 className="text-[15px] font-semibold">What happens next</h2>
+            <p className="leading-relaxed text-[#34403A]">
+              Marks stay hidden until your faculty releases them. You'll get a notification, and the full feedback opens on this page.
+            </p>
+            <p className="leading-relaxed text-[#34403A]">
+              {!s.is_latest
+                ? 'This is an earlier submission. Only your latest submission is evaluated.'
+                : s.can_resubmit
+                  ? `Spotted a mistake? You can resubmit until ${formatWhen(s.deadline)}. Only your latest submission is evaluated.`
+                  : 'The deadline has passed, so this is the submission that gets evaluated.'}
+            </p>
             {s.is_latest && s.can_resubmit && (
-              <Button asChild variant="outline">
+              <Button asChild variant="outline" size="sm" className="self-start">
                 <Link to={`/student/assignments/${s.assignment_id}`}>Submit again</Link>
               </Button>
             )}
-          </div>
-        </section>
-
-        {s.status === 'needs_manual_review' && (
-          <section className="flex gap-3 rounded-xl border border-status-error-bg bg-status-error-bg/60 px-4 py-4 text-status-error-fg sm:px-5" role="status">
-            <CircleAlert className="mt-0.5 size-5 shrink-0" />
-            <div className="flex flex-col gap-1 text-sm">
-              <span className="font-semibold">{MANUAL_REVIEW_TEXT}</span>
-              {s.manual_review_reason && <span>Reason: {s.manual_review_reason}</span>}
-              <span>You don't lose marks because of this. You can also fix the file and submit again before the deadline.</span>
-            </div>
           </section>
-        )}
+          <Activity events={live.data?.events ?? []} />
+        </aside>
+      </div>
 
-        {s.is_latest && s.events.length > 0 && <Progress events={s.events} working={IN_PROGRESS.includes(s.status)} />}
-
+      <div className="mt-6 flex max-w-[960px] flex-col gap-4">
         <section className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-4 sm:px-5">
           <h2 className="text-[15px] font-semibold">What you submitted</h2>
           {s.files.map((f) => (
@@ -134,7 +138,6 @@ export default function SubmissionReceiptPage() {
           )}
           {s.text_answer && <pre className="max-h-64 overflow-auto rounded-lg border bg-background px-3 py-2 font-mono text-[12.5px]">{s.text_answer}</pre>}
         </section>
-
         {s.checks.length > 0 && (
           <section className="rounded-xl border bg-card px-4 py-4 sm:px-5">
             <QuickChecks checks={s.checks} title="Quick checks at submit time" />
@@ -142,6 +145,72 @@ export default function SubmissionReceiptPage() {
         )}
       </div>
     </>
+  )
+}
+
+function StepsCard({ pipeline, isLatest, loading, error }: { pipeline: Pipeline; isLatest: boolean; loading: boolean; error: Error | null }) {
+  const running = pipeline.phase === 'running'
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!running) return
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [running])
+  const start = pipeline.startedAt ? new Date(pipeline.startedAt).getTime() : null
+  const end = running ? now : pipeline.lastAt ? new Date(pipeline.lastAt).getTime() : now
+  const time = start ? elapsed(end - start) : null
+  const n = pipeline.steps.length
+  const pill =
+    pipeline.phase === 'done'
+      ? 'All steps done'
+      : pipeline.phase === 'stopped'
+        ? `Stopped at step ${pipeline.position} of ${n}`
+        : pipeline.phase === 'waiting'
+          ? `Step ${pipeline.position} of ${n} · waiting`
+          : `Step ${pipeline.position} of ${n}${time ? ` · ${time}` : ''}`
+  const [title, sub] =
+    pipeline.phase === 'stopped'
+      ? ["We couldn't finish reading your work", 'Nothing is lost: your faculty reviews it by hand.']
+      : pipeline.phase === 'waiting'
+        ? ['Your work was read', `Read in ${time ?? 'a moment'}. Waiting for AI evaluation, then your faculty reviews it. You can leave this page.`]
+        : pipeline.phase === 'done'
+          ? ['Your result is released', 'Your marks and feedback are ready.']
+          : ['Your work is being checked', 'This usually takes about a minute. You can leave this page.']
+  return (
+    <section className="rounded-xl border bg-card px-4 py-5 sm:px-7 sm:py-6" aria-live="polite">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">{isLatest ? title : 'Earlier submission'}</h2>
+          <span className="text-meta">{isLatest ? sub : 'Only your latest submission is evaluated.'}</span>
+        </div>
+        {!loading && <StatusBadge label={pill} tone="neutral" className="h-7 px-3 text-[13px] font-semibold tabular-nums" />}
+      </div>
+      {loading ? (
+        <div className="text-meta flex items-center gap-2">
+          <Loader2 className="size-4 animate-spin" /> Loading the steps…
+        </div>
+      ) : (
+        <PipelineTimeline steps={pipeline.steps} />
+      )}
+      {error && <p className="text-meta mt-3">Couldn't refresh the steps. Trying again in a few seconds.</p>}
+    </section>
+  )
+}
+
+function Activity({ events }: { events: { id: number; message: string; created_at: string }[] }) {
+  if (events.length === 0) return null
+  return (
+    <section className="flex flex-col gap-2.5 rounded-xl border bg-card px-5 py-4">
+      <h2 className="text-[15px] font-semibold">Activity</h2>
+      <ol className="font-mono text-xs leading-[1.9] text-[#34403A]">
+        {events.map((e) => (
+          <li key={e.id} className="flex gap-2">
+            <span className="shrink-0 text-[#66726B] tabular-nums">{clock(e.created_at)}</span>
+            <span className="min-w-0 break-words">{e.message}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
   )
 }
 
@@ -172,40 +241,3 @@ function FileRow({ submissionId, file }: { submissionId: string; file: Receipt['
   )
 }
 
-const STAGE_LABEL: Record<string, string> = {
-  submitted: 'Submitted',
-  validated: 'Validated',
-  ingest_started: 'Reading your work',
-  ingest_detail: 'Found',
-  ingest_done: 'Ready for evaluation',
-  ingest_failed: 'Needs manual review',
-}
-
-/** What has happened to this submission so far (the full live pipeline comes with evaluation). */
-function Progress({ events, working }: { events: PipelineEvent[]; working: boolean }) {
-  return (
-    <section className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-4 sm:px-5" aria-live="polite">
-      <h2 className="text-[15px] font-semibold">Progress</h2>
-      <ol className="flex flex-col gap-2">
-        {events.map((e) => {
-          const Icon = e.level === 'error' ? CircleAlert : e.level === 'warning' ? TriangleAlert : e.level === 'success' ? CircleCheck : Circle
-          const color = e.level === 'error' ? 'text-status-error-fg' : e.level === 'warning' ? 'text-status-warning-fg' : e.level === 'success' ? 'text-primary' : 'text-muted-foreground'
-          return (
-            <li key={e.id} className="flex gap-2.5 text-sm">
-              <Icon className={`mt-0.5 size-4 shrink-0 ${color}`} />
-              <div className="min-w-0">
-                <span className="font-medium">{STAGE_LABEL[e.stage] ?? e.stage}</span>
-                <span className="text-muted-foreground"> · {e.message}</span>
-              </div>
-            </li>
-          )
-        })}
-        {working && (
-          <li className="text-meta flex items-center gap-2.5">
-            <Loader2 className="size-4 animate-spin" /> Working on it…
-          </li>
-        )}
-      </ol>
-    </section>
-  )
-}

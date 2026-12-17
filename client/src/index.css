@@ -130,3 +130,13 @@
     @apply font-mono;
   }
 }
+
+/* Live pipeline: the running step pulses (design/Pipeline); no motion when the user asks for less. */
+@keyframes pk-pulse {
+  from { box-shadow: 0 0 0 0 rgba(22, 61, 48, 0.3); }
+  to { box-shadow: 0 0 0 10px rgba(22, 61, 48, 0); }
+}
+.pk-live { animation: pk-pulse 1.4s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .pk-live { animation: none; }
+}

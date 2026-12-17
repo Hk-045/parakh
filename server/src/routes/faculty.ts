@@ -457,7 +457,7 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
           ...(sqlRun ? { sql_check: sqlRun.check } : {}),
           type_notes: draft.type_notes,
           deployment_required: draft.submission_type === 'github' && body.deployment_required,
-          value_checks: draft.submission_type === 'excel' ? (draft.value_checks ?? []).filter((v) => v.label.trim() && v.expected.trim()) : [],
+          value_checks: ['excel', 'dashboard'].includes(draft.submission_type) ? (draft.value_checks ?? []).filter((v) => v.label.trim() && v.expected.trim()) : [],
           // Non-SQL tasks live here; SQL questions go to sql_questions.
           questions: draft.submission_type === 'sql' ? [] : draft.questions.map((q, i) => ({ label: `Q${i + 1}`, prompt: q.prompt })),
         }),

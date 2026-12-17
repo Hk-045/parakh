@@ -101,6 +101,10 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
       runningText: type === 'sql' ? 'Running each query and comparing it with the expected result' : 'Checking formulas, typed numbers and charts',
     })
   }
+  if (type === 'dashboard') {
+    // Code can't read a dashboard export: the step stays grey, never a false tick.
+    defs.push({ key: 'verified', label: 'Verified with code', done: false, started: false, optional: true, hint: 'Not run for this type. Read by AI vision.' })
+  }
   defs.push(
     {
       key: 'ai',

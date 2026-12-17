@@ -1,4 +1,5 @@
 import type { AiEvaluation, Confidence, Evidence, FinalCriterion, Flag, StoredResult } from './schema.js';
+import { labelOverlap } from '../vision/crosscheck.js';
 
 /**
  * Code checks on the AI's answer (CLAUDE.md §9): the AI is never trusted with arithmetic, limits,
@@ -39,6 +40,11 @@ export interface PostprocessInput {
   deploymentRequired?: boolean;
   /** Flags found by our own checks before the AI (e.g. dialect errors, missing required deployment) */
   codeFlags?: Flag[];
+  /**
+   * Dashboards read by AI vision: confidence is at most medium, unless KPI values were cross-checked with
+   * the dataset and all of them match.
+   */
+  vision?: { crossChecked: number; allMatch: boolean };
 }
 
 /** An AI flag that is only about a missing / unreachable deployed URL. */
@@ -51,7 +57,7 @@ export const HEAVY_CUT = 0.3;
 
 /** Why a citation is not valid, or null if it points at something the evaluator saw. */
 export function evidenceProblem(e: Evidence, index: EvidenceIndex): string | null {
-  const used = [e.file !== undefined, e.question !== undefined, e.sheet !== undefined || e.cell !== undefined, e.page !== undefined, e.sample !== undefined, e.check !== undefined].filter(Boolean).length;
+  const used = [e.file !== undefined, e.question !== undefined, e.sheet !== undefined || e.cell !== undefined, e.page !== undefined || e.visual !== undefined, e.sample !== undefined, e.check !== undefined].filter(Boolean).length;
   if (used === 0) return 'points at nothing';
   if (e.file !== undefined) {
     const last = index.files[e.file];
@@ -68,6 +74,7 @@ export function evidenceProblem(e: Evidence, index: EvidenceIndex): string | nul
     return null;
   }
   if (e.page !== undefined) return e.page >= 1 && e.page <= index.pages ? null : `page ${e.page} does not exist`;
+  if (e.visual !== undefined) return 'a visual needs its page';
   if (e.sample !== undefined) return e.sample >= 1 && e.sample <= index.samples ? null : `sample ${e.sample} does not exist`;
   if (e.check !== undefined) return (index.checks ?? []).some((c) => c.toLowerCase() === normCheck(e.check!)) ? null : `check "${e.check}" does not exist`;
   return null;
@@ -96,6 +103,12 @@ function failedFor(e: Evidence, qs: Record<string, string>, refs: Record<string,
   if (e.check !== undefined) {
     const k = Object.keys(refs).find((r) => r.toLowerCase() === `check:${normCheck(e.check!)}`);
     if (k) out.push({ ref: e.check, why: refs[k] });
+  }
+  if (e.visual) {
+    // Dashboards: "kpi:Total revenue 2024" → the cited visual is that KPI (its label words appear in the visual's name)
+    for (const [k, why] of Object.entries(refs)) {
+      if (k.startsWith('kpi:') && labelOverlap(k.slice(4), e.visual) >= 0.6) out.push({ ref: `${k.slice(4)} (page ${e.page})`, why });
+    }
   }
   if (e.sheet && e.cell) {
     for (const [k, why] of Object.entries(refs)) {
@@ -180,6 +193,15 @@ export function postprocess(input: PostprocessInput): StoredResult {
   if (flags.length && confidence !== 'low') {
     confidence = 'low';
     confidenceReasons.push('flagged for faculty');
+  }
+  if (input.vision && confidence === 'high') {
+    const { crossChecked, allMatch } = input.vision;
+    if (!crossChecked || !allMatch) {
+      confidence = 'medium';
+      confidenceReasons.push(
+        !crossChecked ? 'read by AI vision; no code check confirms the numbers' : 'read by AI vision; not every KPI matches the values computed from the dataset',
+      );
+    }
   }
   const lowCriteria = criteria.filter((c) => c.confidence === 'low').length;
   if (lowCriteria) {

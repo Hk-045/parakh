@@ -10,6 +10,7 @@ import CheckBadge from '@/components/CheckBadge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 
 interface Detail {
@@ -34,6 +35,14 @@ interface Detail {
   evaluation: Evaluation | null
   sql_check: SqlCheck | null
   excel_check: ExcelCheckReport | null
+  /** Dashboards: pictures of the pages the AI read (5-minute links) */
+  pages: PagePicture[]
+}
+interface PagePicture {
+  page: number
+  url: string | null
+  width: number
+  height: number
 }
 
 type Confidence = 'high' | 'medium' | 'low'
@@ -45,8 +54,25 @@ interface Evidence {
   sheet?: string
   cell?: string
   page?: number
+  visual?: string
   sample?: number
   quote?: string
+}
+interface Visual {
+  page: number
+  type: string
+  title: string
+  shows: string
+  labels_clear: boolean
+  legend_clear: boolean
+  filters: string[]
+  kpis: { label: string; value: string }[]
+  issues: string[]
+}
+interface CrossCheck {
+  total: number
+  matched: number
+  results: { label: string; expected: string; shown: string | null; page: number | null; status: 'match' | 'mismatch' | 'not_shown'; line: string }[]
 }
 interface Evaluation {
   ai_result: {
@@ -64,6 +90,9 @@ interface Evaluation {
     confidence_reasons: string[]
     flags: { type: string; detail: string; source: 'ai' | 'code' }[]
     badge: 'verified' | 'ai_read'
+    visuals?: Visual[]
+    cross_check?: CrossCheck | null
+    vision?: { pages_total: number; pages_sent: number }
   } | null
   model: string | null
   cost_usd: number | null
@@ -87,7 +116,7 @@ function evidenceLabel(e: Evidence): string {
   if (e.file) return `${e.file}${e.line_start ? `:${e.line_start}${e.line_end && e.line_end !== e.line_start ? `-${e.line_end}` : ''}` : ''}`
   if (e.question) return e.question
   if (e.sheet) return `${e.sheet}${e.cell ? `!${e.cell}` : ''}`
-  if (e.page) return `page ${e.page}`
+  if (e.page) return `page ${e.page}${e.visual ? ` · ${e.visual}` : ''}`
   if (e.sample) return `sample ${e.sample}`
   return 'evidence'
 }
@@ -115,8 +144,23 @@ function PanelBody({ id }: { id: string }) {
   useEffect(() => {
     if (status && d && status !== d.status) void refetch()
   }, [status, d, refetch])
+  const [openPage, setOpenPage] = useState<number | null>(null)
+  const shown = d?.pages.find((p) => p.page === openPage)
   return (
     <>
+      <Dialog open={openPage !== null} onOpenChange={(o) => !o && setOpenPage(null)}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-[min(1200px,92vw)]">
+          <DialogHeader>
+            <DialogTitle>Page {openPage}</DialogTitle>
+            <DialogDescription>As the AI saw it. Evidence on this page is listed under each criterion.</DialogDescription>
+          </DialogHeader>
+          {shown?.url ? (
+            <img src={shown.url} alt={`Page ${openPage} of the submission`} className="w-full rounded border" width={shown.width} height={shown.height} />
+          ) : (
+            <p className="text-meta">The picture of this page isn't available.</p>
+          )}
+        </DialogContent>
+      </Dialog>
       <SheetHeader className="border-b px-5 py-4">
         <SheetTitle className="pr-8 text-base">{d ? d.student_name : 'Submission'}</SheetTitle>
         <SheetDescription>{d ? `${d.student_email}${d.cohort_name ? ` · ${d.cohort_name}` : ''}` : 'Loading…'}</SheetDescription>
@@ -175,9 +219,11 @@ function PanelBody({ id }: { id: string }) {
 
             {d.sql_check && <SqlChecks check={d.sql_check} />}
             {d.excel_check && <ExcelChecks report={d.excel_check} />}
+            {d.pages.length > 0 && <PageStrip pages={d.pages} onOpen={setOpenPage} />}
+            {d.evaluation?.ai_result?.cross_check && <CrossChecks check={d.evaluation.ai_result.cross_check} onOpen={setOpenPage} />}
 
             {d.evaluation?.ai_result ? (
-              <AiDraft ev={d.evaluation} />
+              <AiDraft ev={d.evaluation} onOpenPage={d.pages.length ? setOpenPage : undefined} />
             ) : (
               status === 'evaluating' && <p className="text-meta">The AI is marking this submission. The draft appears here in about a minute.</p>
             )}
@@ -227,14 +273,14 @@ function PanelBody({ id }: { id: string }) {
 }
 
 /** The AI draft, display only (edit, override and release come with the review drawer). */
-function AiDraft({ ev }: { ev: Evaluation }) {
+function AiDraft({ ev, onOpenPage }: { ev: Evaluation; onOpenPage?: (page: number) => void }) {
   const r = ev.ai_result!
   return (
     <section className="flex flex-col gap-3" aria-label="AI draft">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[13px] font-semibold">AI draft</h3>
         <div className="flex flex-wrap items-center gap-1.5">
-          <CheckBadge kind={r.badge} />
+          <CheckBadge kind={r.badge} crossChecked={!!r.cross_check?.total} />
           <StatusBadge status={`${r.confidence}_confidence`} />
         </div>
       </div>
@@ -268,17 +314,30 @@ function AiDraft({ ev }: { ev: Evaluation }) {
             </div>
             <p className="text-sm text-[#34403A]">{c.reason}</p>
             <div className="flex flex-wrap items-center gap-1.5">
-              {c.evidence.map((e, i) => (
-                <span key={i} title={e.quote} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-[#34403A]">
-                  {evidenceLabel(e)}
-                </span>
-              ))}
+              {c.evidence.map((e, i) =>
+                e.page && onOpenPage ? (
+                  <button
+                    key={i}
+                    type="button"
+                    title={e.quote ?? 'Open this page'}
+                    onClick={() => onOpenPage(e.page!)}
+                    className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    {evidenceLabel(e)}
+                  </button>
+                ) : (
+                  <span key={i} title={e.quote} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-[#34403A]">
+                    {evidenceLabel(e)}
+                  </span>
+                ),
+              )}
               {c.confidence !== 'high' && <StatusBadge status={`${c.confidence}_confidence`} className="h-5 text-[11px]" />}
             </div>
             {c.notes.length > 0 && <p className="text-meta">Checked by code: {c.notes.join('; ')}</p>}
           </li>
         ))}
       </ol>
+      {r.visuals && r.visuals.length > 0 && <VisualsList visuals={r.visuals} onOpen={onOpenPage} />}
       {r.strengths.length > 0 && (
         <div className="flex flex-col gap-1">
           <h4 className="text-[13px] font-semibold">Done well</h4>
@@ -478,6 +537,108 @@ function ExcelChecks({ report }: { report: ExcelCheckReport }) {
         {report.functions.length > 0 && <> · functions: {report.functions.join(', ')}</>}
       </p>
     </section>
+  )
+}
+
+/** Dashboards: the pages the AI read, as thumbnails. */
+function PageStrip({ pages, onOpen }: { pages: PagePicture[]; onOpen: (page: number) => void }) {
+  return (
+    <section className="flex flex-col gap-2" aria-label="Pages read by the AI">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[13px] font-semibold">Pages read by AI vision</h3>
+        <span className="text-meta">Click a page to open it</span>
+      </div>
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {pages.map((p) => (
+          <button
+            key={p.page}
+            type="button"
+            onClick={() => onOpen(p.page)}
+            className="flex shrink-0 flex-col items-center gap-1 rounded-lg border bg-card p-1 hover:border-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            {p.url ? (
+              <img src={p.url} alt={`Page ${p.page}`} className="h-24 w-auto rounded" width={Math.round((p.width / p.height) * 96)} height={96} loading="lazy" />
+            ) : (
+              <span className="flex h-24 w-32 items-center justify-center text-meta">No preview</span>
+            )}
+            <span className="text-[11px] tabular-nums text-muted-foreground">Page {p.page}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+const CROSS_MARK = {
+  match: { label: '✓ Matches', tone: 'success' },
+  mismatch: { label: '✗ Differs', tone: 'warning' },
+  not_shown: { label: '– Not shown', tone: 'neutral' },
+} as const
+
+/** Dashboards: KPI values the AI read, compared by code with the values computed from the dataset. */
+function CrossChecks({ check, onOpen }: { check: CrossCheck; onOpen: (page: number) => void }) {
+  return (
+    <section className="flex flex-col gap-2" aria-label="KPI cross-check">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[13px] font-semibold">KPI cross-check</h3>
+        <span className="text-meta tabular-nums">
+          {check.matched} of {check.total} match the dataset
+        </span>
+      </div>
+      <p className="text-meta">The AI read these numbers from the dashboard; code compared them with the expected values. Not a code verification of the dashboard.</p>
+      <ul className="rounded-lg border">
+        {check.results.map((r) => (
+          <li key={r.label} className="flex items-start gap-2 border-t px-3 py-2 first:border-t-0">
+            <StatusBadge label={CROSS_MARK[r.status].label} tone={CROSS_MARK[r.status].tone} className="mt-0.5 shrink-0" />
+            <div className="min-w-0 text-sm">
+              <span className="font-medium">{r.label}</span>
+              <p className="text-meta break-words">
+                Read as <span className="font-mono">{r.shown ?? 'not shown'}</span> · expected <span className="font-mono tabular-nums">{r.expected}</span>
+                {r.page && (
+                  <>
+                    {' · '}
+                    <button type="button" className="text-primary hover:underline" onClick={() => onOpen(r.page!)}>
+                      page {r.page}
+                    </button>
+                  </>
+                )}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** Dashboards: what the AI saw in each visual. */
+function VisualsList({ visuals, onOpen }: { visuals: Visual[]; onOpen?: (page: number) => void }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <h4 className="text-[13px] font-semibold">Visuals the AI read</h4>
+      <ul className="rounded-lg border text-sm">
+        {visuals.map((v, i) => (
+          <li key={i} className="flex flex-col gap-0.5 border-t px-3 py-1.5 first:border-t-0">
+            <div className="flex flex-wrap items-center gap-x-2">
+              <span className="font-medium">{v.title || <span className="text-status-warning-fg">No title</span>}</span>
+              <span className="text-meta">
+                {v.type} ·{' '}
+                {onOpen ? (
+                  <button type="button" className="text-primary hover:underline" onClick={() => onOpen(v.page)}>
+                    page {v.page}
+                  </button>
+                ) : (
+                  `page ${v.page}`
+                )}
+                {!v.labels_clear && ' · labels unclear'}
+                {!v.legend_clear && ' · legend unclear'}
+              </span>
+            </div>
+            {v.issues.length > 0 && <span className="text-meta text-status-warning-fg">{v.issues.join('; ')}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

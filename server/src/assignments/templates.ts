@@ -34,7 +34,7 @@ export interface Template {
   name: string;
   summary: string;
   draft: DraftDoc;
-  samples?: { good: SampleAnswer; mistakes: SampleAnswer };
+  samples?: { good: SampleAnswer; mistakes: SampleAnswer; screenshot?: SampleAnswer };
   /** File in samples/ that students download as the assignment's data */
   dataset?: string;
 }
@@ -214,6 +214,57 @@ export const TEMPLATES: Template[] = [
     samples: {
       good: { file: 'excel-sales-dashboard-good.xlsx' },
       mistakes: { file: 'excel-sales-dashboard-mistakes.xlsx' },
+    },
+  },
+  {
+    id: 'dashboard-sales-powerbi',
+    name: 'Power BI / Tableau: sales dashboard',
+    summary: 'DA · PDF export or screenshots · read by AI vision · 20 marks',
+    draft: {
+      title: 'Sales dashboard in Power BI or Tableau',
+      domain: 'DA',
+      submission_type: 'dashboard',
+      total_marks: 20,
+      problem_statement:
+        'Download sales_data.xlsx (2024 orders of an electronics store) and build a sales dashboard in Power BI or Tableau. ' +
+        'Remove the 6 duplicate orders first. Show the key numbers as KPI cards, the monthly trend and the revenue split by region and product, ' +
+        'then write your key insights. Export the dashboard as PDF (File → Export → PDF) or take screenshots, and upload them.',
+      type_notes:
+        'KPI cards: Total revenue 2024, Number of orders, Average order value, Top product by revenue, Top region by revenue. ' +
+        'At least 4 visuals, each with a clear title, labelled axes and a readable legend. Pick chart types that suit the data ' +
+        '(a pie with many slices is hard to read). One or two pages; filters or slicers are welcome. Add 3 key insights in the text box.',
+      questions: [
+        { prompt: 'Load sales_data.xlsx and remove the duplicate orders (the same order_id appears twice).', reference_query: '', order_matters: false },
+        { prompt: 'Add KPI cards for total revenue 2024, number of orders, average order value, top product and top region by revenue.', reference_query: '', order_matters: false },
+        { prompt: 'Add at least 4 visuals: monthly revenue trend, revenue by region, revenue by product and one more of your choice.', reference_query: '', order_matters: false },
+        { prompt: 'Write 3 key insights backed by the numbers.', reference_query: '', order_matters: false },
+      ],
+      rubric: [
+        { name: 'Choice of visuals', description: 'Each question is answered by a chart type that suits it (trend as a line, comparison as bars, few-slice shares).', max_marks: 5, levels: lv(5, 2.5, 'Every visual suits its data.', 'Some visuals are hard to read or a poor fit.') },
+        { name: 'Accuracy', description: 'The KPI numbers and charts match the cleaned data.', max_marks: 5, levels: lv(5, 2.5, 'All KPIs and charts are correct.', 'One or more numbers are wrong.') },
+        { name: 'Layout and readability', description: 'Every visual has a title, labelled axes and a clear legend; the layout is tidy.', max_marks: 5, levels: lv(5, 2.5, 'Clear titles, labels and layout.', 'Missing titles or labels, or a cluttered layout.') },
+        { name: 'Insights', description: 'Three specific insights backed by the numbers.', max_marks: 5, levels: lv(5, 2.5, 'Three specific, number-backed insights.', 'Generic or fewer insights.') },
+      ],
+      sql_schema: '',
+      sql_seed: '',
+      // Computed by code from sales_data.xlsx (cleaned), never by the AI. Compared with the KPIs the AI reads.
+      value_checks: salesValueChecks(),
+    },
+    dataset: DATASET_FILE,
+    samples: {
+      good: {
+        file: 'dashboard-sales-good.pdf',
+        insights_text:
+          'East is our strongest region (about 29% of revenue). May is the best month, and sales are uneven across the year. Laptops bring about 54% of revenue, so the business depends on one product.',
+      },
+      mistakes: {
+        file: 'dashboard-sales-mistakes.pdf',
+        insights_text: 'Sales are good. Laptops sell the most. We should sell more.',
+      },
+      screenshot: {
+        file: 'dashboard-sales-screenshot.png',
+        insights_text: 'East leads revenue. May is the peak month. Laptops are the top product by revenue.',
+      },
     },
   },
   {

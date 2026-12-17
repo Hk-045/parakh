@@ -1,8 +1,10 @@
 import { PDFParse, PasswordException } from 'pdf-parse';
 import { DASHBOARD_MAX_PAGES } from '../submissions/checks.js';
 import { IngestError } from './util.js';
+import { SUBMISSION_BUCKET, uploadTo } from '../lib/storage.js';
+import { VISION_MAX_PAGES, pagePictures } from '../engines/vision/prepare.js';
 
-/** Dashboards are read by the AI with vision (Day 3); here we only validate and record the files. */
+/** Dashboards are read by the AI with vision; here we validate the files and save page pictures for faculty. */
 export interface DashboardEvidence {
   kind: 'pdf' | 'images';
   files: { index: number; name: string; path: string; mime: string; size: number; pages?: number; width?: number; height?: number }[];
@@ -10,6 +12,10 @@ export interface DashboardEvidence {
   pdf_text_excerpt: string | null;
   insights_text: string;
   summary: string;
+  /** Pages the AI reads (the first VISION_MAX_PAGES) */
+  pages_sent?: number;
+  /** PNG pictures of those pages in the submissions bucket, for the faculty panel */
+  page_images?: { page: number; path: string; width: number; height: number }[];
 }
 
 export const MAX_DASHBOARD_PAGES = DASHBOARD_MAX_PAGES;
@@ -62,5 +68,20 @@ export async function ingestDashboard(
   }
   if (ev.pages > MAX_DASHBOARD_PAGES) throw new IngestError(`At most ${MAX_DASHBOARD_PAGES} pages or images can be read.`, true);
   ev.summary = isPdf ? `PDF with ${ev.pages} ${ev.pages === 1 ? 'page' : 'pages'}` : `${ev.pages} ${ev.pages === 1 ? 'screenshot' : 'screenshots'}`;
+  ev.pages_sent = Math.min(ev.pages, VISION_MAX_PAGES);
+
+  // Page pictures for faculty (not needed by the AI, so a failure here only costs the thumbnails).
+  try {
+    const pics = await pagePictures(files.map((f) => ({ name: f.name, mime: f.mime, buffer: f.buffer })));
+    ev.page_images = [];
+    for (const p of pics) {
+      const path = `${files[0].path}.pages/p${p.page}.png`;
+      await uploadTo(SUBMISSION_BUCKET, path, p.data, 'image/png', true);
+      ev.page_images.push({ page: p.page, path, width: p.width, height: p.height });
+    }
+  } catch (e) {
+    console.warn('[ingest] dashboard page pictures failed:', (e as Error).message);
+    ev.page_images = [];
+  }
   return ev;
 }

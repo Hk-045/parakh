@@ -3,7 +3,9 @@ import { env } from '../../env.js';
 import { pool } from '../../lib/db.js';
 import { generateStructured, spentToday, type AiMeta } from '../../lib/ai.js';
 import { downloadSubmissionFile } from '../../ingest/util.js';
-import { aiEvaluationSchema, type AiEvaluation } from './schema.js';
+import { aiEvaluationSchema, aiVisionSchema, type AiEvaluation, type AiVisionEvaluation } from './schema.js';
+import { crossCheck, type CrossCheckReport } from '../vision/crosscheck.js';
+import { visionBlocks, type VisionPrepared } from '../vision/prepare.js';
 import { postprocess, type EvidenceIndex } from './postprocess.js';
 import { renderBundle } from './render.js';
 import type { Flag } from './schema.js';
@@ -54,9 +56,10 @@ How to mark
 - "Verified facts" were produced by code (queries actually run, formulas inspected, cells executed). Treat them as ground truth: never contradict them. Where there are none, judge from the work itself.
 - SQL facts: a question whose output matches the expected output is correct, so it earns full credit in the correctness criterion. A question whose output differs, errors or is empty cannot earn full credit there: explain the likely mistake (e.g. a missing date filter, a wrong join key) and cite the question. A dialect error means the query uses syntax SQLite does not run: judge its logic and give partial credit if it is right. Other criteria (readability, structure) are judged on the query text as usual.
 - Excel facts: a value check marked ✓ (found, from a formula) means that calculation is right: full credit for that part. A value check marked ✗ (wrong or not found) cannot get full credit: say which number is wrong and the likely cause (e.g. a region left out of a SUM), citing the cell. ⚠ typed numbers lose some credit where the rubric asks for formulas. Use the chart facts (title, axis titles) for chart criteria. If values were not available, judge the formulas themselves; that is not the student's fault.
+- Dashboards (PDF export or screenshots, read with vision; code cannot verify them): first list every visual in "visuals": page, type (bar, line, pie, KPI card, table, map, slicer...), title exactly as shown ("" if it has none), what it shows, whether axis labels and the legend are clear, filters or slicers shown, the KPI numbers it displays, and issues (e.g. no title, unlabelled axes, a pie with too many slices, a misleading scale). Then fill "kpi_readings": one entry per expected-value label in the assignment, with the value copied exactly as the dashboard displays it (e.g. "₹1,15,85,000" or "₹1.16 Cr") and its page; use shown_as "" and page 0 when the dashboard does not show it. Copy what is displayed, never the expected value. Judge accuracy against the expected values: a KPI that differs cannot get full accuracy credit; say which one and by how much. The student's written insights are part of the storytelling.
 - Deployment: follow the assignment's deployment line. When deployment is optional, a missing deployed URL is not a flag, does not lower confidence and costs no marks; you may suggest deploying once in improvements.
 - reason: 1-3 plain sentences for the student: what earned marks and what lost them. No praise words without a concrete point.
-- evidence: cite only what you were shown. For a file or notebook cell: {file, line_start, line_end} using the line numbers on the left ("cell 3" is the file name of notebook cell 3). For a SQL question: {question: "Q2"}. For Excel: {sheet, cell}, or {check: "<label>"} for a code check, using the label exactly as written before the colon or "(expected", e.g. {check: "Total revenue 2024"} or {check: "Charts"}. For a PDF page or screenshot: {page}. For a GenAI sample pair: {sample}. Add a short quote when it helps. Every criterion needs at least one citation unless the work is missing entirely.
+- evidence: cite only what you were shown. For a file or notebook cell: {file, line_start, line_end} using the line numbers on the left ("cell 3" is the file name of notebook cell 3). For a SQL question: {question: "Q2"}. For Excel: {sheet, cell}, or {check: "<label>"} for a code check, using the label exactly as written before the colon or "(expected", e.g. {check: "Total revenue 2024"} or {check: "Charts"}. For a PDF page or screenshot: {page}; on a dashboard add the visual: {page: 2, visual: "Revenue by region bar chart"}. For a GenAI sample pair: {sample}. Add a short quote when it helps. Every criterion needs at least one citation unless the work is missing entirely.
 - strengths: up to 4 specific things done well. improvements: up to 4 specific, actionable next steps.
 - confidence per criterion and overall: high when the evidence is clear, medium when you had to infer, low when you could not see enough to judge.
 - total: the sum of your criterion marks (it is recomputed by code).
@@ -93,6 +96,13 @@ function assignmentBlock(a: any, rubric: Rubric[], questions: any[]): string {
   } else if (a.type_config?.questions?.length) {
     parts.push(`Tasks:\n${(a.type_config.questions as any[]).map((q) => `${q.label}: ${q.prompt}`).join('\n')}`);
   }
+  if (a.submission_type === 'dashboard' && a.type_config?.value_checks?.length) {
+    parts.push(
+      `Expected values (computed by code from the dataset; report how the dashboard shows each one in kpi_readings):\n${(a.type_config.value_checks as { label: string; expected: string }[])
+        .map((v) => `- ${v.label}: ${v.expected}`)
+        .join('\n')}`,
+    );
+  }
   parts.push(`</assignment>`, ``, `<rubric total="${rubric.reduce((n, r) => n + r.max_marks, 0)}">`);
   for (const r of rubric) {
     parts.push(
@@ -106,14 +116,14 @@ function assignmentBlock(a: any, rubric: Rubric[], questions: any[]): string {
 }
 
 /** A plausible, valid answer for tests and AI_MOCK=1 demos: ~70% marks, citing what was sent. */
-function defaultMock(rubric: Rubric[], index: EvidenceIndex): AiEvaluation {
+function defaultMock(rubric: Rubric[], index: EvidenceIndex, vision = false): AiEvaluation | AiVisionEvaluation {
   const cite = () => {
     const file = Object.keys(index.files)[0];
     if (file) return [{ file, line_start: 1, line_end: Math.min(3, index.files[file]) }];
     if (index.questions[0]) return [{ question: index.questions[0] }];
     const sheet = Object.keys(index.sheets)[0];
     if (sheet) return [{ sheet, cell: 'A1' }];
-    if (index.pages) return [{ page: 1 }];
+    if (index.pages) return [vision ? { page: 1, visual: 'Dashboard' } : { page: 1 }];
     return [];
   };
   const criteria = rubric.map((r) => ({
@@ -133,6 +143,7 @@ function defaultMock(rubric: Rubric[], index: EvidenceIndex): AiEvaluation {
     improvements: ['Mock improvement'],
     confidence: 'high',
     flags: [],
+    ...(vision ? { visuals: [], kpi_readings: [] } : {}),
   };
 }
 
@@ -145,7 +156,7 @@ const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp
 /** PDF / screenshots the evaluator must see (dashboards; GenAI sample screenshots). */
 async function attachments(type: string, files: any[]): Promise<Anthropic.Beta.BetaContentBlockParam[]> {
   const blocks: Anthropic.Beta.BetaContentBlockParam[] = [];
-  const wanted = type === 'dashboard' ? files : type === 'github' ? files.filter((f) => IMAGE_TYPES.has(f.mime)) : [];
+  const wanted = type === 'github' ? files.filter((f) => IMAGE_TYPES.has(f.mime)) : [];
   for (const [i, f] of wanted.slice(0, 20).entries()) {
     const data = (await downloadSubmissionFile(f.path)).toString('base64');
     if (f.mime === 'application/pdf') {
@@ -276,8 +287,14 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
 
   const rendered = renderBundle(s.type, s.bundle, { sampleOutputs: s.sample_outputs ?? undefined });
   const files = (s.file_paths ?? []) as any[];
-  const attached = await attachments(s.type, files);
-  if (s.type === 'dashboard') rendered.index.pages = Math.max(rendered.index.pages, files.length);
+  const isVision = s.type === 'dashboard';
+  let vision: VisionPrepared | null = null;
+  if (isVision) {
+    vision = await visionBlocks(await Promise.all(files.map(async (f) => ({ name: f.name, mime: f.mime, buffer: await downloadSubmissionFile(f.path) }))));
+    rendered.index.pages = vision.pages_sent; // only pages the AI saw may be cited
+  }
+  const attached = vision ? vision.blocks : await attachments(s.type, files);
+  const valueChecks = (a.type_config?.value_checks ?? []) as { label: string; expected: string; tolerance: number }[];
 
   if (excelCheck) rendered.index.checks = excelCheck.checks.map((c) => c.label);
   const facts = excelCheck
@@ -286,6 +303,8 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     ? `Verified facts (code ran each query on the sample database and compared its output with the expected output; column names are ignored; row order is compared only where it matters):\n${sqlCheck.results
         .map((r) => `- ${r.label}: ${r.summary}`)
         .join('\n')}`
+    : isVision
+    ? 'Verified facts: none. Code cannot read values in a dashboard export; it compares your kpi_readings with the expected values after you answer. Judge from what you see.'
     : 'Verified facts: none for this submission type yet. Judge from the work itself.';
   const fewShot = overrides.length
     ? `Past faculty corrections on this assignment (follow the faculty's judgement in similar cases):\n${overrides
@@ -306,7 +325,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     submissionId: s.id,
     system: [SYSTEM_RULES, assignmentBlock(a, rubric, questions)],
     user,
-    schema: aiEvaluationSchema,
+    schema: isVision ? aiVisionSchema : aiEvaluationSchema,
     effort: env.AI_EFFORT_EVAL,
     maxTokens: 16000,
     check: (d) => {
@@ -317,8 +336,18 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
       if (dupes.length) problems.push(`criteria marked twice: ${[...new Set(dupes)].join(', ')}`);
       return problems;
     },
-    mock: (attempt) => (mockOverride ? mockOverride({ rubric, index: rendered.index, attempt, facts, system: assignmentBlock(a, rubric, questions) }) : defaultMock(rubric, rendered.index)),
+    mock: (attempt) => (mockOverride ? mockOverride({ rubric, index: rendered.index, attempt, facts, system: assignmentBlock(a, rubric, questions) }) : defaultMock(rubric, rendered.index, isVision)),
   });
+
+  // Dashboards: code compares the KPI values the AI read with the expected values (not shown to students before release).
+  let cross: CrossCheckReport | null = null;
+  if (isVision && valueChecks.length) {
+    cross = crossCheck((data as AiVisionEvaluation).kpi_readings ?? [], valueChecks);
+    for (const r of cross.results) {
+      await event(s.id, 'crosscheck_detail', r.line, r.status === 'match' ? 'success' : 'warning');
+      if (r.status === 'mismatch') failedRefs[`kpi:${r.label}`] = `the dashboard shows ${r.shown}, expected ${r.expected}`;
+    }
+  }
 
   const result = postprocess({
     ai: data,
@@ -332,9 +361,20 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     failedRefs,
     deploymentRequired,
     codeFlags,
+    vision: isVision ? { crossChecked: cross?.total ?? 0, allMatch: !!cross && cross.total > 0 && cross.matched === cross.total } : undefined,
   });
+  if (isVision) {
+    result.visuals = (data as AiVisionEvaluation).visuals ?? [];
+    result.cross_check = cross;
+    result.vision = { pages_total: vision!.pages_total, pages_sent: vision!.pages_sent };
+  }
   const seconds = Math.round((Date.now() - started) / 10) / 100;
-  const report = { ...rendered.report, attachments: attached.filter((b) => b.type !== 'text').length, overrides_used: overrides.length };
+  const report = {
+    ...rendered.report,
+    attachments: attached.filter((b) => b.type !== 'text').length,
+    overrides_used: overrides.length,
+    ...(vision ? { vision: { pages_total: vision.pages_total, pages_sent: vision.pages_sent, images_resized: vision.images_resized, note: vision.note } } : {}),
+  };
 
   const db = await pool.connect();
   try {

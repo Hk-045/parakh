@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { bundleFacts } from '../ingest/facts.js';
+import { SUBMISSION_BUCKET, signedUrl } from '../lib/storage.js';
 
 /**
  * Live pipeline data (CLAUDE.md §5: the student watches each step). Polled, no Realtime.
@@ -51,7 +52,8 @@ submissionLiveRouter.get('/submissions/:id/events', requireAuth, async (req, res
   const student = req.user!.role === 'student';
   // Per-question check results (Q1 ✓ / Q4 ×) stay with faculty until release: resubmitting is
   // allowed, and the ticks would let a student guess the expected answer.
-  const visible = student && s.status !== 'released' ? rows.filter((e) => e.stage !== 'verify_detail') : rows;
+  const HIDDEN = ['verify_detail', 'crosscheck_detail'];
+  const visible = student && s.status !== 'released' ? rows.filter((e) => !HIDDEN.includes(e.stage)) : rows;
   res.json({
     status: s.status,
     is_latest: s.is_latest,
@@ -91,6 +93,15 @@ submissionLiveRouter.get('/faculty/submissions/:id', requireAuth, requireRole('f
     ...rest,
     files: ((file_paths ?? []) as { name: string; size: number; mime: string }[]).map((f, index) => ({ index, name: f.name, size: f.size, mime: f.mime })),
     evidence: bundle ? { size_bytes, ms, ...bundleFacts(bundle_type, bundle) } : null,
+    // Dashboards: page pictures (5-minute links), so evidence chips can open the cited page.
+    pages: await Promise.all(
+      ((bundle?.page_images ?? []) as { page: number; path: string; width: number; height: number }[]).map(async (p) => ({
+        page: p.page,
+        width: p.width,
+        height: p.height,
+        url: (await signedUrl(SUBMISSION_BUCKET, p.path).catch(() => null))?.url ?? null,
+      })),
+    ),
     sql_check: checks?.sql ?? null,
     excel_check: checks?.excel ?? null,
   });

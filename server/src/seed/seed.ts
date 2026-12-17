@@ -64,12 +64,17 @@ export async function resetDemoData(): Promise<ResetSummary> {
   );
 
   // Submitted files of demo students, or on demo assignments (both are wiped below).
+  // Includes the dashboard page pictures made at ingest (evidence_bundles.bundle.page_images).
   const { rows: demoSubmissionFiles } = await pool.query<{ path: string }>(
-    `select f->>'path' as path
-       from public.submissions s cross join lateral jsonb_array_elements(s.file_paths) f
-      where s.student_id in (select id from public.profiles where is_demo = true)
-         or s.assignment_id in (select id from public.assignments
-                                 where is_demo = true or created_by in (select id from public.profiles where is_demo = true))`,
+    `with demo_subs as (
+       select s.id, s.file_paths from public.submissions s
+        where s.student_id in (select id from public.profiles where is_demo = true)
+           or s.assignment_id in (select id from public.assignments
+                                   where is_demo = true or created_by in (select id from public.profiles where is_demo = true)))
+     select f->>'path' as path from demo_subs d cross join lateral jsonb_array_elements(d.file_paths) f
+     union all
+     select p->>'path' from demo_subs d join public.evidence_bundles b on b.submission_id = d.id
+       cross join lateral jsonb_array_elements(coalesce(b.bundle->'page_images', '[]'::jsonb)) p`,
   );
 
   // 2. Remove demo auth users that are NOT part of the seed (e.g. created by the demo admin while exploring).

@@ -17,8 +17,12 @@ const INFO = {
   },
 } as const
 
-export default function CheckBadge({ kind, className }: { kind: keyof typeof INFO; className?: string }) {
-  const info = INFO[kind]
+const CROSS_TIP =
+  'Read by the AI from the dashboard export. Code then compared the KPI numbers the AI read with the values computed from the dataset. The dashboard itself is not verified by code.'
+
+export default function CheckBadge({ kind, className, crossChecked }: { kind: keyof typeof INFO; className?: string; crossChecked?: boolean }) {
+  const cross = kind === 'ai_read' && crossChecked
+  const info = cross ? { ...INFO.ai_read, label: 'AI-read · cross-checked', tip: CROSS_TIP } : INFO[kind]
   const Icon = info.icon
   return (
     <Tooltip>

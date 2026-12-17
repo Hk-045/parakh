@@ -74,6 +74,7 @@ export async function runIngest(submissionId: string): Promise<{ type: string; s
       const ev = await ingestDashboard(await download(), s.insights_text ?? '');
       bundle = ev;
       lines = [{ text: `${ev.summary}; insights ${ev.insights_text.trim() ? 'added' : 'missing'}`, level: 'info' }];
+      if ((ev.pages_sent ?? ev.pages) < ev.pages) lines.push({ text: `Only the first ${ev.pages_sent} of ${ev.pages} pages are read`, level: 'warning' });
       break;
     }
     case 'code': {

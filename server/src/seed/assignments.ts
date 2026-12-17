@@ -11,6 +11,7 @@ import type { CohortKey } from './data.js';
 const DEMO_ASSIGNMENTS: { template: string; faculty: string; cohorts: CohortKey[]; dueInDays: number }[] = [
   { template: 'sql-joins-groupby', faculty: 'faculty.a@parakh.demo', cohorts: ['ioi_da'], dueInDays: 3 },
   { template: 'excel-sales-dashboard', faculty: 'faculty.a@parakh.demo', cohorts: ['ioi_da'], dueInDays: 1 },
+  { template: 'dashboard-sales-powerbi', faculty: 'faculty.a@parakh.demo', cohorts: ['ioi_da'], dueInDays: 4 },
   { template: 'notebook-churn', faculty: 'faculty.a@parakh.demo', cohorts: ['ioi_ds'], dueInDays: 5 },
   { template: 'github-fsd-crud', faculty: 'faculty.b@parakh.demo', cohorts: ['skills_fsd'], dueInDays: 6 },
 ];
@@ -36,7 +37,7 @@ export async function seedDemoAssignments(db: PoolClient, idByEmail: Map<string,
           type_notes: t.type_notes,
           questions: sql ? [] : t.questions.map((q, i) => ({ label: `Q${i + 1}`, prompt: q.prompt })),
           ...(run ? { sql_check: run.check } : {}),
-          ...(t.submission_type === 'excel' ? { value_checks: t.value_checks ?? [] } : {}),
+          ...(t.submission_type === 'excel' || t.submission_type === 'dashboard' ? { value_checks: t.value_checks ?? [] } : {}),
         },
       ],
     );

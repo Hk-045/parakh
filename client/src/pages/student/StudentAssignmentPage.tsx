@@ -50,6 +50,11 @@ export default function StudentAssignmentPage() {
   return <AssignmentView a={q.data} back={back} />
 }
 
+type SampleKind = 'good' | 'mistakes' | 'screenshot'
+const SAMPLE_LABEL: Record<SampleKind, string> = { good: 'Good answer', mistakes: 'Answer with mistakes', screenshot: 'Screenshot (PNG)' }
+const SAMPLE_FILE: Record<SampleKind, string> = { good: 'good-answer', mistakes: 'with-mistakes', screenshot: 'screenshot' }
+const MIME_EXT: Record<string, string> = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg' }
+
 function AssignmentView({ a, back }: { a: StudentAssignment; back: React.ReactNode }) {
   const offset = useMemo(() => new Date(a.server_time).getTime() - Date.now(), [a.server_time])
   const now = Date.now() + offset
@@ -326,7 +331,7 @@ function SubmitPanel({
     if (type === 'sql' || type === 'github' || type === 'code') setChecks(null)
   }, [sqlAnswers, githubUrl, deployedUrl, pasted, type, pairs])
 
-  async function loadSample(kind: 'good' | 'mistakes') {
+  async function loadSample(kind: SampleKind) {
     setSampleBusy(kind)
     try {
       if (type === 'sql') {
@@ -341,10 +346,14 @@ function SubmitPanel({
         if (genai) setPairs(r.sample_outputs.length ? r.sample_outputs.map((p) => ({ input: p.input, output: p.output, image: null })) : [emptyPair(), emptyPair()])
       } else {
         const blob = await apiBlob(`/student/assignments/${a.id}/samples/${kind}`)
-        const ext = a.accepts.exts[0]
-        setFiles([withMime(new File([blob], `sample-${kind === 'good' ? 'good-answer' : 'with-mistakes'}.${ext}`, { type: blob.type }))])
+        const ext = MIME_EXT[blob.type] ?? a.accepts.exts[0]
+        setFiles([withMime(new File([blob], `sample-${SAMPLE_FILE[kind]}.${ext}`, { type: blob.type }))])
+        if (type === 'dashboard') {
+          const meta = await api<{ insights_text: string }>(`/student/assignments/${a.id}/samples/${kind}?meta=1`)
+          setInsights(meta.insights_text)
+        }
       }
-      toast.success(kind === 'good' ? 'Sample good answer loaded' : 'Sample answer with mistakes loaded')
+      toast.success(`Sample loaded: ${SAMPLE_LABEL[kind].toLowerCase()}`)
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -434,7 +443,9 @@ function SubmitPanel({
 
           {type === 'dashboard' && (
             <div className="space-y-1.5">
-              <Label htmlFor="insights">Your insights</Label>
+              <Label htmlFor="insights">
+                Key insights <span className="font-normal text-muted-foreground">(optional)</span>
+              </Label>
               <Textarea id="insights" rows={4} value={insights} onChange={(e) => setInsights(e.target.value)} placeholder="What does the dashboard show? Three findings backed by numbers." />
             </div>
           )}
@@ -460,10 +471,10 @@ function SubmitPanel({
             <div className="flex flex-col gap-2">
               <span className="text-meta">Just exploring? Try a sample answer</span>
               <div className="flex flex-wrap gap-2">
-                {(['good', 'mistakes'] as const).map((k) => (
+                {(a.sample_kinds.length ? a.sample_kinds : (['good', 'mistakes'] as SampleKind[])).map((k) => (
                   <Button key={k} type="button" variant="outline" size="sm" onClick={() => loadSample(k)} disabled={!!sampleBusy || submitting}>
                     {sampleBusy === k && <Loader2 className="size-3.5 animate-spin" />}
-                    {k === 'good' ? 'Good answer' : 'Answer with mistakes'}
+                    {SAMPLE_LABEL[k]}
                   </Button>
                 ))}
               </div>

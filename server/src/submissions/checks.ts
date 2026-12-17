@@ -1,3 +1,4 @@
+import { VISION_MAX_PAGES, imageStats } from '../engines/vision/prepare.js';
 import JSZip from 'jszip';
 import { PDFParse, PasswordException } from 'pdf-parse';
 import { guardQuery } from '../engines/sql/guard.js';
@@ -118,6 +119,10 @@ function checkFileTypes(rule: { exts: string[]; maxFiles: number; label: string 
   for (const f of files) {
     const ext = extOf(f.originalname);
     const kind = KINDS[ext];
+    if (['pbix', 'pbit', 'twbx', 'twb'].includes(ext) && rule.exts.includes('pdf')) {
+      out.push({ level: 'error', text: `${f.originalname}: Power BI and Tableau files can't be read here. Export your dashboard as PDF (File → Export → PDF) and upload that.` });
+      continue;
+    }
     if (!kind || !rule.exts.includes(ext)) {
       out.push({ level: 'error', text: `${f.originalname}: wrong file type. Upload ${rule.label}.` });
       continue;
@@ -306,11 +311,18 @@ async function dashboardChecks(files: IncomingFile[], insights: string): Promise
     if (pages === 'broken') return [{ level: 'error', text: "This PDF can't be opened. Export it again from Power BI or Tableau." }];
     if (pages > DASHBOARD_MAX_PAGES) return [{ level: 'error', text: `This PDF has ${pages} pages. Export only the dashboard pages (at most ${DASHBOARD_MAX_PAGES}).` }];
     out.push({ level: 'ok', text: `PDF opens fine, ${pages} ${pages === 1 ? 'page' : 'pages'}` });
+    if (pages > VISION_MAX_PAGES) out.push({ level: 'warning', text: `Only the first ${VISION_MAX_PAGES} pages are read. Put the dashboard pages first.` });
   } else {
+    for (const f of files) {
+      const st = await imageStats(f.buffer).catch(() => null);
+      if (!st) return [{ level: 'error', text: `${f.originalname} can't be opened as an image. Take the screenshot again and save it as PNG or JPG.` }];
+      if (st.flat) return [{ level: 'error', text: `${f.originalname} looks empty (one flat colour). Upload a screenshot of your dashboard.` }];
+      if (st.width < 800) out.push({ level: 'warning', text: `${f.originalname} is ${st.width} px wide. This image may be too small to read.` });
+    }
     out.push({ level: 'ok', text: `${files.length} ${files.length === 1 ? 'screenshot' : 'screenshots'} (PNG/JPG)` });
   }
-  if (insights.trim().length < 40) out.push({ level: 'warning', text: 'Add your insights (a few sentences). They are part of the marks.' });
-  else out.push({ level: 'ok', text: 'Insights added' });
+  if (insights.trim().length < 40) out.push({ level: 'warning', text: 'Optional: add your key insights in a few sentences. The AI reads them with your dashboard.' });
+  else out.push({ level: 'ok', text: 'Key insights added' });
   return out;
 }
 

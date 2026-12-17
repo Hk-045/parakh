@@ -16,6 +16,8 @@ export const evidenceSchema = z.object({
   sample: z.number().int().optional(),
   /** An Excel value check, by its label ("Total revenue 2024") */
   check: z.string().max(120).optional(),
+  /** Dashboards: the visual on that page, by its title or a short name ("Revenue by region bar chart") */
+  visual: z.string().max(120).optional(),
   /** A short excerpt of what is cited */
   quote: z.string().max(300).optional(),
 });
@@ -48,6 +50,27 @@ export const aiEvaluationSchema = z.object({
   flags: z.array(z.object({ type: z.enum(FLAG_TYPES), detail: z.string().max(500) })).max(10),
 });
 export type AiEvaluation = z.infer<typeof aiEvaluationSchema>;
+
+/** Dashboards (vision): the same answer plus what the AI saw in each visual and the KPI values as displayed. */
+export const visualSchema = z.object({
+  page: z.number().int(),
+  type: z.string().max(60),
+  /** Exactly as shown; "" when the visual has no title */
+  title: z.string().max(160),
+  shows: z.string().max(400),
+  labels_clear: z.boolean(),
+  legend_clear: z.boolean(),
+  filters: z.array(z.string().max(120)).max(10),
+  kpis: z.array(z.object({ label: z.string().max(120), value: z.string().max(60) })).max(12),
+  issues: z.array(z.string().max(200)).max(6),
+});
+export type Visual = z.infer<typeof visualSchema>;
+
+export const aiVisionSchema = aiEvaluationSchema.extend({
+  visuals: z.array(visualSchema).max(30),
+  kpi_readings: z.array(z.object({ label: z.string().max(120), shown_as: z.string().max(80), page: z.number().int() })).max(20),
+});
+export type AiVisionEvaluation = z.infer<typeof aiVisionSchema>;
 
 /** Flag as stored: the AI's, or one added by our own checks. */
 export interface Flag {
@@ -87,4 +110,8 @@ export interface StoredResult {
   badge: 'verified' | 'ai_read';
   auto_release_ok: boolean;
   ai_total_reported: number;
+  /** Dashboards: what the AI saw, the KPI cross-check with the dataset, and how many pages it read */
+  visuals?: Visual[];
+  cross_check?: import('../vision/crosscheck.js').CrossCheckReport | null;
+  vision?: { pages_total: number; pages_sent: number };
 }

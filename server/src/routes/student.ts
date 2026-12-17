@@ -155,6 +155,7 @@ studentRouter.get('/student/assignments/:id', async (req, res) => {
     question_file: file ? { name: file.name, mime: file.mime } : null,
     accepts: a.submission_type === 'github' && a.domain === 'GenAI' ? GENAI_SCREENSHOTS : TYPE_FILES[a.submission_type],
     samples_available: !!samplesFor(a),
+    sample_kinds: Object.keys(samplesFor(a) ?? {}),
     dataset: datasetFor(a) ?? null,
     submissions: history.rows,
   });
@@ -216,10 +217,11 @@ studentRouter.post('/student/assignments/:id/run-sql', async (req, res) => {
 studentRouter.get('/student/assignments/:id/samples/:kind', async (req, res) => {
   const a = await loadForStudent(req, req.params.id);
   const kind = req.params.kind;
-  if (kind !== 'good' && kind !== 'mistakes') throw new HttpError(404, 'Unknown sample.');
+  if (kind !== 'good' && kind !== 'mistakes' && kind !== 'screenshot') throw new HttpError(404, 'Unknown sample.');
   const sample = samplesFor(a)?.[kind];
   if (!sample) throw new HttpError(404, 'This assignment has no sample answers.');
-  if (sample.file) {
+  // ?meta=1: the text parts of a file sample (e.g. a dashboard's key insights), as JSON.
+  if (sample.file && req.query.meta !== '1') {
     const ext = sample.file.split('.').pop()!;
     const buf = await readFile(new URL(sample.file, SAMPLES_DIR));
     res.setHeader('Content-Type', KINDS[ext]?.mimes[0] ?? 'application/octet-stream');

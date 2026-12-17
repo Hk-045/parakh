@@ -69,7 +69,7 @@ export const draftDocSchema = aiDraftSchema.extend({
     .max(15),
   sql_schema: z.string().max(50_000),
   sql_seed: z.string().max(200_000),
-  /** Excel: answers the code looks for anywhere in the workbook (optional; templates fill them from the dataset). */
+  /** Excel: answers the code looks for in the workbook. Dashboards: KPI values the AI reading is cross-checked with. Optional. */
   value_checks: z
     .array(z.object({ label: z.string().max(120), expected: z.string().max(200), tolerance: z.number().min(0).max(1e9) }))
     .max(20)
@@ -123,7 +123,7 @@ export function draftProblems(d: DraftDoc): string[] {
       if (!/^\s*(select|with)\b/i.test(q.reference_query)) p.push(`Q${i + 1} needs a reference query that starts with SELECT or WITH.`);
     });
   }
-  if (d.submission_type === 'excel') {
+  if (d.submission_type === 'excel' || d.submission_type === 'dashboard') {
     (d.value_checks ?? []).forEach((v, i) => {
       if (!v.label.trim()) p.push(`Value check ${i + 1} has no label.`);
       if (!v.expected.trim()) p.push(`Value check "${v.label.trim() || i + 1}" has no expected value.`);

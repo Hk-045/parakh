@@ -230,8 +230,15 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
           </Block>
         )}
 
-        {doc.submission_type === 'excel' && (
-          <Block title="Value checks" hint="Code looks for each answer in every cell of the workbook. Leave empty to run only the structural checks.">
+        {(doc.submission_type === 'excel' || doc.submission_type === 'dashboard') && (
+          <Block
+            title="Value checks"
+            hint={
+              doc.submission_type === 'excel'
+                ? 'Code looks for each answer in every cell of the workbook. Leave empty to run only the structural checks.'
+                : 'The AI reads each KPI from the dashboard; code compares it with the expected value. Optional.'
+            }
+          >
             {(doc.value_checks ?? []).length > 0 && (
               <div className="overflow-x-auto rounded-lg border">
                 <table className="w-full text-sm">

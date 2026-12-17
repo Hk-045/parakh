@@ -32,9 +32,9 @@ function ensureBucket(bucket: string): Promise<void> {
   return p;
 }
 
-export async function uploadTo(bucket: string, path: string, body: Buffer, contentType: string): Promise<void> {
+export async function uploadTo(bucket: string, path: string, body: Buffer, contentType: string, upsert = false): Promise<void> {
   await ensureBucket(bucket);
-  const { error } = await supabaseAdmin.storage.from(bucket).upload(path, body, { contentType, upsert: false });
+  const { error } = await supabaseAdmin.storage.from(bucket).upload(path, body, { contentType, upsert });
   if (error) throw new Error(`Upload to ${bucket} failed: ${error.message}`);
 }
 

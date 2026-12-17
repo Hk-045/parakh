@@ -18,6 +18,8 @@ const schema = z.object({
   ANTHROPIC_MODEL: z.string().default('claude-opus-5-5'),
   AI_EFFORT_EVAL: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('high'),
   AI_EFFORT_DEFAULT: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
+  /** Tests only: '1' replaces real AI calls with canned answers. Refused on Render. */
+  AI_MOCK: z.enum(['0', '1']).default('0'),
   GITHUB_TOKEN: z.string().min(1),
   DEMO_PASSWORD: z.string().min(8),
   // Comma-separated list of allowed browser origins
@@ -34,4 +36,8 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
+if (env.AI_MOCK === '1' && process.env.RENDER) {
+  console.error('AI_MOCK=1 is for local tests only and is refused on Render.');
+  process.exit(1);
+}
 export const allowedOrigins = env.CLIENT_URL.split(',').map((s) => s.trim()).filter(Boolean);

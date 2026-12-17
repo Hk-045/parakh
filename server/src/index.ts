@@ -3,6 +3,7 @@ import cors from 'cors';
 import { env, allowedOrigins } from './env.js';
 import { meRouter } from './routes/me.js';
 import { adminRouter } from './routes/admin.js';
+import { facultyRouter } from './routes/faculty.js';
 
 const app = express();
 
@@ -10,11 +11,12 @@ app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '2mb' }));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'parakh-api', time: new Date().toISOString() });
+  res.json({ ok: true, service: 'parakh-api', time: new Date().toISOString(), ai: env.AI_MOCK === '1' ? 'mock' : 'live' });
 });
 
 app.use('/api', meRouter);
 app.use('/api', adminRouter);
+app.use('/api', facultyRouter);
 
 // Unknown API routes
 app.use('/api', (_req, res) => {

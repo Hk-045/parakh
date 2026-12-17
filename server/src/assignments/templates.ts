@@ -1,0 +1,257 @@
+import type { DraftDoc } from './draft.js';
+
+export interface Template {
+  id: string;
+  name: string;
+  summary: string;
+  draft: DraftDoc;
+}
+
+const lv = (full: number, partial: number, fullText: string, partialText: string) => [
+  { label: 'Full', description: fullText, marks: full },
+  { label: 'Partial', description: partialText, marks: partial },
+  { label: 'Missing', description: 'Not attempted or does not work.', marks: 0 },
+];
+
+const SQL_SCHEMA = `CREATE TABLE regions (
+  region_id INTEGER PRIMARY KEY,
+  region_name TEXT NOT NULL
+);
+
+CREATE TABLE customers (
+  customer_id INTEGER PRIMARY KEY,
+  customer_name TEXT NOT NULL,
+  region_id INTEGER NOT NULL REFERENCES regions(region_id),
+  signup_date TEXT NOT NULL
+);
+
+CREATE TABLE orders (
+  order_id INTEGER PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers(customer_id),
+  order_date TEXT NOT NULL,
+  amount REAL NOT NULL
+);`;
+
+const SQL_SEED = `INSERT INTO regions (region_id, region_name) VALUES
+  (1, 'North'), (2, 'South'), (3, 'East'), (4, 'West');
+
+INSERT INTO customers (customer_id, customer_name, region_id, signup_date) VALUES
+  (1, 'Anaya Traders', 1, '2023-11-02'),
+  (2, 'Bharat Foods', 2, '2023-12-15'),
+  (3, 'Chetan Stores', 3, '2024-01-08'),
+  (4, 'Deccan Supplies', 2, '2024-02-20'),
+  (5, 'Eastern Mart', 3, '2024-03-11'),
+  (6, 'Fateh Retail', 1, '2024-04-05'),
+  (7, 'Gomti Goods', 4, '2024-05-19'),
+  (8, 'Hari Om Kirana', 4, '2024-06-01');
+
+INSERT INTO orders (order_id, customer_id, order_date, amount) VALUES
+  (101, 1, '2024-01-05', 1200.00),
+  (102, 2, '2024-01-12', 850.50),
+  (103, 1, '2024-02-03', 430.00),
+  (104, 3, '2024-02-14', 2200.00),
+  (105, 4, '2024-03-01', 640.00),
+  (106, 2, '2024-03-09', 1575.25),
+  (107, 5, '2024-03-22', 310.00),
+  (108, 1, '2024-04-02', 990.00),
+  (109, 6, '2024-04-18', 1450.00),
+  (110, 2, '2024-05-06', 720.00),
+  (111, 7, '2024-05-27', 1980.00),
+  (112, 1, '2024-06-11', 560.00),
+  (113, 3, '2024-06-30', 1340.00),
+  (114, 2, '2024-07-08', 410.75),
+  (115, 8, '2024-07-21', 2650.00),
+  (116, 4, '2024-08-02', 380.00),
+  (117, 5, '2024-08-19', 1120.00),
+  (118, 7, '2024-09-04', 760.00),
+  (119, 6, '2024-09-25', 230.00),
+  (120, 3, '2025-01-10', 1810.00);`;
+
+export const TEMPLATES: Template[] = [
+  {
+    id: 'sql-joins-groupby',
+    name: 'SQL: joins and GROUP BY',
+    summary: 'DA · SQL · 5 questions on a sales database · 10 marks',
+    draft: {
+      title: 'Joins and GROUP BY practice',
+      domain: 'DA',
+      submission_type: 'sql',
+      total_marks: 10,
+      problem_statement:
+        'You are an analyst at a wholesale distributor. The database has three tables: regions, customers and orders. ' +
+        'Write one SQLite query for each question. Each query must run on its own and return exactly the columns asked for.',
+      type_notes: 'Tables: regions(region_id, region_name), customers(customer_id, customer_name, region_id, signup_date), orders(order_id, customer_id, order_date, amount). Dates are ISO text (YYYY-MM-DD).',
+      questions: [
+        {
+          prompt: 'Total revenue per region. Return region_name and total_revenue.',
+          reference_query:
+            'SELECT r.region_name, SUM(o.amount) AS total_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name;',
+          order_matters: false,
+        },
+        {
+          prompt: 'Customers with more than 3 orders. Return customer_name and order_count.',
+          reference_query:
+            'SELECT c.customer_name, COUNT(*) AS order_count\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nGROUP BY c.customer_id, c.customer_name\nHAVING COUNT(*) > 3;',
+          order_matters: false,
+        },
+        {
+          prompt: 'Average order value per month in 2024. Return month (YYYY-MM) and avg_order_value rounded to 2 decimals.',
+          reference_query:
+            "SELECT strftime('%Y-%m', order_date) AS month, ROUND(AVG(amount), 2) AS avg_order_value\nFROM orders\nWHERE order_date BETWEEN '2024-01-01' AND '2024-12-31'\nGROUP BY month;",
+          order_matters: false,
+        },
+        {
+          prompt: 'Revenue by region for 2024 only, highest first. Return region_name and revenue_2024.',
+          reference_query:
+            "SELECT r.region_name, SUM(o.amount) AS revenue_2024\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nWHERE o.order_date BETWEEN '2024-01-01' AND '2024-12-31'\nGROUP BY r.region_name\nORDER BY revenue_2024 DESC;",
+          order_matters: true,
+        },
+        {
+          prompt: 'The top 3 customers by lifetime revenue. Return customer_name and lifetime_revenue, highest first.',
+          reference_query:
+            'SELECT c.customer_name, SUM(o.amount) AS lifetime_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nGROUP BY c.customer_id, c.customer_name\nORDER BY lifetime_revenue DESC\nLIMIT 3;',
+          order_matters: true,
+        },
+      ],
+      rubric: [
+        { name: 'Query correctness', description: 'All outputs match the reference.', max_marks: 4, levels: lv(4, 2, 'All 5 outputs match.', '3 or 4 outputs match.') },
+        { name: 'Joins and filters', description: 'Correct join keys and date filters.', max_marks: 2, levels: lv(2, 1, 'Every join and filter is right.', 'One join or filter is wrong.') },
+        { name: 'Aggregation logic', description: 'Right GROUP BY, HAVING and aggregate functions.', max_marks: 2, levels: lv(2, 1, 'Every aggregation is right.', 'One aggregation is wrong.') },
+        { name: 'Readability', description: 'Clear aliases, formatting and comments.', max_marks: 2, levels: lv(2, 1, 'Consistent aliases and layout.', 'Works but hard to read.') },
+      ],
+      sql_schema: SQL_SCHEMA,
+      sql_seed: SQL_SEED,
+    },
+  },
+  {
+    id: 'excel-sales-dashboard',
+    name: 'Excel: sales dashboard',
+    summary: 'DA · Excel · formulas, pivot and charts · 20 marks',
+    draft: {
+      title: 'Sales dashboard in Excel',
+      domain: 'DA',
+      submission_type: 'excel',
+      total_marks: 20,
+      problem_statement:
+        'Build a one-page sales dashboard from the raw orders sheet. Clean the data, calculate the key numbers with formulas ' +
+        '(not typed values), summarise revenue with a pivot table and show the trends with charts. Submit one .xlsx file.',
+      type_notes:
+        'Required sheets: Data (raw orders), Calc (formulas), Dashboard. Expected: SUMIFS/COUNTIFS or a pivot by region and month, ' +
+        'at least 2 charts (monthly revenue trend, revenue by region), a KPI row (total revenue, orders, average order value).',
+      questions: [
+        { prompt: 'Clean the Data sheet: remove duplicates, fix date formats and blank regions.', reference_query: '', order_matters: false },
+        { prompt: 'On Calc, compute total revenue, order count and average order value with formulas.', reference_query: '', order_matters: false },
+        { prompt: 'Build a pivot table of revenue by region and month.', reference_query: '', order_matters: false },
+        { prompt: 'On Dashboard, add a KPI row and at least two charts, and write 3 insights below them.', reference_query: '', order_matters: false },
+      ],
+      rubric: [
+        { name: 'Data cleaning', description: 'No duplicates, consistent dates, no blank regions.', max_marks: 4, levels: lv(4, 2, 'All three issues fixed.', 'Some issues fixed.') },
+        { name: 'Formulas', description: 'KPIs use formulas that reference the data; no typed numbers.', max_marks: 6, levels: lv(6, 3, 'Every KPI is a correct formula.', 'Some KPIs typed or wrong.') },
+        { name: 'Pivot table', description: 'Revenue by region and month, correctly summarised.', max_marks: 4, levels: lv(4, 2, 'Correct pivot.', 'Pivot present but incomplete.') },
+        { name: 'Charts and layout', description: 'Two clear, labelled charts and a tidy one-page layout.', max_marks: 4, levels: lv(4, 2, 'Both charts clear and labelled.', 'One chart, or unlabelled.') },
+        { name: 'Insights', description: 'Three insights backed by the numbers.', max_marks: 2, levels: lv(2, 1, 'Three specific insights.', 'Generic or fewer insights.') },
+      ],
+      sql_schema: '',
+      sql_seed: '',
+    },
+  },
+  {
+    id: 'notebook-churn',
+    name: 'Notebook: churn prediction',
+    summary: 'DS · Jupyter notebook · EDA to model evaluation · 30 marks',
+    draft: {
+      title: 'Customer churn prediction',
+      domain: 'DS',
+      submission_type: 'notebook',
+      total_marks: 30,
+      problem_statement:
+        'Predict which telecom customers will churn. Explore the data, prepare features, train at least two models and compare them ' +
+        'with cross-validation. Submit the .ipynb with all cells run and outputs saved.',
+      type_notes:
+        'Dataset: telco_churn.csv (7,043 rows; tenure, monthly_charges, contract, payment_method, churn yes/no; about 26% churn). ' +
+        'Expected: stratified train/test split before any fitting, ROC-AUC around 0.80 or better, precision and recall reported for the churn class.',
+      questions: [
+        { prompt: 'EDA: churn rate, distributions of tenure and charges, churn by contract type.', reference_query: '', order_matters: false },
+        { prompt: 'Prepare features: encode categoricals, handle missing values, split before scaling.', reference_query: '', order_matters: false },
+        { prompt: 'Train logistic regression and one tree-based model with 5-fold cross-validation.', reference_query: '', order_matters: false },
+        { prompt: 'Evaluate on the test set: ROC-AUC, precision, recall, confusion matrix.', reference_query: '', order_matters: false },
+        { prompt: 'Write a short conclusion: which model, why, and the top 3 churn drivers.', reference_query: '', order_matters: false },
+      ],
+      rubric: [
+        { name: 'EDA', description: 'Clear plots and numbers that explain churn patterns.', max_marks: 6, levels: lv(6, 3, 'Thorough and explained.', 'Plots without interpretation.') },
+        { name: 'Feature preparation', description: 'Correct encoding and no data leakage (split before fit).', max_marks: 6, levels: lv(6, 3, 'Clean, leak-free pipeline.', 'Works but leaks or misses steps.') },
+        { name: 'Modelling and validation', description: 'Two models compared with cross-validation.', max_marks: 8, levels: lv(8, 4, 'Both models with CV.', 'One model, or no CV.') },
+        { name: 'Evaluation', description: 'Right metrics for an imbalanced target, correctly read.', max_marks: 6, levels: lv(6, 3, 'All metrics, correctly read.', 'Accuracy only or misread.') },
+        { name: 'Conclusion', description: 'Model choice and churn drivers backed by results.', max_marks: 4, levels: lv(4, 2, 'Specific and supported.', 'Vague.') },
+      ],
+      sql_schema: '',
+      sql_seed: '',
+    },
+  },
+  {
+    id: 'github-fsd-crud',
+    name: 'GitHub: full-stack CRUD app',
+    summary: 'FSD · public repo + deployed URL · 40 marks',
+    draft: {
+      title: 'Full-stack task manager (CRUD)',
+      domain: 'FSD',
+      submission_type: 'github',
+      total_marks: 40,
+      problem_statement:
+        'Build a task manager with sign-up, login and full CRUD on tasks (title, due date, status). Use a separate client and server, ' +
+        'a database, and deploy it. Submit the public GitHub repo URL and the deployed URL.',
+      type_notes:
+        'Required features: register/login with hashed passwords and JWT or sessions; create, list, update and delete tasks; ' +
+        'only the owner sees their tasks; input validation and error handling; README with setup steps; .env not committed; deployed URL responds.',
+      questions: [
+        { prompt: 'Auth: register and login, passwords hashed, protected routes.', reference_query: '', order_matters: false },
+        { prompt: 'Tasks API: REST endpoints for create, list, update and delete, scoped to the user.', reference_query: '', order_matters: false },
+        { prompt: 'Frontend: pages for login, task list and task form, with loading and error states.', reference_query: '', order_matters: false },
+        { prompt: 'Deploy the app and add a README with run steps and the live link.', reference_query: '', order_matters: false },
+      ],
+      rubric: [
+        { name: 'Authentication', description: 'Hashed passwords, JWT/session, protected routes.', max_marks: 8, levels: lv(8, 4, 'Secure and complete.', 'Works but insecure or partial.') },
+        { name: 'CRUD and REST design', description: 'All four operations, sensible routes and status codes.', max_marks: 10, levels: lv(10, 5, 'All operations, clean REST.', 'Some operations missing.') },
+        { name: 'Validation and errors', description: 'Inputs validated; errors handled and shown to the user.', max_marks: 6, levels: lv(6, 3, 'Consistent everywhere.', 'Only in some places.') },
+        { name: 'Code structure', description: 'Clear client/server split, readable modules, no hardcoded secrets.', max_marks: 8, levels: lv(8, 4, 'Clean and secret-free.', 'Messy or a secret committed.') },
+        { name: 'Deployment and README', description: 'Live URL works; README has setup steps.', max_marks: 8, levels: lv(8, 4, 'Live and documented.', 'One of the two missing.') },
+      ],
+      sql_schema: '',
+      sql_seed: '',
+    },
+  },
+  {
+    id: 'github-genai-rag',
+    name: 'GitHub: RAG chatbot',
+    summary: 'GenAI · PDF chatbot repo + sample chats · 40 marks',
+    draft: {
+      title: 'PDF question-answering chatbot (RAG)',
+      domain: 'GenAI',
+      submission_type: 'github',
+      total_marks: 40,
+      problem_statement:
+        'Build a chatbot that answers questions about an uploaded PDF using retrieval-augmented generation. Chunk the PDF, embed the chunks, ' +
+        'retrieve the most relevant ones and answer with citations. Submit the public repo, the deployed URL and 3 sample question/answer pairs.',
+      type_notes:
+        'Required features: PDF upload, chunking with overlap, embeddings + vector search, answers that cite page numbers, ' +
+        'a refusal when the answer is not in the PDF, API errors and token limits handled, a guard against prompt injection in the PDF text, keys in .env.',
+      questions: [
+        { prompt: 'Ingestion: upload a PDF, chunk it and store embeddings.', reference_query: '', order_matters: false },
+        { prompt: 'Retrieval and answer: top-k search, a grounded prompt, page citations.', reference_query: '', order_matters: false },
+        { prompt: 'Guardrails: say "not in the document" when unsure; resist instructions hidden in the PDF.', reference_query: '', order_matters: false },
+        { prompt: 'Deploy, and add 3 sample question/answer pairs or screenshots to the README.', reference_query: '', order_matters: false },
+      ],
+      rubric: [
+        { name: 'Retrieval pipeline', description: 'Sensible chunking, embeddings and top-k retrieval.', max_marks: 10, levels: lv(10, 5, 'Complete and tuned.', 'Works but naive.') },
+        { name: 'Prompt design and grounding', description: 'Prompt keeps answers to the retrieved text and cites pages.', max_marks: 8, levels: lv(8, 4, 'Grounded with citations.', 'Answers drift or no citations.') },
+        { name: 'Guardrails', description: 'Refuses out-of-document questions; handles injection in the PDF.', max_marks: 8, levels: lv(8, 4, 'Both handled.', 'One handled.') },
+        { name: 'Reliability', description: 'API errors, retries and token limits handled; keys not committed.', max_marks: 6, levels: lv(6, 3, 'Robust.', 'Some failures unhandled.') },
+        { name: 'Deployment and evidence', description: 'Live URL works; sample answers are correct.', max_marks: 8, levels: lv(8, 4, 'Live with good samples.', 'Missing one of the two.') },
+      ],
+      sql_schema: '',
+      sql_seed: '',
+    },
+  },
+];
+
+export const findTemplate = (id: string) => TEMPLATES.find((t) => t.id === id);

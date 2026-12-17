@@ -12,9 +12,11 @@
     "seed": "tsx src/scripts/seed.ts",
     "test:reset-safety": "tsx src/scripts/test-reset-safety.ts",
     "test:auth": "tsx src/scripts/test-auth.ts",
-    "test:admin": "tsx src/scripts/test-admin.ts"
+    "test:admin": "tsx src/scripts/test-admin.ts",
+    "test:assignments": "tsx src/scripts/test-assignments.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@supabase/supabase-js": "^2.120.1",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",

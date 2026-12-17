@@ -56,6 +56,8 @@ All names are fictional, and `parakh.demo` is not a real domain. The seed also a
 ```
 npm run test:auth -w server    # with the API running: every demo persona signs in and gets the right role and cohorts
 npm run test:admin -w server   # with the API running: admin cohorts, members, users, validation, reset cleanup
+# Start the API with AI_MOCK=1 first (no real AI calls), then:
+npm run test:assignments -w server   # draft rules, templates, publish scope (403), generate retry + clear errors
 ```
 
 ## Deploy

@@ -79,7 +79,7 @@ export const TEMPLATES: Template[] = [
       total_marks: 10,
       problem_statement:
         'You are an analyst at a wholesale distributor. The database has three tables: regions, customers and orders. ' +
-        'Write one SQLite query for each question. Each query must run on its own and return exactly the columns asked for.',
+        'Write one query for each question. Each query must run on its own and return exactly the columns asked for. Write queries in SQLite syntax.',
       type_notes: 'Tables: regions(region_id, region_name), customers(customer_id, customer_name, region_id, signup_date), orders(order_id, customer_id, order_date, amount). Dates are ISO text (YYYY-MM-DD).',
       questions: [
         {

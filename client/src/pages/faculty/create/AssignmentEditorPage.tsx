@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { AlertTriangle, ArrowLeft, Check, Loader2, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, CircleX, Loader2, ShieldCheck, Trash2 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useAuth } from '@/auth/AuthProvider'
 import {
@@ -13,6 +13,8 @@ import {
   type AssignmentDetail,
   type DraftDoc,
   type FacultyCohort,
+  type SqlCheck,
+  questionChecks,
 } from '@/lib/assignments'
 import type { Domain } from '@/lib/types'
 import PageHeader from '@/components/PageHeader'
@@ -55,6 +57,8 @@ export default function AssignmentEditorPage() {
   const [loadedId, setLoadedId] = useState<string | null>(null)
   const [problems, setProblems] = useState<string[]>([])
   const [ai, setAi] = useState<AiMeta | null>(null)
+  const [sqlCheck, setSqlCheck] = useState<SqlCheck | null>(null)
+  const [checking, setChecking] = useState(false)
   const [save, setSave] = useState<SaveState>('saved')
   const [busy, setBusy] = useState<'prompt' | string | null>(null)
   const [publishing, setPublishing] = useState(false)
@@ -72,6 +76,7 @@ export default function AssignmentEditorPage() {
       docRef.current = detail.data.draft
       setProblems(detail.data.problems)
       setAi(detail.data.ai)
+      setSqlCheck(detail.data.sql_check)
       setLoadedId(detail.data.id)
       setSave('saved')
       dirtyRef.current = false
@@ -183,7 +188,7 @@ export default function AssignmentEditorPage() {
     setBusy('prompt')
     try {
       await chainRef.current
-      const r = await api<{ draft: DraftDoc; ai: AiMeta }>(`/faculty/assignments/${id}/regenerate`, {
+      const r = await api<{ draft: DraftDoc; ai: AiMeta; sql_check: SqlCheck | null }>(`/faculty/assignments/${id}/regenerate`, {
         method: 'POST',
         body: JSON.stringify(input),
       })
@@ -191,6 +196,7 @@ export default function AssignmentEditorPage() {
       docRef.current = r.draft
       setDoc(r.draft)
       setAi(r.ai)
+      setSqlCheck(r.sql_check)
       setProblems([])
       setSave('saved')
       setSettings(null)
@@ -203,12 +209,38 @@ export default function AssignmentEditorPage() {
     }
   }
 
+  /** Save, then run every reference query on the sample data. Returns the fresh check (or null on failure). */
+  async function checkQueries(): Promise<SqlCheck | null> {
+    if (!id) return null
+    setChecking(true)
+    try {
+      await flush()
+      if (dirtyRef.current) throw new Error("Couldn't save the latest changes. Check your connection and try again.")
+      const r = await api<SqlCheck>(`/faculty/assignments/${id}/check-sql`, { method: 'POST' })
+      setSqlCheck(r)
+      return r
+    } catch (e) {
+      toast.error((e as Error).message)
+      return null
+    } finally {
+      setChecking(false)
+    }
+  }
+
   async function publish() {
     if (!id || !settings || !doc) return
     setPublishing(true)
     try {
       await flush()
       if (dirtyRef.current) throw new Error("Couldn't save the latest changes. Check your connection and try again.")
+      // SQL: make sure every reference query has been checked on the current data.
+      if (doc.submission_type === 'sql' && questionChecks(doc, sqlCheck).some((c) => c.status === 'unchecked')) {
+        const fresh = await checkQueries()
+        if (!fresh) return
+        const states = questionChecks(docRef.current!, fresh)
+        const bad = states.findIndex((c) => c.status === 'error' || c.status === 'unchecked')
+        if (bad !== -1) throw new Error(`Q${bad + 1}'s reference query fails. Fix it, then publish.`)
+      }
       const r = await api<{ students: number }>(`/faculty/assignments/${id}/publish`, {
         method: 'POST',
         body: JSON.stringify({
@@ -288,9 +320,13 @@ export default function AssignmentEditorPage() {
   const a = detail.data!
   const total = rubricTotal(doc)
   const totalOk = total === doc.total_marks
+  const checks = questionChecks(doc, sqlCheck)
+  const firstError = checks.findIndex((c) => c.status === 'error')
   const blockedReason = !totalOk
     ? 'Rubric marks must add up to the total.'
-    : problems.length
+    : firstError !== -1
+      ? `Fix Q${firstError + 1}'s reference query.`
+      : problems.length
       ? problems[0]
       : save === 'error'
         ? "Couldn't save the draft. Check your connection."
@@ -332,7 +368,7 @@ export default function AssignmentEditorPage() {
               onGenerate={(input) => setConfirm({ kind: 'regenerate', input })}
               onTemplate={(templateId) => setConfirm({ kind: 'template', templateId })}
             />
-            <ChecksPanel doc={doc} total={total} problems={problems} ai={ai} />
+            <ChecksPanel doc={doc} total={total} problems={problems} ai={ai} sqlCheck={sqlCheck} checking={checking} onCheckQueries={checkQueries} />
           </div>
         )}
 
@@ -343,6 +379,9 @@ export default function AssignmentEditorPage() {
             doc={doc}
             onChange={change}
             readOnly={readOnly}
+            checks={readOnly ? undefined : checks}
+            checking={checking}
+            onCheckQueries={checkQueries}
             saveLabel={readOnly ? null : (
               <span className="inline-flex items-center gap-1.5">
                 {save === 'saving' && <Loader2 className="size-3.5 animate-spin" />}
@@ -430,7 +469,23 @@ function DraftingPlaceholder({ template }: { template: boolean }) {
   )
 }
 
-function ChecksPanel({ doc, total, problems, ai }: { doc: DraftDoc; total: number; problems: string[]; ai: AiMeta | null }) {
+function ChecksPanel({
+  doc,
+  total,
+  problems,
+  ai,
+  sqlCheck,
+  checking,
+  onCheckQueries,
+}: {
+  doc: DraftDoc
+  total: number
+  problems: string[]
+  ai: AiMeta | null
+  sqlCheck: SqlCheck | null
+  checking: boolean
+  onCheckQueries: () => void
+}) {
   const totalOk = total === doc.total_marks
   const sql = doc.submission_type === 'sql'
   const items: { ok: boolean; text: string }[] = [
@@ -446,6 +501,12 @@ function ChecksPanel({ doc, total, problems, ai }: { doc: DraftDoc; total: numbe
     },
   ]
   const others = problems.filter((p) => !/add up to/.test(p))
+  const checks = questionChecks(doc, sqlCheck)
+  const n = checks.length
+  const ok = checks.filter((c) => c.status === 'verified' || c.status === 'warning').length
+  const warnings = checks.filter((c) => c.status === 'warning').length
+  const errors = checks.filter((c) => c.status === 'error').length
+  const unchecked = checks.filter((c) => c.status === 'unchecked').length
   return (
     <section className="flex flex-col gap-3 rounded-xl border bg-card p-4">
       <h2 className="text-sm font-semibold">Checked before you publish</h2>
@@ -460,6 +521,26 @@ function ChecksPanel({ doc, total, problems, ai }: { doc: DraftDoc; total: numbe
             <span>{i.text}</span>
           </li>
         ))}
+        {sql && n > 0 && (
+          <li className="flex items-start gap-2 text-[13px]">
+            {errors ? (
+              <CircleX className="mt-0.5 size-4 shrink-0 text-status-error-fg" />
+            ) : unchecked ? (
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            ) : (
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-status-success-fg" />
+            )}
+            <span>
+              <b className="font-semibold">
+                {ok} of {n} reference queries verified.
+              </b>{' '}
+              {errors > 0 && <span className="text-status-error-fg">{errors} failed; fix before publishing. </span>}
+              {warnings > 0 && <span className="text-status-warning-fg">{warnings} weak (0 or 1 row). </span>}
+              {unchecked > 0 && <span className="text-muted-foreground">{unchecked} not checked since the last edit. </span>}
+              {!errors && !unchecked && !warnings && 'Each ran on the sample data and returned rows.'}
+            </span>
+          </li>
+        )}
         {others.map((p) => (
           <li key={p} className="flex items-start gap-2 text-[13px]">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-warning-fg" />
@@ -467,6 +548,12 @@ function ChecksPanel({ doc, total, problems, ai }: { doc: DraftDoc; total: numbe
           </li>
         ))}
       </ul>
+      {sql && (
+        <Button type="button" variant="outline" size="sm" className="self-start" onClick={onCheckQueries} disabled={checking}>
+          {checking ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+          {checking ? 'Checking…' : 'Check queries'}
+        </Button>
+      )}
       {ai && (
         <p className="text-meta border-t pt-2">
           AI draft by {ai.model} in {Math.round(ai.ms / 1000)}s{ai.attempts > 1 ? ', after one retry' : ''}.

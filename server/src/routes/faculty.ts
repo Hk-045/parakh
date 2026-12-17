@@ -6,6 +6,7 @@ import { getVisibleCohortIds } from '../middleware/roles.js';
 import { DOMAINS, SUBMISSION_TYPES, draftDocSchema, draftProblems, rubricTotal, type DraftDoc } from '../assignments/draft.js';
 import { TEMPLATES, findTemplate } from '../assignments/templates.js';
 import { generateDraft } from '../assignments/generate.js';
+import { checkReferenceQueries, type SqlCheck } from '../assignments/sqlcheck.js';
 
 export const facultyRouter = Router();
 facultyRouter.use('/faculty', requireAuth, requireRole('faculty'));
@@ -55,7 +56,15 @@ async function loadOwn(req: Request, id: string) {
   return rows[0];
 }
 
+/** Self-check for SQL drafts: run every reference query on the sample database. */
+async function sqlCheckFor(draft: DraftDoc): Promise<SqlCheck | undefined> {
+  if (draft.submission_type !== 'sql') return undefined;
+  const { check } = await checkReferenceQueries(draft.sql_schema, draft.sql_seed, draft.questions.map((q) => q.reference_query));
+  return check;
+}
+
 async function insertDraft(req: Request, draft: DraftDoc, source: 'prompt' | 'template', aiMeta?: unknown) {
+  const sqlCheck = await sqlCheckFor(draft);
   const { rows } = await pool.query(
     `insert into public.assignments
        (created_by, title, problem_statement, domain, submission_type, source, draft, total_marks, type_config, is_demo)
@@ -69,7 +78,7 @@ async function insertDraft(req: Request, draft: DraftDoc, source: 'prompt' | 'te
       source,
       draft,
       draft.total_marks,
-      aiMeta ? { ai: aiMeta } : {},
+      { ...(aiMeta ? { ai: aiMeta } : {}), ...(sqlCheck ? { sql_check: sqlCheck } : {}) },
       req.user!.is_demo,
     ],
   );
@@ -163,7 +172,12 @@ facultyRouter.get('/faculty/assignments/:id', async (req, res) => {
   );
   if (rows.length === 0) throw new HttpError(404, 'Assignment not found. It may have been removed by a demo reset.');
   const a = rows[0];
-  res.json({ ...a, ai: a.type_config?.ai ?? null, problems: a.draft ? draftProblems(a.draft) : [] });
+  res.json({
+    ...a,
+    ai: a.type_config?.ai ?? null,
+    sql_check: a.type_config?.sql_check ?? null,
+    problems: a.draft ? draftProblems(a.draft) : [],
+  });
 });
 
 /** Autosave. Lenient: the draft may be mid-edit; publish runs the strict checks. */
@@ -188,14 +202,29 @@ facultyRouter.post('/faculty/assignments/:id/regenerate', async (req, res) => {
   if (a.status !== 'draft') throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
   const body = parse(generateInput, req.body);
   const { draft, meta } = await generateDraft(body);
+  const sqlCheck = await sqlCheckFor(draft);
   await pool.query(
     `update public.assignments
         set draft = $2, title = $3, problem_statement = $4, domain = $5, submission_type = $6, total_marks = $7,
             source = 'prompt', type_config = $8, updated_at = now()
       where id = $1 and status = 'draft'`,
-    [a.id, draft, draft.title, draft.problem_statement, draft.domain, draft.submission_type, draft.total_marks, { ai: meta }],
+    [a.id, draft, draft.title, draft.problem_statement, draft.domain, draft.submission_type, draft.total_marks, { ai: meta, ...(sqlCheck ? { sql_check: sqlCheck } : {}) }],
   );
-  res.json({ draft, ai: meta });
+  res.json({ draft, ai: meta, sql_check: sqlCheck ?? null });
+});
+
+/** "Check queries": run every reference query of the saved draft on its sample database. */
+facultyRouter.post('/faculty/assignments/:id/check-sql', async (req, res) => {
+  const a = await loadOwn(req, req.params.id);
+  if (a.status !== 'draft') throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
+  const draft = parse(draftDocSchema, a.draft, true);
+  if (draft.submission_type !== 'sql') throw new HttpError(400, 'Only SQL assignments have reference queries to check.');
+  const check = (await sqlCheckFor(draft))!;
+  await pool.query(
+    `update public.assignments set type_config = coalesce(type_config, '{}'::jsonb) || jsonb_build_object('sql_check', $2::jsonb) where id = $1`,
+    [a.id, JSON.stringify(check)],
+  );
+  res.json(check);
 });
 
 facultyRouter.delete('/faculty/assignments/:id', async (req, res) => {
@@ -221,6 +250,16 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
   const mine = new Set(await getVisibleCohortIds(req.user!));
   const cohortIds = [...new Set(body.cohort_ids)];
   if (cohortIds.some((c) => !mine.has(c))) throw new HttpError(403, 'You can only publish to cohorts you teach.');
+
+  // SQL: run every reference query again; any failure blocks publishing. Outputs become the expected answers.
+  let sqlRun: Awaited<ReturnType<typeof checkReferenceQueries>> | undefined;
+  if (draft.submission_type === 'sql') {
+    sqlRun = await checkReferenceQueries(draft.sql_schema, draft.sql_seed, draft.questions.map((q) => q.reference_query));
+    const failed = sqlRun.check.results.findIndex((r) => r.status === 'error');
+    if (failed !== -1) {
+      throw new HttpError(400, `Q${failed + 1}'s reference query fails: ${sqlRun.check.results[failed].message} Fix it, then publish.`);
+    }
+  }
 
   const deadline = new Date(body.deadline);
   if (deadline.getTime() < Date.now() + 5 * 60_000) throw new HttpError(400, 'Pick a deadline at least a few minutes in the future.');
@@ -249,6 +288,7 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
         late.late_policy,
         late.pct,
         JSON.stringify({
+          ...(sqlRun ? { sql_check: sqlRun.check } : {}),
           type_notes: draft.type_notes,
           // Non-SQL tasks live here; SQL questions go to sql_questions.
           questions: draft.submission_type === 'sql' ? [] : draft.questions.map((q, i) => ({ label: `Q${i + 1}`, prompt: q.prompt })),
@@ -266,8 +306,9 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
     if (draft.submission_type === 'sql') {
       for (const [i, q] of draft.questions.entries()) {
         await db.query(
-          `insert into public.sql_questions (assignment_id, label, prompt, reference_query, order_matters, position) values ($1, $2, $3, $4, $5, $6)`,
-          [a.id, `Q${i + 1}`, q.prompt.trim(), q.reference_query.trim(), q.order_matters, i],
+          `insert into public.sql_questions (assignment_id, label, prompt, reference_query, order_matters, position, expected_output)
+           values ($1, $2, $3, $4, $5, $6, $7)`,
+          [a.id, `Q${i + 1}`, q.prompt.trim(), q.reference_query.trim(), q.order_matters, i, JSON.stringify(expectedOutput(sqlRun!.outputs[i]))],
         );
       }
     }
@@ -290,3 +331,8 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
     db.release();
   }
 });
+
+function expectedOutput(r: Awaited<ReturnType<typeof checkReferenceQueries>>['outputs'][number]) {
+  if (!r.ok) throw new HttpError(400, 'A reference query failed while publishing. Check the queries again.');
+  return { columns: r.columns, rows: r.rows, row_count: r.rowCount };
+}

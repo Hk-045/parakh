@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Loader2, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { DOMAINS, type Domain } from '@/lib/types'
-import { TYPE_LABEL, type DraftDoc, type Question } from '@/lib/assignments'
+import { TYPE_LABEL, type DraftDoc, type Question, type QuestionCheckState } from '@/lib/assignments'
 import StatusBadge from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import RubricEditor from './RubricEditor'
+import QueryCheckView from './QueryCheckView'
 
 const NOTES_LABEL: Record<DraftDoc['submission_type'], string> = {
   sql: 'Tables and columns',
@@ -20,12 +21,15 @@ const NOTES_LABEL: Record<DraftDoc['submission_type'], string> = {
   code: 'Required behaviour and sample inputs',
 }
 
-function Block({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+function Block({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2.5 border-t px-5 py-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        {hint && <span className="text-meta">{hint}</span>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-baseline gap-3">
+          <h3 className="text-sm font-semibold">{title}</h3>
+          {hint && <span className="text-meta">{hint}</span>}
+        </div>
+        {action}
       </div>
       {children}
     </div>
@@ -38,10 +42,14 @@ interface Props {
   readOnly: boolean
   saveLabel: ReactNode
   footer?: ReactNode
+  /** SQL only: check state per question, and the "Check queries" action */
+  checks?: QuestionCheckState[]
+  checking?: boolean
+  onCheckQueries?: () => void
 }
 
 /** The editable AI/template draft (design/Create: right card). */
-export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer }: Props) {
+export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, checks, checking, onCheckQueries }: Props) {
   const sql = doc.submission_type === 'sql'
   const setQ = (i: number, patch: Partial<Question>) => onChange({ questions: doc.questions.map((q, j) => (j === i ? { ...q, ...patch } : q)) })
   const moveQ = (from: number, to: number) => {
@@ -102,7 +110,18 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer }
           </div>
         </div>
 
-        <Block title="Questions" hint={sql ? 'Reference query for each' : undefined}>
+        <Block
+          title="Questions"
+          hint={sql ? 'Reference query for each' : undefined}
+          action={
+            sql && !readOnly && onCheckQueries ? (
+              <Button type="button" variant="outline" size="sm" onClick={onCheckQueries} disabled={checking}>
+                {checking ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                {checking ? 'Checking…' : 'Check queries'}
+              </Button>
+            ) : undefined
+          }
+        >
           <ol className="flex flex-col gap-3">
             {doc.questions.map((q, i) => (
               <li key={i} className="flex flex-col gap-2 rounded-lg border p-3">
@@ -146,6 +165,7 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer }
                       <Checkbox checked={q.order_matters} onCheckedChange={(v) => setQ(i, { order_matters: v === true })} />
                       Row order matters
                     </label>
+                    {checks?.[i] && <QueryCheckView state={checks[i]} />}
                   </div>
                 )}
               </li>

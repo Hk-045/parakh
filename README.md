@@ -58,6 +58,7 @@ npm run test:auth -w server    # with the API running: every demo persona signs 
 npm run test:admin -w server   # with the API running: admin cohorts, members, users, validation, reset cleanup
 # Start the API with AI_MOCK=1 first (no real AI calls), then:
 npm run test:assignments -w server   # draft rules, templates, publish scope (403), generate retry + clear errors
+npm run test:sql-runner -w server    # SQL runner (read-only guard, 2 s timeout, limits, errors) + self-check + expected output on publish
 ```
 
 ## Deploy

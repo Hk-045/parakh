@@ -1,12 +1,12 @@
 // Step 8 checks: draft schema and rules, then the faculty assignments API.
 // Run: npm run test:assignments -w server [-- http://localhost:4000]
 // The server under test must run with AI_MOCK=1 (no real AI calls, no cost). Cleans up what it creates.
-import { DatabaseSync } from 'node:sqlite';
 import { createClient } from '@supabase/supabase-js';
 import { env } from '../env.js';
 import { pool } from '../lib/db.js';
 import { aiDraftSchema, draftProblems, type DraftDoc } from '../assignments/draft.js';
 import { TEMPLATES, findTemplate } from '../assignments/templates.js';
+import { runSql } from '../engines/sql/runner.js';
 
 const API = (process.argv[2] || `http://localhost:${env.PORT}`).replace(/\/$/, '');
 let failures = 0;
@@ -56,13 +56,18 @@ function unitChecks() {
   noRef.questions[1].reference_query = '';
   check('SQL question without a reference query is reported', draftProblems(noRef).some((m) => m.startsWith('Q2')));
 
-  // The SQL template's reference queries run on its schema + seed (full self-check comes in Step 9).
-  const db = new DatabaseSync(':memory:');
-  db.exec(sqlT.sql_schema);
-  db.exec(sqlT.sql_seed);
-  const counts = sqlT.questions.map((q) => db.prepare(q.reference_query).all().length);
+}
+
+async function templateSqlCheck() {
+  // The SQL template's reference queries run on its schema + sample data.
+  const t = findTemplate('sql-joins-groupby')!.draft;
+  const counts = await Promise.all(
+    t.questions.map(async (q) => {
+      const r = await runSql({ schema: t.sql_schema, seed: t.sql_seed, query: q.reference_query });
+      return r.ok ? r.rowCount : -1;
+    }),
+  );
   check('SQL template: every reference query runs and returns rows', counts.every((n) => n > 0), `rows=${counts.join(',')}`);
-  db.close();
 }
 
 async function apiChecks(startedAt: Date) {
@@ -164,6 +169,7 @@ async function apiChecks(startedAt: Date) {
 async function main() {
   const startedAt = new Date(Date.now() - 1000);
   unitChecks();
+  await templateSqlCheck();
   await apiChecks(startedAt);
   await pool.end();
   console.log(failures ? `\n${failures} check(s) failed.` : '\nAll assignment checks passed.');

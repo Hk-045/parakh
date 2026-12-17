@@ -71,6 +71,7 @@ export interface AssignmentDetail {
   cohort_ids: string[]
   mine: boolean
   ai: AiMeta | null
+  sql_check: SqlCheck | null
   problems: string[]
 }
 
@@ -138,3 +139,47 @@ export function formatDeadline(iso: string | null): string {
   if (days < 7) return `In ${days} days`
   return `${day}, ${time}`
 }
+
+// ---------------------------------------------------------------------------
+// SQL self-check (server: assignments/sqlcheck.ts)
+// ---------------------------------------------------------------------------
+export interface QueryCheck {
+  query: string
+  db_hash: string
+  status: 'verified' | 'warning' | 'error'
+  row_count?: number
+  columns?: string[]
+  sample_rows?: unknown[][]
+  message?: string
+  line?: number
+  ms?: number
+}
+export interface SqlCheck {
+  checked_at: string
+  results: QueryCheck[]
+}
+
+/** Same FNV-1a as the server, so a result can be matched to the current schema + sample data. */
+export function dbHash(schema: string, seed: string): string {
+  const s = `${schema}\u0000${seed}`
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h.toString(16).padStart(8, '0')
+}
+
+export type QuestionCheckState = { status: 'unchecked' } | (QueryCheck & { status: QueryCheck['status'] })
+
+/** Check state per question: a result counts only if its query and the database are unchanged. */
+export function questionChecks(doc: DraftDoc, check: SqlCheck | null): QuestionCheckState[] {
+  if (doc.submission_type !== 'sql') return []
+  const hash = dbHash(doc.sql_schema, doc.sql_seed)
+  return doc.questions.map((q) => {
+    const r = check?.results.find((x) => x.query === q.reference_query && x.db_hash === hash)
+    return r ?? { status: 'unchecked' as const }
+  })
+}
+
+export const rowsLabel = (n: number) => `${n} ${n === 1 ? 'row' : 'rows'}`

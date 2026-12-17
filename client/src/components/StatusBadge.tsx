@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 /** The only place status colors live (CLAUDE.md §17). Always color + text label. */
@@ -35,7 +36,7 @@ interface Props {
   /** A key of STATUS, e.g. "ai_draft_ready" */
   status?: keyof typeof STATUS | string
   /** Override the label (or give one for a custom tone) */
-  label?: string
+  label?: ReactNode
   tone?: Tone
   className?: string
 }

@@ -2,6 +2,7 @@ import express, { type ErrorRequestHandler } from 'express';
 import cors from 'cors';
 import { env, allowedOrigins } from './env.js';
 import { meRouter } from './routes/me.js';
+import { adminRouter } from './routes/admin.js';
 
 const app = express();
 
@@ -13,6 +14,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api', meRouter);
+app.use('/api', adminRouter);
 
 // Unknown API routes
 app.use('/api', (_req, res) => {

@@ -17,3 +17,12 @@ AI-assisted assignment evaluation for PW Skills and IOI: code verifies the facts
 3. `npm run dev:server` and `npm run dev:client`
 
 More steps (migrations, seed, demo accounts) are added as they are built.
+
+## Database
+
+```
+npm run db:migrate -w server     # applies supabase/migrations/*.sql once each
+npm run db:check-rls -w server   # proves anon key is blocked on every table and the server can read
+```
+
+`DATABASE_URL` is the Supabase "Session pooler" connection string. `SUPABASE_SERVICE_ROLE_KEY` must be the **secret** key (`sb_secret_…`), never the publishable one.

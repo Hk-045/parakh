@@ -7,7 +7,12 @@ config({ quiet: true });
 const schema = z.object({
   SUPABASE_URL: z.string().url(),
   SUPABASE_ANON_KEY: z.string().min(1),
-  SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
+  SUPABASE_SERVICE_ROLE_KEY: z
+    .string()
+    .min(1)
+    .refine((k) => !k.startsWith('sb_publishable_'), {
+      message: 'this is the publishable (anon) key; use the secret key (sb_secret_… or the service_role JWT)',
+    }),
   DATABASE_URL: z.string().min(1),
   ANTHROPIC_API_KEY: z.string().min(1),
   ANTHROPIC_MODEL: z.string().default('claude-opus-5-5'),

@@ -6,7 +6,9 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "tsx src/scripts/migrate.ts",
+    "db:check-rls": "tsx src/scripts/check-rls.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

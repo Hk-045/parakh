@@ -1,0 +1,32 @@
+import { config } from 'dotenv';
+import { z } from 'zod';
+
+// Loads server/.env locally. On Render the variables come from the dashboard, and no file exists.
+config({ quiet: true });
+
+const schema = z.object({
+  SUPABASE_URL: z.string().url(),
+  SUPABASE_ANON_KEY: z.string().min(1),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
+  DATABASE_URL: z.string().min(1),
+  ANTHROPIC_API_KEY: z.string().min(1),
+  ANTHROPIC_MODEL: z.string().default('claude-opus-5-5'),
+  AI_EFFORT_EVAL: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('high'),
+  AI_EFFORT_DEFAULT: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
+  GITHUB_TOKEN: z.string().min(1),
+  DEMO_PASSWORD: z.string().min(8),
+  // Comma-separated list of allowed browser origins
+  CLIENT_URL: z.string().default('http://localhost:5173'),
+  PORT: z.coerce.number().default(4000),
+});
+
+const parsed = schema.safeParse(process.env);
+if (!parsed.success) {
+  // Print only the names of bad variables, never their values.
+  const problems = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+  console.error(`Invalid or missing environment variables (see server/.env.example):\n${problems}`);
+  process.exit(1);
+}
+
+export const env = parsed.data;
+export const allowedOrigins = env.CLIENT_URL.split(',').map((s) => s.trim()).filter(Boolean);

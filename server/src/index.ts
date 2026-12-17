@@ -1,0 +1,29 @@
+import express, { type ErrorRequestHandler } from 'express';
+import cors from 'cors';
+import { env, allowedOrigins } from './env.js';
+
+const app = express();
+
+app.use(cors({ origin: allowedOrigins }));
+app.use(express.json({ limit: '2mb' }));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, service: 'parakh-api', time: new Date().toISOString() });
+});
+
+// Unknown API routes
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
+
+// Last-resort error handler: friendly message, details only in the server log.
+const onError: ErrorRequestHandler = (err, _req, res, _next) => {
+  console.error(err);
+  const status = typeof err?.status === 'number' ? err.status : 500;
+  res.status(status).json({ error: status === 500 ? 'Something went wrong on our side. Please try again.' : err.message });
+};
+app.use(onError);
+
+app.listen(env.PORT, () => {
+  console.log(`Parakh API listening on http://localhost:${env.PORT}`);
+});

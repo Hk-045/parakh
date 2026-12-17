@@ -4,6 +4,8 @@ import { env, allowedOrigins } from './env.js';
 import { meRouter } from './routes/me.js';
 import { adminRouter } from './routes/admin.js';
 import { facultyRouter } from './routes/faculty.js';
+import { studentRouter } from './routes/student.js';
+import { submissionFilesRouter } from './routes/submissionFiles.js';
 
 const app = express();
 
@@ -17,6 +19,8 @@ app.get('/api/health', (_req, res) => {
 app.use('/api', meRouter);
 app.use('/api', adminRouter);
 app.use('/api', facultyRouter);
+app.use('/api', studentRouter);
+app.use('/api', submissionFilesRouter);
 
 // Unknown API routes
 app.use('/api', (_req, res) => {

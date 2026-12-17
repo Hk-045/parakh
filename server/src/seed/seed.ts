@@ -9,7 +9,8 @@ import { randomBytes } from 'node:crypto';
 import { env } from '../env.js';
 import { pool } from '../lib/db.js';
 import { supabaseAdmin } from '../lib/supabase.js';
-import { removeSources } from '../lib/storage.js';
+import { SUBMISSION_BUCKET, removeFrom, removeSources } from '../lib/storage.js';
+import { seedDemoAssignments } from './assignments.js';
 import { ALL_SEED_USERS, COHORTS, type CohortKey, type SeedUser } from './data.js';
 
 export interface ResetSummary {
@@ -18,6 +19,7 @@ export interface ResetSummary {
   extraDemoUsersRemoved: number;
   cohorts: number;
   memberships: number;
+  assignments: number;
   ms: number;
 }
 
@@ -59,6 +61,15 @@ export async function resetDemoData(): Promise<ResetSummary> {
     `select type_config->'source_file'->>'path' as path from public.assignments
       where (is_demo = true or created_by in (select id from public.profiles where is_demo = true))
         and type_config->'source_file'->>'path' is not null`,
+  );
+
+  // Submitted files of demo students, or on demo assignments (both are wiped below).
+  const { rows: demoSubmissionFiles } = await pool.query<{ path: string }>(
+    `select f->>'path' as path
+       from public.submissions s cross join lateral jsonb_array_elements(s.file_paths) f
+      where s.student_id in (select id from public.profiles where is_demo = true)
+         or s.assignment_id in (select id from public.assignments
+                                 where is_demo = true or created_by in (select id from public.profiles where is_demo = true))`,
   );
 
   // 2. Remove demo auth users that are NOT part of the seed (e.g. created by the demo admin while exploring).
@@ -107,6 +118,7 @@ export async function resetDemoData(): Promise<ResetSummary> {
   // 4. Database: wipe demo-owned data and re-insert profiles, cohorts and memberships in one transaction.
   const client = await pool.connect();
   let memberships = 0;
+  let assignments = 0;
   try {
     await client.query('begin');
 
@@ -163,6 +175,9 @@ export async function resetDemoData(): Promise<ResetSummary> {
       }
     }
 
+    // Published demo assignments (from templates), so student pages have work to show.
+    assignments = await seedDemoAssignments(client, idByEmail, cohortIds);
+
     await client.query('commit');
   } catch (err) {
     await client.query('rollback');
@@ -171,6 +186,7 @@ export async function resetDemoData(): Promise<ResetSummary> {
     client.release();
   }
   await removeSources(demoFiles.map((f) => f.path));
+  await removeFrom(SUBMISSION_BUCKET, demoSubmissionFiles.map((f) => f.path));
 
   return {
     usersCreated,
@@ -178,6 +194,7 @@ export async function resetDemoData(): Promise<ResetSummary> {
     extraDemoUsersRemoved: extraDemo.length,
     cohorts: Object.keys(COHORTS).length,
     memberships,
+    assignments,
     ms: Date.now() - started,
   };
 }

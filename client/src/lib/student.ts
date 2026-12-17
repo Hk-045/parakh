@@ -1,0 +1,169 @@
+import type { Tone } from '@/components/StatusBadge'
+import type { SubmissionType } from './assignments'
+
+export interface StudentListItem {
+  id: string
+  title: string
+  domain: string
+  submission_type: SubmissionType
+  total_marks: number
+  deadline: string
+  late_policy: 'allow' | 'hard'
+  late_penalty_pct_per_day: number
+  published_at: string
+  closed: boolean
+  cohorts: { id: string; name: string }[]
+  latest: null | {
+    id: string
+    status: string
+    submitted_at: string
+    is_late: boolean
+    receipt_code: string
+    late_penalty_pct: number
+  }
+  result: null | { total: number; released_at: string }
+}
+
+export interface StudentHomeData {
+  server_time: string
+  stats: { due_this_week: number; waiting_for_review: number; results_released: number; average_pct: number | null }
+  assignments: StudentListItem[]
+}
+
+export interface QuickCheck {
+  level: 'ok' | 'warning' | 'error'
+  text: string
+}
+
+export interface HistoryItem {
+  id: string
+  receipt_code: string
+  submitted_at: string
+  is_late: boolean
+  late_penalty_pct: number
+  status: string
+  is_latest: boolean
+}
+
+export interface StudentAssignment {
+  id: string
+  title: string
+  problem_statement: string
+  type_notes: string
+  domain: string
+  submission_type: SubmissionType
+  total_marks: number
+  deadline: string
+  late_policy: 'allow' | 'hard'
+  late_penalty_pct_per_day: number
+  published_at: string
+  closed: boolean
+  server_time: string
+  cohorts: { id: string; name: string }[]
+  questions: { label: string; prompt: string }[]
+  rubric: { id: string; name: string; description: string; max_marks: number }[]
+  tables: { name: string; columns: { name: string; type: string }[] }[]
+  question_file: { name: string; mime: string } | null
+  accepts: { exts: string[]; maxFiles: number; label: string }
+  samples_available: boolean
+  submissions: HistoryItem[]
+}
+
+export interface Receipt {
+  id: string
+  receipt_code: string
+  submitted_at: string
+  is_late: boolean
+  late_penalty_pct: number
+  status: string
+  is_latest: boolean
+  type: SubmissionType
+  github_url: string | null
+  deployed_url: string | null
+  commit_sha: string | null
+  sql_answers: { label: string; query: string }[] | null
+  insights_text: string | null
+  text_answer: string | null
+  checks: QuickCheck[]
+  files: { index: number; name: string; size: number; mime: string }[]
+  assignment_id: string
+  title: string
+  deadline: string
+  late_policy: 'allow' | 'hard'
+  late_penalty_pct_per_day: number
+  total_marks: number
+  can_resubmit: boolean
+}
+
+export interface SubmitResult {
+  id: string
+  receipt_code: string
+  submitted_at: string
+  is_late: boolean
+  late_penalty_pct: number
+  days_late: number
+}
+
+const DAY = 86_400_000
+const time = (d: Date) => d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString()
+
+/** "Due today, 23:59" / "Due tomorrow, 23:59" / "Due in 4 days" / "Due 24 Dec" / "Deadline passed". */
+export function dueLabel(deadline: string, now: number): { text: string; tone: Tone } {
+  const d = new Date(deadline)
+  const diff = d.getTime() - now
+  if (diff < 0) return { text: 'Deadline passed', tone: 'warning' }
+  const today = new Date(now)
+  const tomorrow = new Date(now + DAY)
+  const soon = diff < 2 * DAY
+  if (sameDay(d, today)) return { text: `Due today, ${time(d)}`, tone: 'warning' }
+  if (sameDay(d, tomorrow)) return { text: `Due tomorrow, ${time(d)}`, tone: 'warning' }
+  const days = Math.ceil(diff / DAY)
+  if (days <= 7) return { text: `Due in ${days} days`, tone: soon ? 'warning' : 'neutral' }
+  return { text: `Due ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`, tone: 'neutral' }
+}
+
+export function formatWhen(iso: string) {
+  const d = new Date(iso)
+  return d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
+/** Status + next action for one row of "Due next". */
+export function rowState(a: StudentListItem, now: number): {
+  label: string
+  tone: Tone
+  action: 'Submit' | 'Open' | 'View'
+} {
+  if (a.result) return { label: 'Released', tone: 'success', action: 'View' }
+  if (a.latest) return a.latest.is_late ? { label: 'Late', tone: 'warning', action: 'Open' } : { label: 'Submitted', tone: 'neutral', action: 'Open' }
+  if (a.closed) return { label: 'Closed', tone: 'neutral', action: 'View' }
+  if (new Date(a.deadline).getTime() < now) return { label: 'Late', tone: 'warning', action: 'Submit' }
+  return { label: 'Not started', tone: 'neutral', action: 'Submit' }
+}
+
+/** Penalty if submitted now (same rule as the server: X% per started day). */
+export function penaltyNow(a: Pick<StudentAssignment, 'deadline' | 'late_policy' | 'late_penalty_pct_per_day'>, now: number) {
+  const ms = now - new Date(a.deadline).getTime()
+  if (ms <= 0 || a.late_policy !== 'allow') return { days: 0, pct: 0 }
+  const days = Math.ceil(ms / DAY)
+  return { days, pct: Math.min(100, days * a.late_penalty_pct_per_day) }
+}
+
+/** Browsers often leave .ipynb/.py MIME types empty; give the server the standard one. */
+const MIME_BY_EXT: Record<string, string> = {
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ipynb: 'application/x-ipynb+json',
+  pdf: 'application/pdf',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  py: 'text/x-python',
+  js: 'text/javascript',
+  zip: 'application/zip',
+}
+export function withMime(f: File): File {
+  const ext = f.name.toLowerCase().split('.').pop() ?? ''
+  const want = MIME_BY_EXT[ext]
+  if (!want || (f.type && f.type !== 'application/octet-stream')) return f
+  return new File([f], f.name, { type: want })
+}

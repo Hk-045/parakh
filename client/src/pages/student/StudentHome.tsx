@@ -1,22 +1,197 @@
+import { useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
+import { ChevronRight } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
-import PageHeader from '@/components/PageHeader'
-import CohortTable from '@/components/CohortTable'
-import EmptyState from '@/components/EmptyState'
+import { api } from '@/lib/api'
 import { cohortList } from '@/lib/greeting'
+import { TYPE_LABEL } from '@/lib/assignments'
+import { dueLabel, formatWhen, rowState, type StudentHomeData, type StudentListItem } from '@/lib/student'
+import PageHeader from '@/components/PageHeader'
+import StatCard from '@/components/StatCard'
+import StatusBadge from '@/components/StatusBadge'
+import EmptyState from '@/components/EmptyState'
+import { StatsSkeleton, TableSkeleton } from '@/components/LoadingSkeleton'
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
-// Stat cards, "Due next", the live pipeline card and "Where you lose marks" come back
-// once the assignments and submissions APIs exist (Day 2+). No placeholder numbers.
+const WAITING = ['submitted', 'evaluating', 'ai_draft_ready', 'under_review', 'manual_review']
+const NEW_MS = 3 * 86_400_000
+
+type Show = 'all' | 'due' | 'waiting'
+
+/** Student home (design/Student): stats, then "Due next" sorted by deadline. */
 export default function StudentHome() {
   const { me } = useAuth()
   const { profile, cohorts } = me!
+  const [params, setParams] = useSearchParams()
+  const show = (params.get('show') as Show) || 'all'
+  const [cohort, setCohort] = useState<string>('all')
+
+  const q = useQuery({ queryKey: ['student', 'assignments'], queryFn: () => api<StudentHomeData>('/student/assignments') })
+  // Use the server's clock for deadlines (the browser's may be off).
+  const offset = useMemo(() => (q.data ? new Date(q.data.server_time).getTime() - Date.now() : 0), [q.data])
+  const now = Date.now() + offset
+
+  const subtitle = [profile.name, cohortList(cohorts.map((c) => c.name))].filter(Boolean).join(' · ')
+  const header = <PageHeader title="My assignments" subtitle={subtitle} />
+
+  if (cohorts.length === 0) {
+    return (
+      <>
+        {header}
+        <EmptyState title="Not enrolled yet" description="Ask your program admin to add you to a cohort." />
+      </>
+    )
+  }
+  if (q.isPending) {
+    return (
+      <>
+        {header}
+        <div className="flex flex-col gap-6">
+          <StatsSkeleton count={2} />
+          <TableSkeleton rows={4} cols={3} />
+        </div>
+      </>
+    )
+  }
+  if (q.isError) {
+    return (
+      <>
+        {header}
+        <EmptyState
+          title="Couldn't load your assignments"
+          description={q.error.message}
+          action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>}
+        />
+      </>
+    )
+  }
+
+  const { stats, assignments } = q.data
+  const isDue = (a: StudentListItem) => !a.latest && !a.closed && new Date(a.deadline).getTime() >= now && new Date(a.deadline).getTime() <= now + 7 * 86_400_000
+  const isWaiting = (a: StudentListItem) => !!a.latest && WAITING.includes(a.latest.status) && !a.result
+  const rows = assignments
+    .filter((a) => cohort === 'all' || a.cohorts.some((c) => c.id === cohort))
+    .filter((a) => (show === 'due' ? isDue(a) : show === 'waiting' ? isWaiting(a) : true))
+  // Open work first (by deadline), then everything past its deadline (most recent first).
+  const open = rows.filter((a) => new Date(a.deadline).getTime() >= now)
+  const past = rows.filter((a) => new Date(a.deadline).getTime() < now).reverse()
+  const myCohorts = cohorts.filter((c) => assignments.some((a) => a.cohorts.some((x) => x.id === c.id)))
+
+  const setShow = (s: Show) => {
+    const next = new URLSearchParams(params)
+    if (s === 'all') next.delete('show')
+    else next.set('show', s)
+    setParams(next, { replace: true })
+  }
+
   return (
     <>
-      <PageHeader title="My assignments" subtitle={[profile.name, cohortList(cohorts.map((c) => c.name))].filter(Boolean).join(' · ')} />
-      <CohortTable
-        title="My cohorts"
-        cohorts={cohorts}
-        empty={<EmptyState title="Not enrolled yet" description="Ask your program admin to add you to a cohort." />}
-      />
+      {header}
+      <div className="flex flex-col gap-6">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+          <StatCard label="Due this week" value={stats.due_this_week} to="?show=due" />
+          <StatCard label="Waiting for review" value={stats.waiting_for_review} to="?show=waiting" />
+          {stats.results_released > 0 && <StatCard label="Results released" value={stats.results_released} />}
+          {stats.average_pct !== null && <StatCard label="Average score" value={`${stats.average_pct}%`} />}
+        </div>
+
+        <section className="rounded-xl border bg-card" aria-labelledby="due-next">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
+            <h2 id="due-next" className="text-[15px] font-semibold">
+              {show === 'due' ? 'Due this week' : show === 'waiting' ? 'Waiting for review' : 'Due next'}
+            </h2>
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by cohort">
+              {show !== 'all' && (
+                <Chip active onClick={() => setShow('all')}>
+                  Show all
+                </Chip>
+              )}
+              {myCohorts.length > 1 && (
+                <>
+                  <Chip active={cohort === 'all'} onClick={() => setCohort('all')}>
+                    All cohorts
+                  </Chip>
+                  {myCohorts.map((c) => (
+                    <Chip key={c.id} active={cohort === c.id} onClick={() => setCohort(c.id)}>
+                      {shortCohort(c.name)}
+                    </Chip>
+                  ))}
+                </>
+              )}
+            </div>
+          </div>
+          {rows.length === 0 ? (
+            <p className="text-meta px-5 py-8 text-center">
+              {assignments.length === 0
+                ? 'No assignments yet. Your faculty will publish them here, and you will get a notification.'
+                : 'Nothing here right now.'}
+            </p>
+          ) : (
+            <ul className="divide-y">
+              {[...open, ...past].map((a) => (
+                <Row key={a.id} a={a} now={now} />
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
     </>
+  )
+}
+
+/** "IOI Data Analytics – Batch Jan 2026" -> "IOI Data Analytics" */
+const shortCohort = (name: string) => name.split(/\s+[–-]\s+/)[0]
+
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        'h-7 rounded-full border px-3 text-[13px] font-medium transition-colors',
+        active ? 'border-primary bg-primary text-primary-foreground' : 'bg-card text-[#475249] hover:border-link/50 hover:text-foreground',
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+function Row({ a, now }: { a: StudentListItem; now: number }) {
+  const state = rowState(a, now)
+  const due = dueLabel(a.deadline, now)
+  const isNew = !a.latest && now - new Date(a.published_at).getTime() < NEW_MS && !a.closed
+  const meta = [a.cohorts.map((c) => shortCohort(c.name)).join(', '), TYPE_LABEL[a.submission_type], `${a.total_marks} marks`]
+  if (a.latest) meta.push(`Submitted ${formatWhen(a.latest.submitted_at)}`)
+  const to = `/student/assignments/${a.id}`
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5">
+      <Link to={to} className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5 text-foreground no-underline">
+        <span className="flex items-center gap-2 font-semibold">
+          <span className="truncate">{a.title}</span>
+          {isNew && <StatusBadge label="New" tone="success" />}
+        </span>
+        <span className="text-meta">{meta.join(' · ')}</span>
+      </Link>
+      <div className="flex items-center gap-2">
+        {!a.latest && !a.closed && <StatusBadge label={due.text} tone={due.tone} />}
+        {a.result ? (
+          <span className="font-semibold tabular-nums">
+            {a.result.total} / {a.total_marks}
+          </span>
+        ) : (
+          <StatusBadge label={state.label} tone={state.tone} />
+        )}
+        <Button asChild size="sm" variant={state.action === 'Submit' ? 'default' : 'outline'} className="min-w-20">
+          <Link to={to}>
+            {state.action}
+            <ChevronRight className="size-4" />
+          </Link>
+        </Button>
+      </div>
+    </li>
   )
 }

@@ -1,0 +1,128 @@
+import { useState } from 'react'
+import { Loader2, Play } from 'lucide-react'
+import { api } from '@/lib/api'
+import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
+
+type RunResult =
+  | { ok: true; columns: string[]; rows: unknown[][]; row_count: number; ms: number }
+  | { ok: false; error: string; line: number | null }
+
+interface Props {
+  assignmentId: string
+  questions: { label: string; prompt: string }[]
+  answers: string[]
+  onChange: (answers: string[]) => void
+  disabled?: boolean
+}
+
+/** One monospace query box per question. "Run" shows only the student's own output on the sample data. */
+export default function SqlAnswers({ assignmentId, questions, answers, onChange, disabled }: Props) {
+  return (
+    <ol className="flex flex-col divide-y">
+      {questions.map((q, i) => (
+        <SqlQuestion
+          key={q.label}
+          assignmentId={assignmentId}
+          label={q.label}
+          prompt={q.prompt}
+          value={answers[i] ?? ''}
+          disabled={disabled}
+          onChange={(v) => onChange(questions.map((_, j) => (j === i ? v : (answers[j] ?? ''))))}
+        />
+      ))}
+    </ol>
+  )
+}
+
+function SqlQuestion({ assignmentId, label, prompt, value, onChange, disabled }: { assignmentId: string; label: string; prompt: string; value: string; onChange: (v: string) => void; disabled?: boolean }) {
+  const [result, setResult] = useState<RunResult | null>(null)
+  const [ran, setRan] = useState<string | null>(null)
+  const [running, setRunning] = useState(false)
+  async function run() {
+    setRunning(true)
+    try {
+      setResult(await api<RunResult>(`/student/assignments/${assignmentId}/run-sql`, { method: 'POST', body: JSON.stringify({ query: value }) }))
+      setRan(value)
+    } catch (e) {
+      setResult({ ok: false, error: (e as Error).message, line: null })
+      setRan(value)
+    } finally {
+      setRunning(false)
+    }
+  }
+  const stale = result && ran !== value
+  return (
+    <li className="flex flex-col gap-2 px-4 py-4 sm:px-5">
+      <div className="flex gap-2">
+        <span className="w-7 shrink-0 font-semibold tabular-nums">{label}</span>
+        <p className="leading-relaxed">{prompt}</p>
+      </div>
+      <Textarea
+        aria-label={`Your query for ${label}`}
+        rows={Math.min(10, Math.max(4, value.split('\n').length + 1))}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && value.trim() && !running) {
+            e.preventDefault()
+            void run()
+          }
+        }}
+        placeholder="SELECT …"
+        spellCheck={false}
+        disabled={disabled}
+        className="font-mono text-[13px]"
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={run} disabled={!value.trim() || running || disabled}>
+          {running ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+          Run
+        </Button>
+        <span className="text-meta">Runs on the sample data and shows your output only. Ctrl+Enter also runs it.</span>
+      </div>
+      {result && (
+        <div className={stale ? 'opacity-60' : undefined}>
+          {stale && <p className="text-meta mb-1">Edited since this run.</p>}
+          {result.ok ? (
+            <div className="overflow-hidden rounded-lg border">
+              <div className="max-h-64 overflow-auto">
+                <table className="w-full text-left font-mono text-[12.5px]">
+                  <thead className="sticky top-0 bg-muted">
+                    <tr>
+                      {result.columns.map((c) => (
+                        <th key={c} className="px-2.5 py-1.5 font-semibold whitespace-nowrap">
+                          {c}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.rows.map((r, i) => (
+                      <tr key={i} className="border-t">
+                        {r.map((v, j) => (
+                          <td key={j} className="px-2.5 py-1 whitespace-nowrap tabular-nums">
+                            {v === null ? <span className="text-muted-foreground">NULL</span> : String(v)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="text-meta border-t px-2.5 py-1.5">
+                {result.row_count} {result.row_count === 1 ? 'row' : 'rows'}
+                {result.row_count > result.rows.length ? `, first ${result.rows.length} shown` : ''} · {Math.round(result.ms)} ms
+              </div>
+            </div>
+          ) : (
+            <p className="rounded-lg bg-status-warning-bg px-3 py-2 font-mono text-[12.5px] text-status-warning-fg">
+              {result.line ? `Line ${result.line}: ` : ''}
+              {result.error}
+            </p>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}

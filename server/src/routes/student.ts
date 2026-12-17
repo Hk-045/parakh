@@ -1,0 +1,381 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { Router, type Request, type Response } from 'express';
+import multer from 'multer';
+import { z } from 'zod';
+import { pool } from '../lib/db.js';
+import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
+import { getVisibleCohortIds } from '../middleware/roles.js';
+import { findTemplate } from '../assignments/templates.js';
+import { guardQuery } from '../engines/sql/guard.js';
+import { runSql } from '../engines/sql/runner.js';
+import { KINDS, TYPE_FILES, latePenalty, runQuickChecks, type SubmissionInput, type SubmissionType } from '../submissions/checks.js';
+import { describeTables } from '../submissions/schema.js';
+import { SUBMISSION_BUCKET, removeFrom, signedSourceUrl, signedUrl, uploadTo } from '../lib/storage.js';
+
+export const studentRouter = Router();
+studentRouter.use('/student', requireAuth, requireRole('student'));
+
+const isUuid = (id: string) => z.string().uuid().safeParse(id).success;
+const SAMPLES_DIR = new URL('../../../samples/', import.meta.url);
+
+/** Statuses that mean "submitted, result not out yet". */
+const WAITING = ['submitted', 'evaluating', 'ai_draft_ready', 'under_review', 'manual_review'];
+
+interface StudentAssignment {
+  id: string;
+  title: string;
+  problem_statement: string;
+  domain: string;
+  submission_type: SubmissionType;
+  total_marks: number;
+  deadline: string;
+  late_policy: 'allow' | 'hard';
+  late_penalty_pct_per_day: number;
+  published_at: string;
+  is_demo: boolean;
+  sql_schema: string | null;
+  sql_seed: string | null;
+  type_config: Record<string, any> | null;
+  draft: { origin?: { template_id?: string } } | null;
+  my_cohort_ids: string[];
+}
+
+/**
+ * A published assignment given to one of the caller's cohorts. Anything else is 403
+ * (another cohort's assignment, a draft), or 404 if it doesn't exist at all.
+ */
+async function loadForStudent(req: Request, id: string): Promise<StudentAssignment> {
+  if (!isUuid(id)) throw new HttpError(404, 'Assignment not found.');
+  const mine = await getVisibleCohortIds(req.user!);
+  const { rows } = await pool.query(
+    `select a.id, a.title, a.problem_statement, a.domain, a.submission_type, a.total_marks::float as total_marks, a.deadline,
+            a.late_policy, a.late_penalty_pct_per_day::float as late_penalty_pct_per_day, a.published_at, a.is_demo,
+            a.sql_schema, a.sql_seed, a.type_config, a.draft, a.status,
+            coalesce((select array_agg(ac.cohort_id) from public.assignment_cohorts ac
+                       where ac.assignment_id = a.id and ac.cohort_id = any($2)), '{}') as my_cohort_ids
+       from public.assignments a where a.id = $1`,
+    [id, mine],
+  );
+  if (rows.length === 0) throw new HttpError(404, 'Assignment not found. It may have been removed by a demo reset.');
+  const a = rows[0];
+  if (a.status !== 'published' || a.my_cohort_ids.length === 0) {
+    throw new HttpError(403, "This assignment isn't open to you. It is not published for any of your cohorts.");
+  }
+  return a;
+}
+
+const isClosed = (a: Pick<StudentAssignment, 'late_policy' | 'deadline'>, now = new Date()) =>
+  a.late_policy === 'hard' && now.getTime() > new Date(a.deadline).getTime();
+
+function samplesFor(a: StudentAssignment) {
+  if (!a.is_demo) return undefined;
+  const t = a.draft?.origin?.template_id ? findTemplate(a.draft.origin.template_id) : undefined;
+  return t?.draft.submission_type === a.submission_type ? t.samples : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// My assignments (home) and one assignment
+// ---------------------------------------------------------------------------
+studentRouter.get('/student/assignments', async (req, res) => {
+  const me = req.user!.id;
+  const mine = await getVisibleCohortIds(req.user!);
+  const { rows } = await pool.query(
+    `select a.id, a.title, a.domain, a.submission_type, a.total_marks::float as total_marks, a.deadline, a.late_policy,
+            a.late_penalty_pct_per_day::float as late_penalty_pct_per_day, a.published_at,
+            (select json_agg(json_build_object('id', c.id, 'name', c.name) order by c.name)
+               from public.assignment_cohorts ac join public.cohorts c on c.id = ac.cohort_id
+              where ac.assignment_id = a.id and ac.cohort_id = any($2)) as cohorts,
+            (select json_build_object('id', s.id, 'status', s.status, 'submitted_at', s.submitted_at, 'is_late', s.is_late,
+                                      'receipt_code', s.receipt_code, 'late_penalty_pct', s.late_penalty_pct::float)
+               from public.submissions s where s.assignment_id = a.id and s.student_id = $1 and s.is_latest) as latest,
+            (select json_build_object('total', e.total_final::float, 'released_at', e.released_at)
+               from public.submissions s join public.evaluations e on e.submission_id = s.id
+              where s.assignment_id = a.id and s.student_id = $1 and s.is_latest and e.released_at is not null
+              order by e.released_at desc limit 1) as result
+       from public.assignments a
+      where a.status = 'published'
+        and exists (select 1 from public.assignment_cohorts ac where ac.assignment_id = a.id and ac.cohort_id = any($2))
+      order by a.deadline asc`,
+    [me, mine],
+  );
+
+  const now = Date.now();
+  const week = now + 7 * 86_400_000;
+  const released = rows.filter((r) => r.result);
+  res.json({
+    server_time: new Date(now).toISOString(),
+    stats: {
+      due_this_week: rows.filter((r) => !r.latest && !isClosed(r) && new Date(r.deadline).getTime() >= now && new Date(r.deadline).getTime() <= week).length,
+      waiting_for_review: rows.filter((r) => r.latest && WAITING.includes(r.latest.status)).length,
+      results_released: released.length,
+      average_pct: released.length
+        ? Math.round((released.reduce((s, r) => s + r.result.total / r.total_marks, 0) / released.length) * 100)
+        : null,
+    },
+    assignments: rows.map((r) => ({ ...r, closed: isClosed(r) })),
+  });
+});
+
+studentRouter.get('/student/assignments/:id', async (req, res) => {
+  const a = await loadForStudent(req, req.params.id);
+  const [rubric, questions, cohorts, history] = await Promise.all([
+    pool.query(`select id, name, description, max_marks::float as max_marks from public.rubric_criteria where assignment_id = $1 order by position`, [a.id]),
+    // Never the reference query or the expected output.
+    pool.query(`select label, prompt from public.sql_questions where assignment_id = $1 order by position`, [a.id]),
+    pool.query(`select id, name from public.cohorts where id = any($1) order by name`, [a.my_cohort_ids]),
+    pool.query(
+      `select id, receipt_code, submitted_at, is_late, late_penalty_pct::float as late_penalty_pct, status, is_latest
+         from public.submissions where assignment_id = $1 and student_id = $2 order by submitted_at desc`,
+      [a.id, req.user!.id],
+    ),
+  ]);
+  const sql = a.submission_type === 'sql';
+  const file = a.type_config?.source_file;
+  res.json({
+    id: a.id,
+    title: a.title,
+    problem_statement: a.problem_statement,
+    type_notes: a.type_config?.type_notes ?? '',
+    domain: a.domain,
+    submission_type: a.submission_type,
+    total_marks: a.total_marks,
+    deadline: a.deadline,
+    late_policy: a.late_policy,
+    late_penalty_pct_per_day: a.late_penalty_pct_per_day,
+    published_at: a.published_at,
+    closed: isClosed(a),
+    server_time: new Date().toISOString(),
+    cohorts: cohorts.rows,
+    questions: sql ? questions.rows : (a.type_config?.questions ?? []),
+    rubric: rubric.rows,
+    tables: sql && a.sql_schema ? describeTables(a.sql_schema) : [],
+    question_file: file ? { name: file.name, mime: file.mime } : null,
+    accepts: TYPE_FILES[a.submission_type],
+    samples_available: !!samplesFor(a),
+    submissions: history.rows,
+  });
+});
+
+/** "Download question PDF": the faculty's uploaded original, as a short-lived download link. */
+studentRouter.get('/student/assignments/:id/question-file', async (req, res) => {
+  const a = await loadForStudent(req, req.params.id);
+  const file = a.type_config?.source_file;
+  if (!file) throw new HttpError(404, 'This assignment has no question file.');
+  try {
+    res.json({ ...(await signedSourceUrl(file.path, file.name)), name: file.name });
+  } catch (e) {
+    console.error('[student]', (e as Error).message);
+    throw new HttpError(502, "Couldn't get the question file. Try again.");
+  }
+});
+
+/** SQL: the schema and sample data as one .sql file (students can load it in any SQLite tool). */
+studentRouter.get('/student/assignments/:id/sample-data', async (req, res) => {
+  const a = await loadForStudent(req, req.params.id);
+  if (a.submission_type !== 'sql' || !a.sql_schema) throw new HttpError(404, 'This assignment has no sample database.');
+  const name = a.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'assignment';
+  res.json({ filename: `${name}-sample-data.sql`, sql: `-- ${a.title}: schema and sample data (SQLite)\n\n${a.sql_schema.trim()}\n\n${(a.sql_seed ?? '').trim()}\n` });
+});
+
+const runInput = z.object({ query: z.string().max(20_000, 'Keep the query under 20,000 characters.') });
+
+/** "Run": the student's query on the sample data. Returns only their own output, never the expected one. */
+studentRouter.post('/student/assignments/:id/run-sql', async (req, res) => {
+  const a = await loadForStudent(req, req.params.id);
+  if (a.submission_type !== 'sql') throw new HttpError(400, 'Only SQL assignments can run queries.');
+  const parsed = runInput.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, parsed.error.issues[0].message);
+  const g = guardQuery(parsed.data.query);
+  if (!g.ok) return res.json({ ok: false, error: g.error, line: g.line ?? null });
+  const r = await runSql({ schema: a.sql_schema ?? '', seed: a.sql_seed ?? '', query: parsed.data.query, maxRows: 500 });
+  if (!r.ok) return res.json({ ok: false, error: r.error, line: r.line ?? null });
+  res.json({ ok: true, columns: r.columns, rows: r.rows.slice(0, 50), row_count: r.rowCount, ms: r.ms });
+});
+
+/** "Just exploring? Try a sample answer": demo assignments made from a template only. */
+studentRouter.get('/student/assignments/:id/samples/:kind', async (req, res) => {
+  const a = await loadForStudent(req, req.params.id);
+  const kind = req.params.kind;
+  if (kind !== 'good' && kind !== 'mistakes') throw new HttpError(404, 'Unknown sample.');
+  const sample = samplesFor(a)?.[kind];
+  if (!sample) throw new HttpError(404, 'This assignment has no sample answers.');
+  if (sample.file) {
+    const ext = sample.file.split('.').pop()!;
+    const buf = await readFile(new URL(sample.file, SAMPLES_DIR));
+    res.setHeader('Content-Type', KINDS[ext]?.mimes[0] ?? 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${sample.file}"`);
+    return res.send(buf);
+  }
+  res.json({ sql_answers: sample.sql_answers ?? [], insights_text: sample.insights_text ?? '' });
+});
+
+// ---------------------------------------------------------------------------
+// Quick checks and submit (multipart: files[] + text fields)
+// ---------------------------------------------------------------------------
+const receiveFiles = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 10, fields: 10, fieldSize: 300 * 1024 },
+}).array('files', 10);
+
+function readMultipart(req: Request, res: Response): Promise<void> {
+  return new Promise((resolve, reject) =>
+    receiveFiles(req, res, (err: unknown) => {
+      if (!err) return resolve();
+      if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') return reject(new HttpError(413, 'A file is larger than 10 MB. Make it smaller, then upload again.'));
+        if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') return reject(new HttpError(400, 'Upload at most 10 files.'));
+        if (err.code === 'LIMIT_FIELD_VALUE') return reject(new HttpError(413, 'Your answer is too long.'));
+        return reject(new HttpError(400, "Couldn't read the upload. Try again."));
+      }
+      reject(err);
+    }),
+  );
+}
+
+const fieldsSchema = z.object({
+  sql_answers: z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      if (!v) return undefined;
+      try {
+        const arr = JSON.parse(v);
+        if (Array.isArray(arr) && arr.every((x) => typeof x === 'string')) return arr as string[];
+      } catch {
+        /* fall through */
+      }
+      ctx.addIssue({ code: 'custom', message: "Couldn't read your SQL answers. Refresh the page and try again." });
+      return z.NEVER;
+    }),
+  github_url: z.string().max(500).optional(),
+  deployed_url: z.string().max(500).optional(),
+  insights_text: z.string().max(5000, 'Keep your insights under 5,000 characters.').optional(),
+  text_answer: z.string().max(200_000, 'The pasted code is too long. Upload it as a file instead.').optional(),
+});
+
+async function checkRequest(req: Request, res: Response, a: StudentAssignment) {
+  await readMultipart(req, res);
+  const parsed = fieldsSchema.safeParse(req.body ?? {});
+  if (!parsed.success) throw new HttpError(400, parsed.error.issues[0].message);
+  const { rows } = await pool.query(`select count(*)::int as n from public.sql_questions where assignment_id = $1`, [a.id]);
+  const input: SubmissionInput = { type: a.submission_type, files: (req.files as Express.Multer.File[]) ?? [], ...parsed.data };
+  const outcome = await runQuickChecks(
+    { submission_type: a.submission_type, sql_schema: a.sql_schema, sql_seed: a.sql_seed, question_count: rows[0].n },
+    input,
+  );
+  return { outcome, input };
+}
+
+studentRouter.post('/student/assignments/:id/check', async (req, res) => {
+  const a = await loadForStudent(req, req.params.id);
+  const { outcome } = await checkRequest(req, res, a);
+  res.json({ ok: outcome.ok, checks: outcome.checks });
+});
+
+function receiptCode() {
+  // PK- + 5 characters from an alphabet without look-alikes (no 0/O, 1/I).
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  return 'PK-' + Array.from(randomBytes(5), (b) => abc[b % abc.length]).join('');
+}
+
+const safeName = (n: string) => n.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.+/, '').slice(0, 100) || 'file';
+
+studentRouter.post('/student/assignments/:id/submissions', async (req, res) => {
+  const a = await loadForStudent(req, req.params.id);
+  const now = new Date(); // server time decides on-time vs late
+  if (isClosed(a, now)) {
+    throw new HttpError(403, "The deadline has passed, and this assignment doesn't accept late work.");
+  }
+  const { outcome, input } = await checkRequest(req, res, a);
+  if (!outcome.ok) {
+    return res.status(422).json({ error: outcome.checks.find((c) => c.level === 'error')!.text, checks: outcome.checks });
+  }
+
+  const late = a.late_policy === 'allow' ? latePenalty(now, new Date(a.deadline), a.late_penalty_pct_per_day) : { isLate: false, daysLate: 0, pct: 0 };
+  const id = randomUUID();
+  const student = req.user!.id;
+
+  // 1. Files to private storage.
+  const stored: { path: string; name: string; mime: string; size: number }[] = [];
+  try {
+    for (const [i, f] of outcome.files.entries()) {
+      const path = `${student}/${id}/${i + 1}-${safeName(f.name)}`;
+      await uploadTo(SUBMISSION_BUCKET, path, f.buffer, f.mime);
+      stored.push({ path, name: f.name, mime: f.mime, size: f.size });
+    }
+  } catch (e) {
+    console.error('[submit]', (e as Error).message);
+    await removeFrom(SUBMISSION_BUCKET, stored.map((s) => s.path));
+    throw new HttpError(502, "Couldn't store your files, so nothing was submitted. Try again.");
+  }
+
+  // 2. The row; the previous latest becomes history.
+  const db = await pool.connect();
+  try {
+    await db.query('begin');
+    await db.query(`update public.submissions set is_latest = false where assignment_id = $1 and student_id = $2 and is_latest`, [a.id, student]);
+    let row;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await db.query('savepoint receipt');
+        ({ rows: [row] } = await db.query(
+          `insert into public.submissions
+             (id, assignment_id, student_id, cohort_id, type, github_url, deployed_url, commit_sha, file_paths, text_answer,
+              sql_answers, insights_text, submitted_at, is_late, status, is_latest, receipt_code, checks, late_penalty_pct)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'submitted', true, $15, $16, $17)
+           returning id, receipt_code, submitted_at, is_late, late_penalty_pct::float as late_penalty_pct`,
+          [
+            id, a.id, student, a.my_cohort_ids[0], a.submission_type,
+            outcome.repo?.url ?? null,
+            input.deployed_url?.trim() || null,
+            outcome.repo?.commit_sha ?? null,
+            JSON.stringify(stored),
+            a.submission_type === 'code' ? input.text_answer?.trim() || null : null,
+            outcome.sql_answers ? JSON.stringify(outcome.sql_answers) : null,
+            a.submission_type === 'dashboard' ? input.insights_text?.trim() || null : null,
+            now.toISOString(), late.isLate, receiptCode(), JSON.stringify(outcome.checks), late.pct,
+          ],
+        ));
+        break;
+      } catch (e) {
+        // A receipt code clash is very unlikely; try another code.
+        if ((e as { constraint?: string }).constraint === 'submissions_receipt_code_key' && attempt < 3) {
+          await db.query('rollback to savepoint receipt');
+          continue;
+        }
+        throw e;
+      }
+    }
+    await db.query('commit');
+    res.status(201).json({ ...row, days_late: late.daysLate });
+  } catch (e) {
+    await db.query('rollback');
+    await removeFrom(SUBMISSION_BUCKET, stored.map((s) => s.path));
+    throw e;
+  } finally {
+    db.release();
+  }
+});
+
+/** Receipt: one of my submissions (latest or history). */
+studentRouter.get('/student/submissions/:id', async (req, res) => {
+  if (!isUuid(req.params.id)) throw new HttpError(404, 'Submission not found.');
+  const { rows } = await pool.query(
+    `select s.id, s.receipt_code, s.submitted_at, s.is_late, s.late_penalty_pct::float as late_penalty_pct, s.status, s.is_latest,
+            s.type, s.github_url, s.deployed_url, s.commit_sha, s.file_paths, s.sql_answers, s.insights_text, s.text_answer, s.checks,
+            a.id as assignment_id, a.title, a.deadline, a.late_policy, a.late_penalty_pct_per_day::float as late_penalty_pct_per_day,
+            a.total_marks::float as total_marks
+       from public.submissions s join public.assignments a on a.id = s.assignment_id
+      where s.id = $1 and s.student_id = $2`,
+    [req.params.id, req.user!.id],
+  );
+  if (rows.length === 0) throw new HttpError(404, 'Submission not found. It may have been removed by a demo reset.');
+  const s = rows[0];
+  const { file_paths, ...rest } = s;
+  res.json({
+    ...rest,
+    files: (file_paths as { name: string; size: number; mime: string }[]).map((f, index) => ({ index, name: f.name, size: f.size, mime: f.mime })),
+    can_resubmit: !isClosed(s) && (s.late_policy !== 'hard' || Date.now() <= new Date(s.deadline).getTime()),
+  });
+});

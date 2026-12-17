@@ -1,0 +1,439 @@
+import JSZip from 'jszip';
+import { PDFParse, PasswordException } from 'pdf-parse';
+import { guardQuery } from '../engines/sql/guard.js';
+import { runSql } from '../engines/sql/runner.js';
+import { checkRepo, parseRepoUrl } from './github.js';
+
+/**
+ * Quick checks before a submission is accepted (Step 11). Code checks facts; nothing here is graded.
+ * error   = blocks the submit (we couldn't accept or read the work)
+ * warning = allowed, but the student should know (it may cost marks)
+ * ok      = what we found
+ */
+export type CheckLevel = 'ok' | 'warning' | 'error';
+export interface QuickCheck {
+  level: CheckLevel;
+  text: string;
+}
+
+export type SubmissionType = 'sql' | 'excel' | 'notebook' | 'github' | 'dashboard' | 'code';
+
+export interface IncomingFile {
+  originalname: string;
+  mimetype: string;
+  size: number;
+  buffer: Buffer;
+}
+
+export interface AcceptedFile {
+  name: string;
+  mime: string;
+  size: number;
+  buffer: Buffer;
+}
+
+export interface SubmissionInput {
+  type: SubmissionType;
+  files: IncomingFile[];
+  sql_answers?: string[];
+  github_url?: string;
+  deployed_url?: string;
+  insights_text?: string;
+  text_answer?: string;
+}
+
+export interface AssignmentForCheck {
+  submission_type: SubmissionType;
+  sql_schema: string | null;
+  sql_seed: string | null;
+  question_count: number;
+}
+
+export interface CheckOutcome {
+  checks: QuickCheck[];
+  ok: boolean;
+  files: AcceptedFile[];
+  sql_answers?: { label: string; query: string }[];
+  repo?: { url: string; commit_sha: string; branch: string };
+}
+
+const MB = 1024 * 1024;
+
+// ---------------------------------------------------------------------------
+// File type rules: extension + MIME + first bytes must agree (like Step 10).
+// ---------------------------------------------------------------------------
+interface Kind {
+  ext: string;
+  mimes: string[];
+  maxBytes: number;
+  magic: (b: Buffer) => boolean;
+}
+const isZip = (b: Buffer) => b.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+const isOle = (b: Buffer) => b.subarray(0, 4).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0]));
+const isText = (b: Buffer) => !b.includes(0);
+export const KINDS: Record<string, Kind> = {
+  xlsx: { ext: 'xlsx', mimes: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], maxBytes: 10 * MB, magic: isZip },
+  ipynb: { ext: 'ipynb', mimes: ['application/x-ipynb+json', 'application/json'], maxBytes: 10 * MB, magic: (b) => b.toString('utf8', 0, 64).trimStart().startsWith('{') },
+  pdf: { ext: 'pdf', mimes: ['application/pdf', 'application/x-pdf'], maxBytes: 10 * MB, magic: (b) => b.subarray(0, 1024).includes('%PDF-') },
+  png: { ext: 'png', mimes: ['image/png'], maxBytes: 5 * MB, magic: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
+  jpg: { ext: 'jpg', mimes: ['image/jpeg', 'image/jpg'], maxBytes: 5 * MB, magic: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  jpeg: { ext: 'jpeg', mimes: ['image/jpeg', 'image/jpg'], maxBytes: 5 * MB, magic: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  py: { ext: 'py', mimes: ['text/x-python', 'text/x-script.python', 'text/plain', 'application/x-python-code', 'application/x-python'], maxBytes: 2 * MB, magic: isText },
+  js: { ext: 'js', mimes: ['text/javascript', 'application/javascript', 'application/x-javascript', 'text/plain'], maxBytes: 2 * MB, magic: isText },
+  zip: { ext: 'zip', mimes: ['application/zip', 'application/x-zip-compressed', 'application/x-zip'], maxBytes: 10 * MB, magic: isZip },
+};
+
+/** What each type accepts (also shown to the student). */
+export const TYPE_FILES: Record<SubmissionType, { exts: string[]; maxFiles: number; label: string }> = {
+  excel: { exts: ['xlsx'], maxFiles: 1, label: 'one .xlsx file' },
+  notebook: { exts: ['ipynb'], maxFiles: 1, label: 'one .ipynb notebook' },
+  dashboard: { exts: ['pdf', 'png', 'jpg', 'jpeg'], maxFiles: 5, label: 'one PDF, or up to 5 PNG/JPG screenshots' },
+  code: { exts: ['py', 'js', 'zip'], maxFiles: 10, label: '.py, .js or .zip files' },
+  sql: { exts: [], maxFiles: 0, label: 'one query per question' },
+  github: { exts: [], maxFiles: 0, label: 'a public GitHub repository link' },
+};
+
+const extOf = (name: string) => name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? '';
+const sizeLabel = (n: number) => (n < MB ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / MB).toFixed(1)} MB`);
+
+/** Checks each file's type and size. Returns errors for bad files. */
+function checkFileTypes(type: SubmissionType, files: IncomingFile[]): QuickCheck[] {
+  const rule = TYPE_FILES[type];
+  const out: QuickCheck[] = [];
+  if (files.length > rule.maxFiles) out.push({ level: 'error', text: `Upload ${rule.label}. You added ${files.length} files.` });
+  for (const f of files) {
+    const ext = extOf(f.originalname);
+    const kind = KINDS[ext];
+    if (!kind || !rule.exts.includes(ext)) {
+      out.push({ level: 'error', text: `${f.originalname}: wrong file type. Upload ${rule.label}.` });
+      continue;
+    }
+    if (!kind.mimes.includes(f.mimetype)) {
+      out.push({ level: 'error', text: `${f.originalname}: the file type (${f.mimetype || 'unknown'}) doesn't match .${ext}. Save it again as .${ext}.` });
+      continue;
+    }
+    if (f.size === 0) out.push({ level: 'error', text: `${f.originalname} is empty.` });
+    else if (f.size > kind.maxBytes) out.push({ level: 'error', text: `${f.originalname} is ${sizeLabel(f.size)}. The limit is ${sizeLabel(kind.maxBytes)}.` });
+    else if (ext === 'xlsx' && isOle(f.buffer)) out.push({ level: 'error', text: `${f.originalname} is password-protected or an old .xls file. Remove the password and save as .xlsx.` });
+    else if (!kind.magic(f.buffer)) out.push({ level: 'error', text: `${f.originalname} is named .${ext} but its content isn't. Save or export it again, then upload.` });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Excel: read the zip XML directly (sheets, formulas, charts, pivots, typed numbers).
+// ---------------------------------------------------------------------------
+export interface ExcelFacts {
+  sheets: string[];
+  formulas: number;
+  charts: number;
+  pivots: number;
+  typedInFormulaColumns: { sheet: string; cell: string }[];
+}
+
+const MAX_XLSX_UNCOMPRESSED = 100 * MB;
+
+function attr(tag: string, name: string): string | undefined {
+  return tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
+}
+
+export async function readExcel(buf: Buffer): Promise<ExcelFacts> {
+  const zip = await JSZip.loadAsync(buf);
+  let total = 0;
+  zip.forEach((_p, f) => {
+    total += (f as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0;
+  });
+  if (total > MAX_XLSX_UNCOMPRESSED) throw new Error('too_large');
+  const workbook = await zip.file('xl/workbook.xml')?.async('string');
+  if (!workbook) throw new Error('not_workbook');
+  const rels = (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) ?? '';
+  const targets = new Map<string, string>();
+  for (const m of rels.matchAll(/<Relationship\b[^>]*>/g)) {
+    const id = attr(m[0], 'Id');
+    const target = attr(m[0], 'Target');
+    if (id && target) targets.set(id, target.replace(/^\/?xl\//, '').replace(/^\//, ''));
+  }
+
+  const facts: ExcelFacts = { sheets: [], formulas: 0, charts: 0, pivots: 0, typedInFormulaColumns: [] };
+  zip.forEach((p) => {
+    if (/^xl\/charts\/chart\d+\.xml$/.test(p)) facts.charts++;
+    if (/^xl\/pivotTables\/pivotTable\d+\.xml$/.test(p)) facts.pivots++;
+  });
+
+  for (const m of workbook.matchAll(/<sheet\b[^>]*>/g)) {
+    const name = attr(m[0], 'name') ?? 'Sheet';
+    const rid = attr(m[0], 'r:id');
+    const target = rid ? targets.get(rid) : undefined;
+    facts.sheets.push(name);
+    if (!target) continue;
+    const xml = await zip.file(`xl/${target}`)?.async('string');
+    if (!xml) continue;
+
+    // Per column: numeric cells with a formula vs typed numbers.
+    const cols = new Map<string, { formula: number; typed: string[] }>();
+    for (const c of xml.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const ref = attr(c[1], 'r');
+      if (!ref) continue;
+      const inner = c[2] ?? '';
+      const t = attr(c[1], 't') ?? 'n';
+      const hasFormula = /<f[\s>/]/.test(inner);
+      if (hasFormula) facts.formulas++;
+      if (t !== 'n') continue; // strings, booleans, errors
+      const hasValue = /<v>[^<]*<\/v>/.test(inner);
+      const col = ref.replace(/\d+/g, '');
+      const entry = cols.get(col) ?? { formula: 0, typed: [] };
+      if (hasFormula) entry.formula++;
+      else if (hasValue) entry.typed.push(ref);
+      cols.set(col, entry);
+    }
+    // A column where most numbers are formulas, but some are typed: those typed ones look wrong.
+    for (const { formula, typed } of cols.values()) {
+      if (formula >= 2 && typed.length > 0 && formula / (formula + typed.length) >= 0.6) {
+        for (const cell of typed) facts.typedInFormulaColumns.push({ sheet: name, cell });
+      }
+    }
+  }
+  return facts;
+}
+
+async function excelChecks(f: IncomingFile): Promise<QuickCheck[]> {
+  let facts: ExcelFacts;
+  try {
+    facts = await readExcel(f.buffer);
+  } catch (e) {
+    const msg = (e as Error).message;
+    if (msg === 'too_large') return [{ level: 'error', text: 'This workbook is too large to read. Remove unused sheets or data, then upload again.' }];
+    return [{ level: 'error', text: "This Excel file can't be opened. Save it again as .xlsx (Excel Workbook), then upload." }];
+  }
+  const out: QuickCheck[] = [{ level: 'ok', text: 'Excel file, opens fine' }];
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const found = [plural(facts.sheets.length, 'sheet'), plural(facts.formulas, 'formula'), plural(facts.charts, 'chart')];
+  if (facts.pivots) found.push(plural(facts.pivots, 'pivot table'));
+  out.push({ level: 'ok', text: `${found.join(', ')} found` });
+  if (facts.formulas === 0) {
+    out.push({ level: 'warning', text: 'No formulas found. Calculations typed in as numbers may cost marks.' });
+  }
+  const multi = facts.sheets.length > 1;
+  for (const t of facts.typedInFormulaColumns.slice(0, 3)) {
+    out.push({
+      level: 'warning',
+      text: `Cell ${t.cell}${multi ? ` on sheet "${t.sheet}"` : ''} holds a typed number where a formula is expected. You can still submit, but this may cost marks.`,
+    });
+  }
+  const more = facts.typedInFormulaColumns.length - 3;
+  if (more > 0) out.push({ level: 'warning', text: `${more} more typed ${more === 1 ? 'number' : 'numbers'} in formula columns.` });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Notebook
+// ---------------------------------------------------------------------------
+interface NbCell {
+  cell_type?: string;
+  outputs?: { output_type?: string; ename?: string }[];
+  execution_count?: number | null;
+}
+
+function notebookChecks(f: IncomingFile): QuickCheck[] {
+  let nb: { cells?: NbCell[]; nbformat?: number };
+  try {
+    nb = JSON.parse(f.buffer.toString('utf8'));
+  } catch {
+    return [{ level: 'error', text: "This notebook can't be opened (it isn't valid .ipynb JSON). Download it again from Jupyter or Colab (File → Download → .ipynb)." }];
+  }
+  if (!Array.isArray(nb.cells)) return [{ level: 'error', text: 'This file has no notebook cells. Upload the .ipynb from Jupyter or Colab.' }];
+  const code = nb.cells.filter((c) => c.cell_type === 'code');
+  const md = nb.cells.filter((c) => c.cell_type === 'markdown');
+  if (code.length === 0) return [{ level: 'error', text: 'This notebook has no code cells.' }];
+  const withOutputs = code.filter((c) => (c.outputs ?? []).length > 0);
+  const out: QuickCheck[] = [{ level: 'ok', text: `Notebook opens fine: ${code.length} code cells, ${md.length} markdown cells` }];
+  if (withOutputs.length === 0) {
+    out.push({ level: 'warning', text: 'No outputs saved. Run all cells before submitting (Kernel → Restart & Run All), then save and upload again.' });
+  } else {
+    out.push({ level: 'ok', text: `Outputs saved in ${withOutputs.length} of ${code.length} code cells` });
+  }
+  const neverRun = code.map((c, i) => (c.execution_count == null && (c.outputs ?? []).length === 0 ? i + 1 : 0)).filter(Boolean);
+  if (withOutputs.length > 0 && neverRun.length > 0) {
+    const list = neverRun.length > 1 ? `cells ${neverRun.slice(0, -1).join(', ')} and ${neverRun.at(-1)} were` : `cell ${neverRun[0]} was`;
+    out.push({ level: 'warning', text: `Code ${list} never run. Run all cells before submitting.` });
+  }
+  code.forEach((c, i) => {
+    const err = (c.outputs ?? []).find((o) => o.output_type === 'error');
+    if (err) out.push({ level: 'warning', text: `Code cell ${i + 1} shows an error${err.ename ? ` (${err.ename})` : ''}. Fix it, or explain it in a markdown cell.` });
+  });
+  const counts = code.map((c) => c.execution_count).filter((n): n is number => typeof n === 'number');
+  if (counts.some((n, i) => i > 0 && n < counts[i - 1])) {
+    out.push({ level: 'warning', text: 'Cells were run out of order. Restart and run all cells top to bottom so the results are reproducible.' });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard (PDF or screenshots) and code
+// ---------------------------------------------------------------------------
+async function pdfPages(buf: Buffer): Promise<number | 'locked' | 'broken'> {
+  const parser = new PDFParse({ data: new Uint8Array(buf) });
+  try {
+    return (await parser.getInfo()).total;
+  } catch (e) {
+    return e instanceof PasswordException || (e as Error)?.name === 'PasswordException' ? 'locked' : 'broken';
+  } finally {
+    await parser.destroy().catch(() => undefined);
+  }
+}
+
+async function dashboardChecks(files: IncomingFile[], insights: string): Promise<QuickCheck[]> {
+  const pdfs = files.filter((f) => extOf(f.originalname) === 'pdf');
+  if (pdfs.length > 0 && files.length > 1) return [{ level: 'error', text: 'Upload either one PDF or up to 5 screenshots, not both.' }];
+  const out: QuickCheck[] = [];
+  if (pdfs.length === 1) {
+    const pages = await pdfPages(pdfs[0].buffer);
+    if (pages === 'locked') return [{ level: 'error', text: 'This PDF is password-protected. Export it again without a password.' }];
+    if (pages === 'broken') return [{ level: 'error', text: "This PDF can't be opened. Export it again from Power BI or Tableau." }];
+    if (pages > 30) return [{ level: 'error', text: `This PDF has ${pages} pages. Export only the dashboard pages (at most 30).` }];
+    out.push({ level: 'ok', text: `PDF opens fine, ${pages} ${pages === 1 ? 'page' : 'pages'}` });
+  } else {
+    out.push({ level: 'ok', text: `${files.length} ${files.length === 1 ? 'screenshot' : 'screenshots'} (PNG/JPG)` });
+  }
+  if (insights.trim().length < 40) out.push({ level: 'warning', text: 'Add your insights (a few sentences). They are part of the marks.' });
+  else out.push({ level: 'ok', text: 'Insights added' });
+  return out;
+}
+
+const CODE_EXT = /\.(py|js|jsx|ts|tsx|java|c|cpp|cs|go|rb|php|sql|r|ipynb|html|css)$/i;
+const IGNORED_DIR = /(^|\/)(node_modules|\.git|dist|build|venv|\.venv|__pycache__)\//;
+
+async function codeChecks(files: IncomingFile[], pasted: string): Promise<QuickCheck[]> {
+  if (files.length === 0) {
+    return pasted.trim().length >= 10
+      ? [{ level: 'ok', text: `Pasted code, ${pasted.split('\n').length} lines` }]
+      : [{ level: 'error', text: 'Upload your code files or paste your code.' }];
+  }
+  const out: QuickCheck[] = [];
+  let codeFiles = 0;
+  for (const f of files) {
+    if (extOf(f.originalname) !== 'zip') {
+      codeFiles++;
+      continue;
+    }
+    let zip: JSZip;
+    try {
+      zip = await JSZip.loadAsync(f.buffer);
+    } catch {
+      out.push({ level: 'error', text: `${f.originalname} can't be opened. Zip the folder again, then upload.` });
+      continue;
+    }
+    const entries = Object.values(zip.files).filter((e) => !e.dir);
+    let total = 0;
+    for (const e of entries) total += (e as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0;
+    if (entries.some((e) => e.name.includes('..') || e.name.startsWith('/') || /^[a-z]:/i.test(e.name))) {
+      out.push({ level: 'error', text: `${f.originalname} contains unsafe file paths. Zip your project folder normally, then upload.` });
+    } else if (entries.length > 2000 || total > 50 * MB) {
+      out.push({ level: 'error', text: `${f.originalname} is too large once unzipped. Leave out node_modules, venv and data files.` });
+    } else {
+      const n = entries.filter((e) => CODE_EXT.test(e.name) && !IGNORED_DIR.test(e.name)).length;
+      if (n === 0) out.push({ level: 'error', text: `${f.originalname} has no code files in it.` });
+      codeFiles += n;
+    }
+  }
+  if (!out.some((c) => c.level === 'error')) out.unshift({ level: 'ok', text: `${codeFiles} code ${codeFiles === 1 ? 'file' : 'files'} found` });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// SQL answers: empty and multi-statement answers block; a query that doesn't run is only a warning.
+// ---------------------------------------------------------------------------
+async function sqlChecks(a: AssignmentForCheck, answers: string[]): Promise<{ checks: QuickCheck[]; answers: { label: string; query: string }[] }> {
+  const out: QuickCheck[] = [];
+  const list = Array.from({ length: a.question_count }, (_, i) => ({ label: `Q${i + 1}`, query: (answers[i] ?? '').trim() }));
+  if (answers.length > a.question_count) out.push({ level: 'error', text: `This assignment has ${a.question_count} questions; you sent ${answers.length} answers.` });
+  let runs = 0;
+  const notRun: QuickCheck[] = [];
+  for (const q of list) {
+    const g = guardQuery(q.query);
+    if (!g.ok) {
+      out.push({ level: 'error', text: q.query ? `${q.label}: ${g.error}` : `${q.label} has no answer. Write a query for it.` });
+      continue;
+    }
+    const r = await runSql({ schema: a.sql_schema ?? '', seed: a.sql_seed ?? '', query: q.query });
+    if (r.ok) runs++;
+    else notRun.push({ level: 'warning', text: `${q.label} doesn't run on the sample data: ${r.error} You can still submit, but it will likely lose marks.` });
+  }
+  if (!out.some((c) => c.level === 'error')) out.push({ level: 'ok', text: `${runs} of ${list.length} queries run on the sample data` });
+  return { checks: [...out, ...notRun], answers: list };
+}
+
+// ---------------------------------------------------------------------------
+async function githubChecks(url: string, deployed: string): Promise<{ checks: QuickCheck[]; repo?: CheckOutcome['repo'] }> {
+  const ref = parseRepoUrl(url);
+  if (!ref) return { checks: [{ level: 'error', text: 'Paste a GitHub repository link, like https://github.com/your-name/your-project.' }] };
+  const out: QuickCheck[] = [];
+  if (deployed) {
+    let okUrl = false;
+    try {
+      okUrl = /^https?:$/.test(new URL(deployed).protocol);
+    } catch {
+      okUrl = false;
+    }
+    if (!okUrl) return { checks: [{ level: 'error', text: 'The deployed link must start with https://.' }] };
+  }
+  const v = await checkRepo(ref);
+  if (!v.ok) return { checks: [{ level: 'error', text: v.error }] };
+  out.push({ level: 'ok', text: `Public repository found · branch ${v.branch}, commit ${v.commitSha.slice(0, 7)} locked for evaluation` });
+  if (!v.hasReadme) out.push({ level: 'warning', text: 'No README found. Add one with what the app does and how to run it; it is part of the marks.' });
+  else out.push({ level: 'ok', text: 'README found' });
+  return { checks: out, repo: { url: ref.url, commit_sha: v.commitSha, branch: v.branch } };
+}
+
+export async function runQuickChecks(a: AssignmentForCheck, input: SubmissionInput): Promise<CheckOutcome> {
+  const type = a.submission_type;
+  const files = input.files ?? [];
+  let checks: QuickCheck[] = [];
+  const result: CheckOutcome = { checks, ok: false, files: [] };
+
+  if (type === 'sql' || type === 'github') {
+    if (files.length) checks.push({ level: 'error', text: type === 'sql' ? 'SQL answers are typed in the boxes, not uploaded.' : 'Paste the repository link instead of uploading files.' });
+  } else {
+    checks.push(...checkFileTypes(type, files));
+  }
+
+  if (!checks.some((c) => c.level === 'error')) {
+    if (type === 'excel') {
+      if (files.length !== 1) checks.push({ level: 'error', text: 'Upload your .xlsx file.' });
+      else checks.push(...(await excelChecks(files[0])));
+    } else if (type === 'notebook') {
+      if (files.length !== 1) checks.push({ level: 'error', text: 'Upload your .ipynb notebook.' });
+      else checks.push(...notebookChecks(files[0]));
+    } else if (type === 'dashboard') {
+      if (files.length === 0) checks.push({ level: 'error', text: 'Upload a PDF export or screenshots of your dashboard.' });
+      else checks.push(...(await dashboardChecks(files, input.insights_text ?? '')));
+    } else if (type === 'code') {
+      checks.push(...(await codeChecks(files, input.text_answer ?? '')));
+    } else if (type === 'sql') {
+      const r = await sqlChecks(a, input.sql_answers ?? []);
+      checks.push(...r.checks);
+      result.sql_answers = r.answers;
+    } else if (type === 'github') {
+      if (!input.github_url?.trim()) checks.push({ level: 'error', text: 'Paste your GitHub repository link.' });
+      else {
+        const r = await githubChecks(input.github_url.trim(), input.deployed_url?.trim() ?? '');
+        checks.push(...r.checks);
+        result.repo = r.repo;
+      }
+    }
+  }
+
+  checks = checks.sort((x, y) => (x.level === 'error' ? 0 : 1) - (y.level === 'error' ? 0 : 1));
+  result.checks = checks;
+  result.ok = !checks.some((c) => c.level === 'error');
+  result.files = files.map((f) => ({ name: f.originalname.slice(0, 200), mime: f.mimetype, size: f.size, buffer: f.buffer }));
+  return result;
+}
+
+/** Late penalty at submit time: X% per started day after the deadline, at most 100%. */
+export function latePenalty(submittedAt: Date, deadline: Date, pctPerDay: number): { isLate: boolean; daysLate: number; pct: number } {
+  const ms = submittedAt.getTime() - deadline.getTime();
+  if (ms <= 0) return { isLate: false, daysLate: 0, pct: 0 };
+  const daysLate = Math.ceil(ms / 86_400_000);
+  return { isLate: true, daysLate, pct: Math.min(100, daysLate * pctPerDay) };
+}

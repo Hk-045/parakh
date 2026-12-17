@@ -1,10 +1,19 @@
 import type { DraftDoc } from './draft.js';
 
+/** A ready-made student answer for "Just exploring? Try a sample answer" (demo assignments only). */
+export interface SampleAnswer {
+  sql_answers?: string[];
+  /** File name in samples/ (repo root) */
+  file?: string;
+  insights_text?: string;
+}
+
 export interface Template {
   id: string;
   name: string;
   summary: string;
   draft: DraftDoc;
+  samples?: { good: SampleAnswer; mistakes: SampleAnswer };
 }
 
 const lv = (full: number, partial: number, fullText: string, partialText: string) => [
@@ -122,6 +131,27 @@ export const TEMPLATES: Template[] = [
       sql_schema: SQL_SCHEMA,
       sql_seed: SQL_SEED,
     },
+    samples: {
+      good: {
+        sql_answers: [
+          'SELECT r.region_name, SUM(o.amount) AS total_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name;',
+          'SELECT c.customer_name, COUNT(*) AS order_count\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nGROUP BY c.customer_id, c.customer_name\nHAVING COUNT(*) > 3;',
+          "SELECT strftime('%Y-%m', order_date) AS month,\n       ROUND(AVG(amount), 2) AS avg_order_value\nFROM orders\nWHERE order_date >= '2024-01-01' AND order_date < '2025-01-01'\nGROUP BY month;",
+          "SELECT r.region_name, SUM(o.amount) AS revenue_2024\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nWHERE o.order_date BETWEEN '2024-01-01' AND '2024-12-31'\nGROUP BY r.region_name\nORDER BY revenue_2024 DESC;",
+          'SELECT c.customer_name, SUM(o.amount) AS lifetime_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nGROUP BY c.customer_id, c.customer_name\nORDER BY lifetime_revenue DESC\nLIMIT 3;',
+        ],
+      },
+      mistakes: {
+        sql_answers: [
+          'SELECT r.region_name, SUM(o.amount) AS total_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name;',
+          'select customer_name, count(*) as order_count from orders o join customers c on c.customer_id = o.customer_id group by c.customer_id having count(*) > 3;',
+          "SELECT strftime('%Y-%m', order_date) AS month, ROUND(AVG(amount), 2) AS avg_order_value\nFROM orders\nWHERE order_date BETWEEN '2024-01-01' AND '2024-12-31'\nGROUP BY month;",
+          // Mistake: the 2024 filter is missing, so 2025 orders are counted too.
+          'SELECT r.region_name, SUM(o.amount) AS revenue_2024\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name\nORDER BY revenue_2024 DESC;',
+          'SELECT c.customer_name, SUM(o.amount) AS lifetime_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nGROUP BY c.customer_id, c.customer_name\nORDER BY lifetime_revenue DESC\nLIMIT 3;',
+        ],
+      },
+    },
   },
   {
     id: 'excel-sales-dashboard',
@@ -153,6 +183,10 @@ export const TEMPLATES: Template[] = [
       ],
       sql_schema: '',
       sql_seed: '',
+    },
+    samples: {
+      good: { file: 'excel-sales-dashboard-good.xlsx' },
+      mistakes: { file: 'excel-sales-dashboard-typed-number.xlsx' },
     },
   },
   {
@@ -186,6 +220,10 @@ export const TEMPLATES: Template[] = [
       ],
       sql_schema: '',
       sql_seed: '',
+    },
+    samples: {
+      good: { file: 'notebook-churn-good.ipynb' },
+      mistakes: { file: 'notebook-churn-with-error.ipynb' },
     },
   },
   {

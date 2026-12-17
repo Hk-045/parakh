@@ -57,6 +57,13 @@ All names are fictional, and `parakh.demo` is not a real domain. The seed also a
 - `sql-customer-orders-assignment.pdf`: SQL questions with no tables and no rubric, so the AI creates sample data (amber note) and suggests a rubric ("AI suggested").
 - `excel-sales-dashboard-task.docx`: an Excel task with its own marking scheme.
 
+Sample student answers (made by `python samples/make_answer_samples.py`, needs openpyxl), used by the "Good answer" / "Answer with mistakes" buttons on demo assignments:
+- `excel-sales-dashboard-good.xlsx` and `excel-sales-dashboard-typed-number.xlsx` (Calc!D12 is typed, only one chart)
+- `notebook-churn-good.ipynb` and `notebook-churn-with-error.ipynb` (a KeyError and two cells never run)
+- SQL sample answers live in the SQL template (the "mistakes" one drops Q4's 2024 filter).
+
+Submitted files go to the private bucket `submissions`; only the student and the assignment's faculty get signed links.
+
 Uploaded originals go to the private Storage bucket `assignment-sources` (created by the server on first upload). The browser only ever gets a 5-minute signed link.
 
 ## Checks
@@ -66,6 +73,7 @@ npm run test:auth -w server    # with the API running: every demo persona signs 
 npm run test:admin -w server   # with the API running: admin cohorts, members, users, validation, reset cleanup
 # Start the API with AI_MOCK=1 first (no real AI calls), then:
 npm run test:assignments -w server   # draft rules, templates, publish scope (403), generate retry + clear errors, PDF/DOCX upload
+npm run test:submissions -w server   # student access (403), quick checks, deadlines, late penalty, resubmit, files, repo checks
 npm run test:sql-runner -w server    # SQL runner (read-only guard, 2 s timeout, limits, errors) + self-check + expected output on publish
 ```
 

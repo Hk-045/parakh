@@ -9,6 +9,8 @@ import FacultyHome from '@/pages/faculty/FacultyHome'
 import FacultyAssignments from '@/pages/faculty/FacultyAssignments'
 import AssignmentEditorPage from '@/pages/faculty/create/AssignmentEditorPage'
 import StudentHome from '@/pages/student/StudentHome'
+import StudentAssignmentPage from '@/pages/student/StudentAssignmentPage'
+import SubmissionReceiptPage from '@/pages/student/SubmissionReceiptPage'
 import HeadHome from '@/pages/head/HeadHome'
 
 export default function App() {
@@ -29,6 +31,8 @@ export default function App() {
       </Route>
       <Route path="/student" element={<RequireRole role="student" />}>
         <Route index element={<StudentHome />} />
+        <Route path="assignments/:id" element={<StudentAssignmentPage />} />
+        <Route path="submissions/:id" element={<SubmissionReceiptPage />} />
       </Route>
       <Route path="/head" element={<RequireRole role="head" />}>
         <Route index element={<HeadHome />} />

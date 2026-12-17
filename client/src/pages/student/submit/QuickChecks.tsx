@@ -1,0 +1,39 @@
+import { AlertTriangle, Check, CircleX, Loader2 } from 'lucide-react'
+import type { QuickCheck } from '@/lib/student'
+
+/** "Quick checks before you submit" (design/Submit): ✓ facts, amber warnings, errors that block. */
+export default function QuickChecks({ checks, checking, title = 'Quick checks before you submit' }: { checks: QuickCheck[] | null; checking?: boolean; title?: string }) {
+  if (!checks && !checking) return null
+  return (
+    <div className="flex flex-col gap-2.5" aria-live="polite">
+      <span className="flex items-center gap-2 text-[13px] font-semibold">
+        {title}
+        {checking && <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Checking" />}
+      </span>
+      {checks?.map((c, i) =>
+        c.level === 'ok' ? (
+          <div key={i} className="flex items-start gap-2.5 text-sm">
+            <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-label="OK" />
+            <span>{c.text}</span>
+          </div>
+        ) : (
+          <div
+            key={i}
+            className={
+              c.level === 'warning'
+                ? 'flex items-start gap-2.5 rounded-lg bg-status-warning-bg px-3 py-2.5 text-sm text-status-warning-fg'
+                : 'flex items-start gap-2.5 rounded-lg bg-status-error-bg px-3 py-2.5 text-sm text-status-error-fg'
+            }
+          >
+            {c.level === 'warning' ? (
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-label="Warning" />
+            ) : (
+              <CircleX className="mt-0.5 size-4 shrink-0" aria-label="Must fix" />
+            )}
+            <span>{c.text}</span>
+          </div>
+        ),
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,35 @@
+# Render Blueprint for the Parakh API (Express + job worker).
+# Values marked sync: false are entered in the Render dashboard; they are never stored in git.
+services:
+  - type: web
+    name: parakh-api
+    runtime: node
+    plan: free # switch to a paid instance before judging so it never sleeps
+    buildCommand: npm ci --workspace server && npm run build -w server
+    startCommand: npm start -w server
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ANTHROPIC_MODEL
+        value: claude-opus-5-5
+      - key: AI_EFFORT_EVAL
+        value: high
+      - key: AI_EFFORT_DEFAULT
+        value: medium
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: DEMO_PASSWORD
+        sync: false
+      - key: CLIENT_URL
+        sync: false

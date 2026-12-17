@@ -50,3 +50,14 @@ Reset touches only demo data: profiles/cohorts/assignments with `is_demo = true`
 | Academic Head (org) | head.org@parakh.demo | Vikram Rao | everything |
 
 All names are fictional, and `parakh.demo` is not a real domain. The seed also adds 3 non-login faculty and 55 fictional students.
+
+## Checks
+
+```
+npm run test:auth -w server   # with the API running: every demo persona signs in and gets the right role and cohorts
+```
+
+## Deploy
+
+- API on Render: `render.yaml` (Blueprint). Health check: `/api/health`.
+- Client on Vercel: root directory `client`, framework Vite; `client/vercel.json` handles SPA routes.

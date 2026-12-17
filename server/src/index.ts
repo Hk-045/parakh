@@ -1,6 +1,7 @@
 import express, { type ErrorRequestHandler } from 'express';
 import cors from 'cors';
 import { env, allowedOrigins } from './env.js';
+import { meRouter } from './routes/me.js';
 
 const app = express();
 
@@ -11,6 +12,8 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'parakh-api', time: new Date().toISOString() });
 });
 
+app.use('/api', meRouter);
+
 // Unknown API routes
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found' });
@@ -18,8 +21,10 @@ app.use('/api', (_req, res) => {
 
 // Last-resort error handler: friendly message, details only in the server log.
 const onError: ErrorRequestHandler = (err, _req, res, _next) => {
-  console.error(err);
   const status = typeof err?.status === 'number' ? err.status : 500;
+  // Expected 4xx (auth, validation) are not bugs: log one line. Log the full error only for 500s.
+  if (status >= 500) console.error(err);
+  else console.warn(`${status} ${_req.method} ${_req.originalUrl}: ${err.message}`);
   res.status(status).json({ error: status === 500 ? 'Something went wrong on our side. Please try again.' : err.message });
 };
 app.use(onError);

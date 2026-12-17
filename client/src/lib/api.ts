@@ -53,8 +53,8 @@ export async function apiBlob(path: string): Promise<Blob> {
 }
 
 /** Saves text as a file download in the browser. */
-export function downloadText(filename: string, text: string, type = 'text/plain') {
-  const url = URL.createObjectURL(new Blob([text], { type }))
+export function downloadText(filename: string, text: string | Blob, type = 'text/plain') {
+  const url = URL.createObjectURL(typeof text === 'string' ? new Blob([text], { type }) : text)
   const a = document.createElement('a')
   a.href = url
   a.download = filename

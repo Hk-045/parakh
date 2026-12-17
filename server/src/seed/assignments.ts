@@ -36,6 +36,7 @@ export async function seedDemoAssignments(db: PoolClient, idByEmail: Map<string,
           type_notes: t.type_notes,
           questions: sql ? [] : t.questions.map((q, i) => ({ label: `Q${i + 1}`, prompt: q.prompt })),
           ...(run ? { sql_check: run.check } : {}),
+          ...(t.submission_type === 'excel' ? { value_checks: t.value_checks ?? [] } : {}),
         },
       ],
     );

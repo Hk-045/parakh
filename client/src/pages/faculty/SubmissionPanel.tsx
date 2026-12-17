@@ -33,6 +33,7 @@ interface Detail {
   evidence: { size_bytes: number; ms: number; summary: string; facts: { label: string; value: string; tone?: 'warning' }[] } | null
   evaluation: Evaluation | null
   sql_check: SqlCheck | null
+  excel_check: ExcelCheckReport | null
 }
 
 type Confidence = 'high' | 'medium' | 'low'
@@ -173,6 +174,7 @@ function PanelBody({ id }: { id: string }) {
             )}
 
             {d.sql_check && <SqlChecks check={d.sql_check} />}
+            {d.excel_check && <ExcelChecks report={d.excel_check} />}
 
             {d.evaluation?.ai_result ? (
               <AiDraft ev={d.evaluation} />
@@ -378,6 +380,103 @@ function SqlChecks({ check }: { check: SqlCheck }) {
           )}
         </div>
       )}
+    </section>
+  )
+}
+
+type ExcelStatus = 'pass' | 'warn' | 'fail' | 'skipped'
+interface ExcelCheckReport {
+  values_available: boolean
+  total: number
+  passed: number
+  checks: { id: string; kind: 'value' | 'structure'; label: string; status: ExcelStatus; detail: string; cells: string[] }[]
+  charts: { type: string; title: string | null; axes: number; axis_titles: number; series: number }[]
+  functions: string[]
+  pivot_tables: number
+  conditional_formats: number
+  formula_count: number
+}
+
+const EXCEL_MARK: Record<ExcelStatus, { mark: string; tone: 'success' | 'warning' | 'neutral'; label: string }> = {
+  pass: { mark: '✓', tone: 'success', label: 'Passed' },
+  warn: { mark: '⚠', tone: 'warning', label: 'Check' },
+  fail: { mark: '✗', tone: 'warning', label: 'Failed' },
+  skipped: { mark: '–', tone: 'neutral', label: 'Skipped' },
+}
+
+/** Workbook code checks: value checks, then structural checks, then the charts. */
+function ExcelChecks({ report }: { report: ExcelCheckReport }) {
+  const values = report.checks.filter((c) => c.kind === 'value')
+  const structure = report.checks.filter((c) => c.kind === 'structure')
+  const flagged = (id: string) => report.checks.find((c) => c.id === id && c.status !== 'pass')?.cells ?? []
+  const typed = flagged('typed_numbers')
+  const errors = flagged('error_cells')
+  const row = (c: ExcelCheckReport['checks'][number]) => (
+    <li key={c.id} className="flex items-start gap-2 border-t px-3 py-2 first:border-t-0">
+      <StatusBadge label={`${EXCEL_MARK[c.status].mark} ${EXCEL_MARK[c.status].label}`} tone={EXCEL_MARK[c.status].tone} className="mt-0.5 shrink-0" />
+      <div className="min-w-0 text-sm">
+        <span className="font-medium">{c.label}</span>
+        <p className="text-meta break-words">{c.detail}</p>
+      </div>
+    </li>
+  )
+  return (
+    <section className="flex flex-col gap-2" aria-label="Verified with code">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[13px] font-semibold">Verified with code</h3>
+        <span className="text-meta tabular-nums">
+          {report.passed} of {report.total} checks passed · {report.formula_count} formulas
+        </span>
+      </div>
+      {!report.values_available && (
+        <p className="rounded-lg bg-muted px-3 py-2 text-[13px]">
+          Values not available: the file was saved without calculated results, so value checks were skipped. The AI judged the formulas.
+        </p>
+      )}
+      {(typed.length > 0 || errors.length > 0) && (
+        <div className="flex flex-col gap-1.5 rounded-lg bg-status-warning-bg px-3 py-2 text-[13px] text-status-warning-fg">
+          {typed.length > 0 && (
+            <span>
+              <span className="font-semibold">Typed numbers where a formula is expected:</span> <span className="font-mono">{typed.join(', ')}</span>
+            </span>
+          )}
+          {errors.length > 0 && (
+            <span>
+              <span className="font-semibold">Error cells:</span> <span className="font-mono">{errors.join(', ')}</span>
+            </span>
+          )}
+        </div>
+      )}
+      {values.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span className="text-meta">Value checks</span>
+          <ul className="rounded-lg border">{values.map(row)}</ul>
+        </div>
+      )}
+      <div className="flex flex-col gap-1">
+        <span className="text-meta">Structure</span>
+        <ul className="rounded-lg border">{structure.map(row)}</ul>
+      </div>
+      {report.charts.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span className="text-meta">Charts</span>
+          <ul className="rounded-lg border text-sm">
+            {report.charts.map((c, i) => (
+              <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-1.5 first:border-t-0">
+                <span className="font-medium">{c.title ?? <span className="text-status-warning-fg">No title</span>}</span>
+                <span className="text-meta">
+                  {c.type} · {c.series} series · axis titles {c.axis_titles} of {c.axes}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="text-meta">
+        {report.pivot_tables} pivot {report.pivot_tables === 1 ? 'table' : 'tables'} · {report.conditional_formats} conditional{' '}
+        {report.conditional_formats === 1 ? 'format' : 'formats'}
+        {report.functions.length > 0 && <> · functions: {report.functions.join(', ')}</>}
+      </p>
     </section>
   )
 }

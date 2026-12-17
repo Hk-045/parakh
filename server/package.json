@@ -12,6 +12,7 @@
     "seed": "tsx src/scripts/seed.ts",
     "test:reset-safety": "tsx src/scripts/test-reset-safety.ts",
     "test:auth": "tsx src/scripts/test-auth.ts",
+    "test:excel": "tsx src/scripts/test-excel.ts",
     "test:admin": "tsx src/scripts/test-admin.ts",
     "test:assignments": "tsx src/scripts/test-assignments.ts",
     "test:sql-runner": "tsx src/scripts/test-sql-runner.ts",

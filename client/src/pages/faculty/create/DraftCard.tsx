@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, Loader2, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { DOMAINS, type Domain } from '@/lib/types'
-import { TYPE_LABEL, hasOuterOrderBy, type DraftDoc, type Question, type QuestionCheckState } from '@/lib/assignments'
+import { TYPE_LABEL, hasOuterOrderBy, type DraftDoc, type Question, type ValueCheck, type QuestionCheckState } from '@/lib/assignments'
 import StatusBadge from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -227,6 +227,78 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
                 className="rounded-none border-0 border-t font-mono text-[13px]"
               />
             </details>
+          </Block>
+        )}
+
+        {doc.submission_type === 'excel' && (
+          <Block title="Value checks" hint="Code looks for each answer in every cell of the workbook. Leave empty to run only the structural checks.">
+            {(doc.value_checks ?? []).length > 0 && (
+              <div className="overflow-x-auto rounded-lg border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted text-left text-[13px] text-muted-foreground">
+                    <tr>
+                      <th className="px-2 py-1.5 font-medium">Label</th>
+                      <th className="w-40 px-2 py-1.5 font-medium">Expected</th>
+                      <th className="w-28 px-2 py-1.5 font-medium">Tolerance</th>
+                      {!readOnly && <th className="w-10" />}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(doc.value_checks ?? []).map((v, i) => {
+                      const setV = (patch: Partial<ValueCheck>) =>
+                        onChange({ value_checks: (doc.value_checks ?? []).map((x, j) => (j === i ? { ...x, ...patch } : x)) })
+                      return (
+                        <tr key={i} className="border-t">
+                          <td className="px-2 py-1.5">
+                            <Input aria-label={`Value check ${i + 1} label`} value={v.label} onChange={(e) => setV({ label: e.target.value })} />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <Input aria-label={`Value check ${i + 1} expected value`} value={v.expected} onChange={(e) => setV({ expected: e.target.value })} className="tabular-nums" />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <Input
+                              aria-label={`Value check ${i + 1} tolerance`}
+                              type="number"
+                              min={0}
+                              step="any"
+                              value={v.tolerance}
+                              onChange={(e) => setV({ tolerance: Math.max(0, Number(e.target.value) || 0) })}
+                              className="tabular-nums"
+                            />
+                          </td>
+                          {!readOnly && (
+                            <td className="px-1 py-1.5">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label="Remove value check"
+                                onClick={() => onChange({ value_checks: (doc.value_checks ?? []).filter((_, j) => j !== i) })}
+                              >
+                                <Trash2 className="size-4" />
+                              </Button>
+                            </td>
+                          )}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="text-meta">Numbers match within the tolerance; text matches ignoring case.</p>
+            {!readOnly && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="self-start"
+                disabled={(doc.value_checks ?? []).length >= 20}
+                onClick={() => onChange({ value_checks: [...(doc.value_checks ?? []), { label: '', expected: '', tolerance: 0 }] })}
+              >
+                <Plus className="size-4" /> Add value check
+              </Button>
+            )}
           </Block>
         )}
 

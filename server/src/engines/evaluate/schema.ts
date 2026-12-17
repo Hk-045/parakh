@@ -14,6 +14,8 @@ export const evidenceSchema = z.object({
   cell: z.string().max(30).optional(),
   page: z.number().int().optional(),
   sample: z.number().int().optional(),
+  /** An Excel value check, by its label ("Total revenue 2024") */
+  check: z.string().max(120).optional(),
   /** A short excerpt of what is cited */
   quote: z.string().max(300).optional(),
 });

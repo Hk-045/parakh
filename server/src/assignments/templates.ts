@@ -1,4 +1,5 @@
 import type { DraftDoc } from './draft.js';
+import { DATASET_FILE, salesValueChecks } from './excelDataset.js';
 
 /** A ready-made student answer for "Just exploring? Try a sample answer" (demo assignments only). */
 export interface SampleAnswer {
@@ -34,6 +35,8 @@ export interface Template {
   summary: string;
   draft: DraftDoc;
   samples?: { good: SampleAnswer; mistakes: SampleAnswer };
+  /** File in samples/ that students download as the assignment's data */
+  dataset?: string;
 }
 
 const lv = (full: number, partial: number, fullText: string, partialText: string) => [
@@ -183,30 +186,34 @@ export const TEMPLATES: Template[] = [
       submission_type: 'excel',
       total_marks: 20,
       problem_statement:
-        'Build a one-page sales dashboard from the raw orders sheet. Clean the data, calculate the key numbers with formulas ' +
-        '(not typed values), summarise revenue with a pivot table and show the trends with charts. Submit one .xlsx file.',
+        'Download sales_data.xlsx (2024 orders of an electronics store). Build a one-page sales dashboard: clean the data, calculate the key numbers with formulas ' +
+        '(not typed values), summarise revenue by region and month, and show the trends with charts. Submit one .xlsx file.',
       type_notes:
-        'Required sheets: Data (raw orders), Calc (formulas), Dashboard. Expected: SUMIFS/COUNTIFS or a pivot by region and month, ' +
-        'at least 2 charts (monthly revenue trend, revenue by region), a KPI row (total revenue, orders, average order value).',
+        'Required sheets: Data (cleaned orders), Calc (formulas), Dashboard. The raw data has 6 duplicate orders (same order_id): remove them. ' +
+        'KPIs on Calc, each with its label in the cell to the left: Total revenue 2024, Number of orders, Average order value, Top product by revenue, Top region by revenue. ' +
+        'A revenue summary by region and month (pivot table or SUMIFS grid). At least 2 titled charts (monthly revenue trend, revenue by region).',
       questions: [
-        { prompt: 'Clean the Data sheet: remove duplicates, fix date formats and blank regions.', reference_query: '', order_matters: false },
-        { prompt: 'On Calc, compute total revenue, order count and average order value with formulas.', reference_query: '', order_matters: false },
-        { prompt: 'Build a pivot table of revenue by region and month.', reference_query: '', order_matters: false },
-        { prompt: 'On Dashboard, add a KPI row and at least two charts, and write 3 insights below them.', reference_query: '', order_matters: false },
+        { prompt: 'Clean the Data sheet: remove the duplicate orders (the same order_id appears twice).', reference_query: '', order_matters: false },
+        { prompt: 'On Calc, compute the 5 KPIs with formulas: total revenue 2024, number of orders, average order value, top product and top region by revenue.', reference_query: '', order_matters: false },
+        { prompt: 'Summarise revenue by region and month (pivot table or SUMIFS grid).', reference_query: '', order_matters: false },
+        { prompt: 'On Dashboard, add a KPI row and at least two titled charts, and write 3 insights below them.', reference_query: '', order_matters: false },
       ],
       rubric: [
-        { name: 'Data cleaning', description: 'No duplicates, consistent dates, no blank regions.', max_marks: 4, levels: lv(4, 2, 'All three issues fixed.', 'Some issues fixed.') },
-        { name: 'Formulas', description: 'KPIs use formulas that reference the data; no typed numbers.', max_marks: 6, levels: lv(6, 3, 'Every KPI is a correct formula.', 'Some KPIs typed or wrong.') },
-        { name: 'Pivot table', description: 'Revenue by region and month, correctly summarised.', max_marks: 4, levels: lv(4, 2, 'Correct pivot.', 'Pivot present but incomplete.') },
+        { name: 'Data cleaning', description: 'The 6 duplicate orders are removed; every KPI uses the cleaned data.', max_marks: 4, levels: lv(4, 2, 'Duplicates removed.', 'Some duplicates left.') },
+        { name: 'Formulas', description: 'KPIs are correct and use formulas that reference the data; no typed numbers.', max_marks: 6, levels: lv(6, 3, 'Every KPI is a correct formula.', 'Some KPIs typed or wrong.') },
+        { name: 'Revenue summary', description: 'Revenue by region and month (pivot or SUMIFS grid), correctly summarised.', max_marks: 4, levels: lv(4, 2, 'Correct and complete.', 'Present but incomplete or wrong.') },
         { name: 'Charts and layout', description: 'Two clear, labelled charts and a tidy one-page layout.', max_marks: 4, levels: lv(4, 2, 'Both charts clear and labelled.', 'One chart, or unlabelled.') },
         { name: 'Insights', description: 'Three insights backed by the numbers.', max_marks: 2, levels: lv(2, 1, 'Three specific insights.', 'Generic or fewer insights.') },
       ],
       sql_schema: '',
       sql_seed: '',
+      // Computed by code from sales_data.xlsx (cleaned), never by the AI.
+      value_checks: salesValueChecks(),
     },
+    dataset: DATASET_FILE,
     samples: {
       good: { file: 'excel-sales-dashboard-good.xlsx' },
-      mistakes: { file: 'excel-sales-dashboard-typed-number.xlsx' },
+      mistakes: { file: 'excel-sales-dashboard-mistakes.xlsx' },
     },
   },
   {

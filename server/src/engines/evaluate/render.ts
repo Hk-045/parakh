@@ -119,10 +119,11 @@ export function renderBundle(type: string, b: Any, extra: { sampleOutputs?: Any[
       parts.push({ name: 'workbook summary', text: head.join('\n') });
       for (const s of (b.sheets ?? []) as Any[]) {
         const rows = ((s.first_rows ?? []) as Any[]).map((r) => `row ${r.row}: ${Object.entries(r.cells).map(([col, v]) => `${col}=${v}`).join(' | ')}`);
+        const texts = ((s.text_cells ?? []) as Any[]).map((x) => `${x.cell}: ${x.text}`);
         const formulas = ((s.formulas ?? []) as Any[]).map((f) => `${f.cell}: ${f.formula}${f.value !== null && f.value !== undefined ? `  → ${f.value}` : ''}`);
         parts.push({
           name: `sheet ${s.name}`,
-          text: `## Sheet "${s.name}" (${s.dimension ?? 'empty'}, ${s.cell_count} cells, ${s.formula_count} formulas)\nFirst rows:\n${rows.join('\n') || '(none)'}\nFormulas:\n${formulas.join('\n') || '(none)'}`,
+          text: `## Sheet "${s.name}" (${s.dimension ?? 'empty'}, ${s.cell_count} cells, ${s.formula_count} formulas)\nFirst rows:\n${rows.join('\n') || '(none)'}${texts.length ? `\nOther text cells (labels, written notes):\n${texts.join('\n')}` : ''}\nFormulas:\n${formulas.join('\n') || '(none)'}`,
           cuttable: true,
           onSent: () => (index.sheets[s.name] = true),
         });

@@ -2,6 +2,7 @@
 // Fictional content. The PDF has no tables and no rubric, so the AI must create sample data and suggest a rubric.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { makeDocx, makePdf } from './fixtures.js';
+import { DATASET_FILE, cleanOrders, datasetXlsx, salesValueChecks } from '../assignments/excelDataset.js';
 
 const sqlLines = [
   'IOI Data Analytics - Assignment 4',
@@ -39,4 +40,7 @@ const out = new URL('../../../samples/', import.meta.url);
 mkdirSync(out, { recursive: true });
 writeFileSync(new URL('sql-customer-orders-assignment.pdf', out), makePdf(sqlLines));
 writeFileSync(new URL('excel-sales-dashboard-task.docx', out), await makeDocx(excelLines));
+// Excel template dataset (students download it) + the same rows as JSON for make_answer_samples.py.
+writeFileSync(new URL(DATASET_FILE, out), await datasetXlsx());
+writeFileSync(new URL('sales_data.json', out), JSON.stringify({ orders: cleanOrders(), value_checks: salesValueChecks() }, null, 1));
 console.log('samples written to', out.pathname);

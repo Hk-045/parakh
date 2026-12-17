@@ -191,7 +191,7 @@ async function queueChecks() {
 // ---------------------------------------------------------------------------
 async function ingesterChecks() {
   // Excel
-  const typed = await ingestExcel(readFileSync(new URL('excel-sales-dashboard-typed-number.xlsx', SAMPLES)));
+  const typed = await ingestExcel(readFileSync(new URL('excel-sales-dashboard-mistakes.xlsx', SAMPLES)));
   const goodX = await ingestExcel(readFileSync(new URL('excel-sales-dashboard-good.xlsx', SAMPLES)));
   check('excel: typed number found where a formula is expected', typed.typed_numbers_in_formula_columns.length >= 1, JSON.stringify(typed.typed_numbers_in_formula_columns));
   check('excel: the good file has none', goodX.typed_numbers_in_formula_columns.length === 0);

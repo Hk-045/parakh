@@ -155,6 +155,7 @@ studentRouter.get('/student/assignments/:id', async (req, res) => {
     question_file: file ? { name: file.name, mime: file.mime } : null,
     accepts: a.submission_type === 'github' && a.domain === 'GenAI' ? GENAI_SCREENSHOTS : TYPE_FILES[a.submission_type],
     samples_available: !!samplesFor(a),
+    dataset: datasetFor(a) ?? null,
     submissions: history.rows,
   });
 });
@@ -170,6 +171,22 @@ studentRouter.get('/student/assignments/:id/question-file', async (req, res) => 
     console.error('[student]', (e as Error).message);
     throw new HttpError(502, "Couldn't get the question file. Try again.");
   }
+});
+
+/** The dataset a template assignment is built on (e.g. sales_data.xlsx), from samples/. */
+function datasetFor(a: StudentAssignment) {
+  const t = a.draft?.origin?.template_id ? findTemplate(a.draft.origin.template_id) : undefined;
+  return t?.draft.submission_type === a.submission_type ? t.dataset : undefined;
+}
+
+studentRouter.get('/student/assignments/:id/dataset', async (req, res) => {
+  const a = await loadForStudent(req, req.params.id);
+  const file = datasetFor(a);
+  if (!file) throw new HttpError(404, 'This assignment has no dataset to download.');
+  const buf = await readFile(new URL(file, SAMPLES_DIR));
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${file}"`);
+  res.send(buf);
 });
 
 /** SQL: the schema and sample data as one .sql file (students can load it in any SQLite tool). */

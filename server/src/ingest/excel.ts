@@ -13,6 +13,8 @@ export interface ExcelEvidence {
     formulas: { cell: string; formula: string; value: string | null }[];
     /** The first rows of the sheet as values (header + 4 data rows) */
     first_rows: { row: number; cells: Record<string, string> }[];
+    /** Text cells below the first rows (labels, written insights); empty on raw-data sheets with many text cells */
+    text_cells?: { cell: string; text: string }[];
     truncated: boolean;
   }[];
   charts: { file: string; types: string[]; title: string | null; series: { name: string | null; categories: string | null; values: string | null }[] }[];
@@ -23,6 +25,7 @@ export interface ExcelEvidence {
 
 const MAX_FORMULAS_PER_SHEET = 400;
 const FIRST_ROWS = 5;
+const MAX_TEXT_CELLS = 60;
 
 const attr = (tag: string, name: string) => tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
 const unxml = (s: string) =>
@@ -71,6 +74,7 @@ export async function ingestExcel(buf: Buffer): Promise<ExcelEvidence> {
     };
     if (xml) {
       const rows = new Map<number, Record<string, string>>();
+      const texts: { cell: string; text: string; row: number }[] = [];
       for (const c of xml.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
         const ref = attr(c[1], 'r');
         if (!ref) continue;
@@ -88,6 +92,7 @@ export async function ingestExcel(buf: Buffer): Promise<ExcelEvidence> {
           else sheet.truncated = true;
         }
         const row = Number(ref.replace(/^[A-Z]+/, ''));
+        if (f === undefined && (t === 's' || t === 'inlineStr' || t === 'str') && value && value.trim()) texts.push({ cell: ref, text: value.slice(0, 600), row });
         if (value !== null && value !== '' && (rows.size < FIRST_ROWS || rows.has(row))) {
           const r = rows.get(row) ?? {};
           if (Object.keys(r).length < 30) r[ref.replace(/\d+$/, '')] = value.slice(0, 100);
@@ -95,6 +100,9 @@ export async function ingestExcel(buf: Buffer): Promise<ExcelEvidence> {
         }
       }
       sheet.first_rows = [...rows.entries()].sort((a, b) => a[0] - b[0]).slice(0, FIRST_ROWS).map(([row, cells]) => ({ row, cells }));
+      // Labels and written insights further down; a raw data sheet (many text cells) sends none.
+      const later = texts.filter((x) => !sheet.first_rows.some((r) => r.row === x.row));
+      sheet.text_cells = later.length <= MAX_TEXT_CELLS ? later.map(({ cell, text }) => ({ cell, text })) : [];
     }
     sheets.push(sheet);
   }

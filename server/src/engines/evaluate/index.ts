@@ -8,6 +8,7 @@ import { postprocess, type EvidenceIndex } from './postprocess.js';
 import { renderBundle } from './render.js';
 import type { Flag } from './schema.js';
 import { checkSqlAnswers, eventLine, type SqlCheckReport } from '../sql/compare.js';
+import { checkWorkbook, excelEventLine, excelFacts, type ExcelCheckReport } from '../excel/checks.js';
 
 /**
  * The evaluation job (CLAUDE.md §9): one AI call per submission, then code checks on the answer.
@@ -52,9 +53,10 @@ How to mark
 - Mark every rubric criterion exactly once, using its criterion_id. Use the levels as anchors; half marks are fine. Never exceed max_marks.
 - "Verified facts" were produced by code (queries actually run, formulas inspected, cells executed). Treat them as ground truth: never contradict them. Where there are none, judge from the work itself.
 - SQL facts: a question whose output matches the expected output is correct, so it earns full credit in the correctness criterion. A question whose output differs, errors or is empty cannot earn full credit there: explain the likely mistake (e.g. a missing date filter, a wrong join key) and cite the question. A dialect error means the query uses syntax SQLite does not run: judge its logic and give partial credit if it is right. Other criteria (readability, structure) are judged on the query text as usual.
+- Excel facts: a value check marked ✓ (found, from a formula) means that calculation is right: full credit for that part. A value check marked ✗ (wrong or not found) cannot get full credit: say which number is wrong and the likely cause (e.g. a region left out of a SUM), citing the cell. ⚠ typed numbers lose some credit where the rubric asks for formulas. Use the chart facts (title, axis titles) for chart criteria. If values were not available, judge the formulas themselves; that is not the student's fault.
 - Deployment: follow the assignment's deployment line. When deployment is optional, a missing deployed URL is not a flag, does not lower confidence and costs no marks; you may suggest deploying once in improvements.
 - reason: 1-3 plain sentences for the student: what earned marks and what lost them. No praise words without a concrete point.
-- evidence: cite only what you were shown. For a file or notebook cell: {file, line_start, line_end} using the line numbers on the left ("cell 3" is the file name of notebook cell 3). For a SQL question: {question: "Q2"}. For Excel: {sheet, cell}. For a PDF page or screenshot: {page}. For a GenAI sample pair: {sample}. Add a short quote when it helps. Every criterion needs at least one citation unless the work is missing entirely.
+- evidence: cite only what you were shown. For a file or notebook cell: {file, line_start, line_end} using the line numbers on the left ("cell 3" is the file name of notebook cell 3). For a SQL question: {question: "Q2"}. For Excel: {sheet, cell}, or {check: "<label>"} for a code check, using the label exactly as written before the colon or "(expected", e.g. {check: "Total revenue 2024"} or {check: "Charts"}. For a PDF page or screenshot: {page}. For a GenAI sample pair: {sample}. Add a short quote when it helps. Every criterion needs at least one citation unless the work is missing entirely.
 - strengths: up to 4 specific things done well. improvements: up to 4 specific, actionable next steps.
 - confidence per criterion and overall: high when the evidence is clear, medium when you had to infer, low when you could not see enough to judge.
 - total: the sum of your criterion marks (it is recomputed by code).
@@ -235,6 +237,35 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
       codeFlags.push({ type: 'dialect', detail: `${r.label} uses syntax SQLite does not run (${r.error}). The AI judged its logic; check the marks.`, source: 'code' });
     }
   }
+  let excelCheck: ExcelCheckReport | null = s.checks?.excel ?? null;
+  const workbook = ((s.file_paths ?? []) as { path: string; name: string }[]).find((f) => /\.xlsx$/i.test(f.name));
+  if (s.type === 'excel' && workbook && !excelCheck) {
+    await event(s.id, 'verify_started', 'Checking your workbook with code');
+    try {
+      const valueChecks = (a.type_config?.value_checks ?? []) as { label: string; expected: string; tolerance?: number }[];
+      excelCheck = await checkWorkbook(await downloadSubmissionFile(workbook.path), valueChecks);
+      await pool.query(`update public.evidence_bundles set checks = coalesce(checks, '{}'::jsonb) || jsonb_build_object('excel', $2::jsonb) where submission_id = $1`, [s.id, JSON.stringify(excelCheck)]);
+      for (const c of excelCheck.checks) await event(s.id, 'verify_detail', excelEventLine(c), c.status === 'pass' ? 'success' : c.status === 'skipped' ? 'info' : 'warning');
+      await event(s.id, 'verify_done', `Verified with code · ${excelCheck.total} ${excelCheck.total === 1 ? 'check' : 'checks'}`, 'success');
+    } catch (err) {
+      console.error(`[evaluate] Excel check failed for ${s.id}:`, (err as Error).message);
+      codeFlags.push({ type: 'check_failed', detail: `The Excel check couldn't run: ${(err as Error).message}`, source: 'code' });
+      excelCheck = null;
+    }
+  }
+  // Citations that point at something the code found wrong (for the disagreement check).
+  const failedRefs: Record<string, string> = {};
+  for (const c of excelCheck?.checks ?? []) {
+    if (c.kind === 'value' && c.status === 'fail') {
+      failedRefs[`check:${c.label}`] = c.cells[0] ? `wrong value in ${c.cells[0]}` : `not found in the workbook`;
+      for (const cell of c.cells) failedRefs[`cell:${cell}`] = `holds a wrong value for ${c.label}`;
+    }
+    if (c.kind === 'value' && c.status === 'warn') for (const cell of c.cells) failedRefs[`cell:${cell}`] = 'is typed in, not a formula';
+    if (c.kind === 'structure' && (c.status === 'fail' || c.status === 'warn')) failedRefs[`check:${c.label}`] = c.detail.replace(/\s*[✓✗⚠]$/u, '');
+    if (c.id === 'typed_numbers') for (const cell of c.cells) failedRefs[`cell:${cell}`] = 'is a typed number in a formula column';
+    if (c.id === 'error_cells') for (const cell of c.cells) failedRefs[`cell:${cell}`] = 'is an error cell';
+  }
+
   const deploymentRequired = a.type_config?.deployment_required === true;
   if (s.type === 'github' && deploymentRequired) {
     if (!s.deployed_url) codeFlags.push({ type: 'incomplete', detail: 'Deployment is required, but no deployed URL was submitted.', source: 'code' });
@@ -248,7 +279,10 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   const attached = await attachments(s.type, files);
   if (s.type === 'dashboard') rendered.index.pages = Math.max(rendered.index.pages, files.length);
 
-  const facts = sqlCheck
+  if (excelCheck) rendered.index.checks = excelCheck.checks.map((c) => c.label);
+  const facts = excelCheck
+    ? excelFacts(excelCheck)
+    : sqlCheck
     ? `Verified facts (code ran each query on the sample database and compared its output with the expected output; column names are ignored; row order is compared only where it matters):\n${sqlCheck.results
         .map((r) => `- ${r.label}: ${r.summary}`)
         .join('\n')}`
@@ -291,10 +325,11 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     rubric,
     index: rendered.index,
     latePenaltyPct: s.late_penalty_pct ?? 0,
-    engineRan: !!sqlCheck, // Excel / notebook checkers plug in here next
+    engineRan: !!sqlCheck || !!excelCheck, // the notebook checker plugs in here next
     fallbackUsed: meta.fallback_used,
     cutRatio: rendered.report.cut_ratio,
     questionStatus: sqlCheck ? Object.fromEntries(sqlCheck.results.map((r) => [r.label, r.status])) : undefined,
+    failedRefs,
     deploymentRequired,
     codeFlags,
   });

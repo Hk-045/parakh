@@ -180,7 +180,7 @@ async function apiChecks() {
     lateSub.status === 201 && lateSub.body.is_late === true && lateSub.body.late_penalty_pct === 20 && lateSub.body.days_late === 2, JSON.stringify(lateSub.body));
 
   // Files
-  const typedXlsx = readFileSync(new URL('../../../samples/excel-sales-dashboard-typed-number.xlsx', import.meta.url));
+  const typedXlsx = readFileSync(new URL('../../../samples/excel-sales-dashboard-mistakes.xlsx', import.meta.url));
   const goodXlsx = readFileSync(new URL('../../../samples/excel-sales-dashboard-good.xlsx', import.meta.url));
   const txt = await s1.form(`/student/assignments/${excel}/submissions`, {}, [{ name: 'answers.txt', type: 'text/plain', bytes: Buffer.from('hello') }]);
   check('wrong file type rejected (422)', txt.status === 422 && /wrong file type/.test(txt.body.error), txt.body.error);

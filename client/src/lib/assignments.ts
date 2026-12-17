@@ -36,6 +36,11 @@ export interface Question {
   reference_query: string
   order_matters: boolean
 }
+export interface ValueCheck {
+  label: string
+  expected: string
+  tolerance: number
+}
 export interface DraftDoc {
   title: string
   problem_statement: string
@@ -47,6 +52,8 @@ export interface DraftDoc {
   rubric: Criterion[]
   sql_schema: string
   sql_seed: string
+  /** Excel: answers the code looks for in the workbook */
+  value_checks?: ValueCheck[]
   origin?: {
     source: 'prompt' | 'template' | 'upload'
     prompt?: string

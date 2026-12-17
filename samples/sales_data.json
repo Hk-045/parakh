@@ -1,0 +1,1735 @@
+{
+ "orders": [
+  {
+   "order_id": 5037,
+   "order_date": "2024-01-01",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 51400
+  },
+  {
+   "order_id": 5133,
+   "order_date": "2024-01-01",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 227400
+  },
+  {
+   "order_id": 5097,
+   "order_date": "2024-01-05",
+   "region": "North",
+   "product": "Monitor",
+   "quantity": 1,
+   "amount": 13500
+  },
+  {
+   "order_id": 5145,
+   "order_date": "2024-01-08",
+   "region": "West",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 21950
+  },
+  {
+   "order_id": 5193,
+   "order_date": "2024-01-08",
+   "region": "South",
+   "product": "Headphones",
+   "quantity": 3,
+   "amount": 6450
+  },
+  {
+   "order_id": 5109,
+   "order_date": "2024-01-11",
+   "region": "North",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 59800
+  },
+  {
+   "order_id": 5013,
+   "order_date": "2024-01-14",
+   "region": "North",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 25500
+  },
+  {
+   "order_id": 5205,
+   "order_date": "2024-01-14",
+   "region": "North",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 221400
+  },
+  {
+   "order_id": 5073,
+   "order_date": "2024-01-17",
+   "region": "West",
+   "product": "Phone",
+   "quantity": 3,
+   "amount": 102000
+  },
+  {
+   "order_id": 5121,
+   "order_date": "2024-01-17",
+   "region": "West",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 59500
+  },
+  {
+   "order_id": 5025,
+   "order_date": "2024-01-18",
+   "region": "North",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 18500
+  },
+  {
+   "order_id": 5061,
+   "order_date": "2024-01-18",
+   "region": "North",
+   "product": "Tablet",
+   "quantity": 3,
+   "amount": 94800
+  },
+  {
+   "order_id": 5169,
+   "order_date": "2024-01-18",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 3,
+   "amount": 9150
+  },
+  {
+   "order_id": 5181,
+   "order_date": "2024-01-18",
+   "region": "South",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 51550
+  },
+  {
+   "order_id": 5049,
+   "order_date": "2024-01-19",
+   "region": "East",
+   "product": "Tablet",
+   "quantity": 3,
+   "amount": 98850
+  },
+  {
+   "order_id": 5157,
+   "order_date": "2024-01-21",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 177000
+  },
+  {
+   "order_id": 5001,
+   "order_date": "2024-01-23",
+   "region": "East",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 30300
+  },
+  {
+   "order_id": 5085,
+   "order_date": "2024-01-27",
+   "region": "West",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 3800
+  },
+  {
+   "order_id": 5086,
+   "order_date": "2024-02-03",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 202500
+  },
+  {
+   "order_id": 5098,
+   "order_date": "2024-02-03",
+   "region": "North",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 124700
+  },
+  {
+   "order_id": 5050,
+   "order_date": "2024-02-05",
+   "region": "East",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 66500
+  },
+  {
+   "order_id": 5074,
+   "order_date": "2024-02-08",
+   "region": "West",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 5550
+  },
+  {
+   "order_id": 5026,
+   "order_date": "2024-02-09",
+   "region": "South",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 36800
+  },
+  {
+   "order_id": 5206,
+   "order_date": "2024-02-09",
+   "region": "West",
+   "product": "Phone",
+   "quantity": 3,
+   "amount": 105750
+  },
+  {
+   "order_id": 5182,
+   "order_date": "2024-02-10",
+   "region": "East",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 24100
+  },
+  {
+   "order_id": 5122,
+   "order_date": "2024-02-11",
+   "region": "South",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 128200
+  },
+  {
+   "order_id": 5146,
+   "order_date": "2024-02-12",
+   "region": "West",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 32700
+  },
+  {
+   "order_id": 5158,
+   "order_date": "2024-02-14",
+   "region": "North",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 153000
+  },
+  {
+   "order_id": 5062,
+   "order_date": "2024-02-16",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 47000
+  },
+  {
+   "order_id": 5002,
+   "order_date": "2024-02-19",
+   "region": "East",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 26500
+  },
+  {
+   "order_id": 5014,
+   "order_date": "2024-02-20",
+   "region": "East",
+   "product": "Phone",
+   "quantity": 3,
+   "amount": 71850
+  },
+  {
+   "order_id": 5038,
+   "order_date": "2024-02-20",
+   "region": "South",
+   "product": "Headphones",
+   "quantity": 3,
+   "amount": 4950
+  },
+  {
+   "order_id": 5110,
+   "order_date": "2024-02-20",
+   "region": "South",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 34100
+  },
+  {
+   "order_id": 5134,
+   "order_date": "2024-02-20",
+   "region": "North",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 3700
+  },
+  {
+   "order_id": 5170,
+   "order_date": "2024-02-25",
+   "region": "West",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 4650
+  },
+  {
+   "order_id": 5194,
+   "order_date": "2024-02-28",
+   "region": "South",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 54300
+  },
+  {
+   "order_id": 5159,
+   "order_date": "2024-03-01",
+   "region": "West",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 77900
+  },
+  {
+   "order_id": 5099,
+   "order_date": "2024-03-04",
+   "region": "North",
+   "product": "Monitor",
+   "quantity": 1,
+   "amount": 10900
+  },
+  {
+   "order_id": 5063,
+   "order_date": "2024-03-08",
+   "region": "East",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 49200
+  },
+  {
+   "order_id": 5111,
+   "order_date": "2024-03-09",
+   "region": "South",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 29550
+  },
+  {
+   "order_id": 5135,
+   "order_date": "2024-03-09",
+   "region": "West",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 32600
+  },
+  {
+   "order_id": 5087,
+   "order_date": "2024-03-13",
+   "region": "South",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 22900
+  },
+  {
+   "order_id": 5027,
+   "order_date": "2024-03-16",
+   "region": "North",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 43400
+  },
+  {
+   "order_id": 5003,
+   "order_date": "2024-03-19",
+   "region": "South",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 19600
+  },
+  {
+   "order_id": 5123,
+   "order_date": "2024-03-20",
+   "region": "East",
+   "product": "Tablet",
+   "quantity": 2,
+   "amount": 46300
+  },
+  {
+   "order_id": 5039,
+   "order_date": "2024-03-21",
+   "region": "North",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 34800
+  },
+  {
+   "order_id": 5015,
+   "order_date": "2024-03-23",
+   "region": "North",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 30750
+  },
+  {
+   "order_id": 5075,
+   "order_date": "2024-03-23",
+   "region": "West",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 46350
+  },
+  {
+   "order_id": 5147,
+   "order_date": "2024-03-23",
+   "region": "West",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 5000
+  },
+  {
+   "order_id": 5171,
+   "order_date": "2024-03-24",
+   "region": "South",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 34100
+  },
+  {
+   "order_id": 5051,
+   "order_date": "2024-03-26",
+   "region": "West",
+   "product": "Phone",
+   "quantity": 3,
+   "amount": 78450
+  },
+  {
+   "order_id": 5183,
+   "order_date": "2024-03-26",
+   "region": "South",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 5800
+  },
+  {
+   "order_id": 5207,
+   "order_date": "2024-03-26",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 3400
+  },
+  {
+   "order_id": 5195,
+   "order_date": "2024-03-28",
+   "region": "West",
+   "product": "Tablet",
+   "quantity": 3,
+   "amount": 90300
+  },
+  {
+   "order_id": 5088,
+   "order_date": "2024-04-02",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 170850
+  },
+  {
+   "order_id": 5124,
+   "order_date": "2024-04-03",
+   "region": "East",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 56500
+  },
+  {
+   "order_id": 5136,
+   "order_date": "2024-04-03",
+   "region": "East",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 41250
+  },
+  {
+   "order_id": 5148,
+   "order_date": "2024-04-05",
+   "region": "North",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 10800
+  },
+  {
+   "order_id": 5112,
+   "order_date": "2024-04-07",
+   "region": "South",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 3800
+  },
+  {
+   "order_id": 5076,
+   "order_date": "2024-04-10",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 73650
+  },
+  {
+   "order_id": 5004,
+   "order_date": "2024-04-13",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 1500
+  },
+  {
+   "order_id": 5064,
+   "order_date": "2024-04-13",
+   "region": "South",
+   "product": "Phone",
+   "quantity": 3,
+   "amount": 57000
+  },
+  {
+   "order_id": 5160,
+   "order_date": "2024-04-13",
+   "region": "East",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 26500
+  },
+  {
+   "order_id": 5016,
+   "order_date": "2024-04-17",
+   "region": "South",
+   "product": "Tablet",
+   "quantity": 3,
+   "amount": 71400
+  },
+  {
+   "order_id": 5184,
+   "order_date": "2024-04-17",
+   "region": "South",
+   "product": "Monitor",
+   "quantity": 1,
+   "amount": 16950
+  },
+  {
+   "order_id": 5196,
+   "order_date": "2024-04-17",
+   "region": "North",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 51450
+  },
+  {
+   "order_id": 5040,
+   "order_date": "2024-04-20",
+   "region": "East",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 32700
+  },
+  {
+   "order_id": 5052,
+   "order_date": "2024-04-20",
+   "region": "South",
+   "product": "Monitor",
+   "quantity": 1,
+   "amount": 14800
+  },
+  {
+   "order_id": 5028,
+   "order_date": "2024-04-21",
+   "region": "West",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 2500
+  },
+  {
+   "order_id": 5172,
+   "order_date": "2024-04-26",
+   "region": "North",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 51150
+  },
+  {
+   "order_id": 5100,
+   "order_date": "2024-04-27",
+   "region": "West",
+   "product": "Monitor",
+   "quantity": 1,
+   "amount": 15350
+  },
+  {
+   "order_id": 5208,
+   "order_date": "2024-04-28",
+   "region": "North",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 27300
+  },
+  {
+   "order_id": 5197,
+   "order_date": "2024-05-02",
+   "region": "North",
+   "product": "Tablet",
+   "quantity": 3,
+   "amount": 104850
+  },
+  {
+   "order_id": 5077,
+   "order_date": "2024-05-03",
+   "region": "South",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 209850
+  },
+  {
+   "order_id": 5029,
+   "order_date": "2024-05-07",
+   "region": "South",
+   "product": "Phone",
+   "quantity": 3,
+   "amount": 74700
+  },
+  {
+   "order_id": 5149,
+   "order_date": "2024-05-08",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 142400
+  },
+  {
+   "order_id": 5065,
+   "order_date": "2024-05-09",
+   "region": "South",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 3000
+  },
+  {
+   "order_id": 5101,
+   "order_date": "2024-05-10",
+   "region": "South",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 29800
+  },
+  {
+   "order_id": 5209,
+   "order_date": "2024-05-12",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 63950
+  },
+  {
+   "order_id": 5161,
+   "order_date": "2024-05-15",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 49050
+  },
+  {
+   "order_id": 5041,
+   "order_date": "2024-05-16",
+   "region": "East",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 31600
+  },
+  {
+   "order_id": 5113,
+   "order_date": "2024-05-17",
+   "region": "West",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 18700
+  },
+  {
+   "order_id": 5125,
+   "order_date": "2024-05-17",
+   "region": "East",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 34500
+  },
+  {
+   "order_id": 5089,
+   "order_date": "2024-05-21",
+   "region": "West",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 31300
+  },
+  {
+   "order_id": 5173,
+   "order_date": "2024-05-22",
+   "region": "South",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 197400
+  },
+  {
+   "order_id": 5137,
+   "order_date": "2024-05-23",
+   "region": "South",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 159600
+  },
+  {
+   "order_id": 5185,
+   "order_date": "2024-05-23",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 125400
+  },
+  {
+   "order_id": 5053,
+   "order_date": "2024-05-27",
+   "region": "West",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 6600
+  },
+  {
+   "order_id": 5005,
+   "order_date": "2024-05-28",
+   "region": "North",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 5550
+  },
+  {
+   "order_id": 5017,
+   "order_date": "2024-05-28",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 147750
+  },
+  {
+   "order_id": 5210,
+   "order_date": "2024-06-01",
+   "region": "North",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 23450
+  },
+  {
+   "order_id": 5030,
+   "order_date": "2024-06-07",
+   "region": "South",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 3650
+  },
+  {
+   "order_id": 5078,
+   "order_date": "2024-06-08",
+   "region": "West",
+   "product": "Phone",
+   "quantity": 3,
+   "amount": 106350
+  },
+  {
+   "order_id": 5138,
+   "order_date": "2024-06-09",
+   "region": "West",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 39350
+  },
+  {
+   "order_id": 5174,
+   "order_date": "2024-06-09",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 76550
+  },
+  {
+   "order_id": 5006,
+   "order_date": "2024-06-10",
+   "region": "East",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 48800
+  },
+  {
+   "order_id": 5150,
+   "order_date": "2024-06-10",
+   "region": "East",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 27000
+  },
+  {
+   "order_id": 5042,
+   "order_date": "2024-06-11",
+   "region": "East",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 16900
+  },
+  {
+   "order_id": 5102,
+   "order_date": "2024-06-12",
+   "region": "East",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 31950
+  },
+  {
+   "order_id": 5114,
+   "order_date": "2024-06-14",
+   "region": "East",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 72900
+  },
+  {
+   "order_id": 5054,
+   "order_date": "2024-06-15",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 133400
+  },
+  {
+   "order_id": 5066,
+   "order_date": "2024-06-15",
+   "region": "North",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 26850
+  },
+  {
+   "order_id": 5090,
+   "order_date": "2024-06-16",
+   "region": "South",
+   "product": "Tablet",
+   "quantity": 3,
+   "amount": 82650
+  },
+  {
+   "order_id": 5018,
+   "order_date": "2024-06-21",
+   "region": "South",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 34850
+  },
+  {
+   "order_id": 5126,
+   "order_date": "2024-06-21",
+   "region": "South",
+   "product": "Phone",
+   "quantity": 3,
+   "amount": 114750
+  },
+  {
+   "order_id": 5162,
+   "order_date": "2024-06-23",
+   "region": "South",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 21900
+  },
+  {
+   "order_id": 5186,
+   "order_date": "2024-06-23",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 2600
+  },
+  {
+   "order_id": 5198,
+   "order_date": "2024-06-25",
+   "region": "North",
+   "product": "Headphones",
+   "quantity": 3,
+   "amount": 6900
+  },
+  {
+   "order_id": 5043,
+   "order_date": "2024-07-02",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 151400
+  },
+  {
+   "order_id": 5007,
+   "order_date": "2024-07-03",
+   "region": "South",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 31300
+  },
+  {
+   "order_id": 5031,
+   "order_date": "2024-07-05",
+   "region": "South",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 4600
+  },
+  {
+   "order_id": 5127,
+   "order_date": "2024-07-05",
+   "region": "South",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 10200
+  },
+  {
+   "order_id": 5067,
+   "order_date": "2024-07-07",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 113700
+  },
+  {
+   "order_id": 5163,
+   "order_date": "2024-07-07",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 131600
+  },
+  {
+   "order_id": 5199,
+   "order_date": "2024-07-08",
+   "region": "North",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 174450
+  },
+  {
+   "order_id": 5055,
+   "order_date": "2024-07-09",
+   "region": "North",
+   "product": "Monitor",
+   "quantity": 1,
+   "amount": 13500
+  },
+  {
+   "order_id": 5091,
+   "order_date": "2024-07-09",
+   "region": "North",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 43950
+  },
+  {
+   "order_id": 5175,
+   "order_date": "2024-07-10",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 4200
+  },
+  {
+   "order_id": 5079,
+   "order_date": "2024-07-13",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 3,
+   "amount": 10500
+  },
+  {
+   "order_id": 5103,
+   "order_date": "2024-07-13",
+   "region": "North",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 50250
+  },
+  {
+   "order_id": 5151,
+   "order_date": "2024-07-13",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 3450
+  },
+  {
+   "order_id": 5211,
+   "order_date": "2024-07-13",
+   "region": "South",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 22900
+  },
+  {
+   "order_id": 5139,
+   "order_date": "2024-07-18",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 156000
+  },
+  {
+   "order_id": 5019,
+   "order_date": "2024-07-20",
+   "region": "North",
+   "product": "Tablet",
+   "quantity": 2,
+   "amount": 41100
+  },
+  {
+   "order_id": 5115,
+   "order_date": "2024-07-22",
+   "region": "West",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 2000
+  },
+  {
+   "order_id": 5187,
+   "order_date": "2024-07-24",
+   "region": "West",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 39900
+  },
+  {
+   "order_id": 5104,
+   "order_date": "2024-08-03",
+   "region": "North",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 63150
+  },
+  {
+   "order_id": 5008,
+   "order_date": "2024-08-05",
+   "region": "East",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 64100
+  },
+  {
+   "order_id": 5056,
+   "order_date": "2024-08-05",
+   "region": "North",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 42300
+  },
+  {
+   "order_id": 5032,
+   "order_date": "2024-08-07",
+   "region": "South",
+   "product": "Tablet",
+   "quantity": 3,
+   "amount": 76350
+  },
+  {
+   "order_id": 5140,
+   "order_date": "2024-08-08",
+   "region": "East",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 35900
+  },
+  {
+   "order_id": 5200,
+   "order_date": "2024-08-08",
+   "region": "South",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 138800
+  },
+  {
+   "order_id": 5020,
+   "order_date": "2024-08-13",
+   "region": "West",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 1900
+  },
+  {
+   "order_id": 5212,
+   "order_date": "2024-08-13",
+   "region": "East",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 33900
+  },
+  {
+   "order_id": 5164,
+   "order_date": "2024-08-15",
+   "region": "West",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 29850
+  },
+  {
+   "order_id": 5044,
+   "order_date": "2024-08-18",
+   "region": "East",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 27200
+  },
+  {
+   "order_id": 5092,
+   "order_date": "2024-08-19",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 11200
+  },
+  {
+   "order_id": 5152,
+   "order_date": "2024-08-21",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 133700
+  },
+  {
+   "order_id": 5176,
+   "order_date": "2024-08-21",
+   "region": "South",
+   "product": "Tablet",
+   "quantity": 2,
+   "amount": 62800
+  },
+  {
+   "order_id": 5068,
+   "order_date": "2024-08-23",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 4400
+  },
+  {
+   "order_id": 5128,
+   "order_date": "2024-08-25",
+   "region": "North",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 58100
+  },
+  {
+   "order_id": 5116,
+   "order_date": "2024-08-26",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 76700
+  },
+  {
+   "order_id": 5188,
+   "order_date": "2024-08-26",
+   "region": "West",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 26300
+  },
+  {
+   "order_id": 5080,
+   "order_date": "2024-08-28",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 49800
+  },
+  {
+   "order_id": 5189,
+   "order_date": "2024-09-04",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 143250
+  },
+  {
+   "order_id": 5081,
+   "order_date": "2024-09-08",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 207300
+  },
+  {
+   "order_id": 5069,
+   "order_date": "2024-09-09",
+   "region": "North",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 23700
+  },
+  {
+   "order_id": 5141,
+   "order_date": "2024-09-11",
+   "region": "South",
+   "product": "Phone",
+   "quantity": 3,
+   "amount": 60450
+  },
+  {
+   "order_id": 5177,
+   "order_date": "2024-09-12",
+   "region": "West",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 16550
+  },
+  {
+   "order_id": 5165,
+   "order_date": "2024-09-13",
+   "region": "West",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 32450
+  },
+  {
+   "order_id": 5009,
+   "order_date": "2024-09-13",
+   "region": "South",
+   "product": "Monitor",
+   "quantity": 1,
+   "amount": 13150
+  },
+  {
+   "order_id": 5093,
+   "order_date": "2024-09-16",
+   "region": "North",
+   "product": "Phone",
+   "quantity": 3,
+   "amount": 106350
+  },
+  {
+   "order_id": 5213,
+   "order_date": "2024-09-18",
+   "region": "South",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 91100
+  },
+  {
+   "order_id": 5021,
+   "order_date": "2024-09-22",
+   "region": "South",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 8600
+  },
+  {
+   "order_id": 5057,
+   "order_date": "2024-09-22",
+   "region": "South",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 50850
+  },
+  {
+   "order_id": 5117,
+   "order_date": "2024-09-22",
+   "region": "South",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 26400
+  },
+  {
+   "order_id": 5045,
+   "order_date": "2024-09-23",
+   "region": "West",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 18600
+  },
+  {
+   "order_id": 5033,
+   "order_date": "2024-09-24",
+   "region": "East",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 31700
+  },
+  {
+   "order_id": 5153,
+   "order_date": "2024-09-24",
+   "region": "South",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 63400
+  },
+  {
+   "order_id": 5129,
+   "order_date": "2024-09-25",
+   "region": "West",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 7600
+  },
+  {
+   "order_id": 5105,
+   "order_date": "2024-09-27",
+   "region": "North",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 17350
+  },
+  {
+   "order_id": 5201,
+   "order_date": "2024-09-28",
+   "region": "South",
+   "product": "Headphones",
+   "quantity": 3,
+   "amount": 6900
+  },
+  {
+   "order_id": 5178,
+   "order_date": "2024-10-01",
+   "region": "South",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 32850
+  },
+  {
+   "order_id": 5166,
+   "order_date": "2024-10-03",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 3,
+   "amount": 7500
+  },
+  {
+   "order_id": 5106,
+   "order_date": "2024-10-04",
+   "region": "North",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 28300
+  },
+  {
+   "order_id": 5094,
+   "order_date": "2024-10-06",
+   "region": "North",
+   "product": "Tablet",
+   "quantity": 3,
+   "amount": 84150
+  },
+  {
+   "order_id": 5202,
+   "order_date": "2024-10-08",
+   "region": "North",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 140700
+  },
+  {
+   "order_id": 5118,
+   "order_date": "2024-10-12",
+   "region": "West",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 33900
+  },
+  {
+   "order_id": 5142,
+   "order_date": "2024-10-13",
+   "region": "North",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 30100
+  },
+  {
+   "order_id": 5058,
+   "order_date": "2024-10-16",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 136200
+  },
+  {
+   "order_id": 5022,
+   "order_date": "2024-10-17",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 71700
+  },
+  {
+   "order_id": 5154,
+   "order_date": "2024-10-20",
+   "region": "South",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 34400
+  },
+  {
+   "order_id": 5070,
+   "order_date": "2024-10-21",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 129700
+  },
+  {
+   "order_id": 5130,
+   "order_date": "2024-10-21",
+   "region": "East",
+   "product": "Tablet",
+   "quantity": 3,
+   "amount": 61200
+  },
+  {
+   "order_id": 5010,
+   "order_date": "2024-10-23",
+   "region": "North",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 77100
+  },
+  {
+   "order_id": 5082,
+   "order_date": "2024-10-23",
+   "region": "South",
+   "product": "Tablet",
+   "quantity": 3,
+   "amount": 70200
+  },
+  {
+   "order_id": 5190,
+   "order_date": "2024-10-23",
+   "region": "South",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 159450
+  },
+  {
+   "order_id": 5046,
+   "order_date": "2024-10-24",
+   "region": "East",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 19400
+  },
+  {
+   "order_id": 5034,
+   "order_date": "2024-10-28",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 58250
+  },
+  {
+   "order_id": 5119,
+   "order_date": "2024-11-02",
+   "region": "South",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 3800
+  },
+  {
+   "order_id": 5179,
+   "order_date": "2024-11-03",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 2950
+  },
+  {
+   "order_id": 5143,
+   "order_date": "2024-11-05",
+   "region": "East",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 33700
+  },
+  {
+   "order_id": 5047,
+   "order_date": "2024-11-08",
+   "region": "North",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 3750
+  },
+  {
+   "order_id": 5095,
+   "order_date": "2024-11-09",
+   "region": "West",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 9100
+  },
+  {
+   "order_id": 5107,
+   "order_date": "2024-11-09",
+   "region": "North",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 10000
+  },
+  {
+   "order_id": 5071,
+   "order_date": "2024-11-12",
+   "region": "West",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 32000
+  },
+  {
+   "order_id": 5059,
+   "order_date": "2024-11-13",
+   "region": "South",
+   "product": "Monitor",
+   "quantity": 2,
+   "amount": 29600
+  },
+  {
+   "order_id": 5167,
+   "order_date": "2024-11-14",
+   "region": "East",
+   "product": "Monitor",
+   "quantity": 1,
+   "amount": 12100
+  },
+  {
+   "order_id": 5023,
+   "order_date": "2024-11-17",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 149850
+  },
+  {
+   "order_id": 5131,
+   "order_date": "2024-11-17",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 158700
+  },
+  {
+   "order_id": 5035,
+   "order_date": "2024-11-19",
+   "region": "South",
+   "product": "Tablet",
+   "quantity": 2,
+   "amount": 66800
+  },
+  {
+   "order_id": 5011,
+   "order_date": "2024-11-23",
+   "region": "West",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 64350
+  },
+  {
+   "order_id": 5083,
+   "order_date": "2024-11-24",
+   "region": "North",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 45650
+  },
+  {
+   "order_id": 5155,
+   "order_date": "2024-11-26",
+   "region": "West",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 24150
+  },
+  {
+   "order_id": 5203,
+   "order_date": "2024-11-27",
+   "region": "West",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 30250
+  },
+  {
+   "order_id": 5191,
+   "order_date": "2024-11-28",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 5150
+  },
+  {
+   "order_id": 5204,
+   "order_date": "2024-12-01",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 3,
+   "amount": 6450
+  },
+  {
+   "order_id": 5120,
+   "order_date": "2024-12-07",
+   "region": "East",
+   "product": "Monitor",
+   "quantity": 3,
+   "amount": 54000
+  },
+  {
+   "order_id": 5084,
+   "order_date": "2024-12-02",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 3,
+   "amount": 7200
+  },
+  {
+   "order_id": 5144,
+   "order_date": "2024-12-03",
+   "region": "North",
+   "product": "Laptop",
+   "quantity": 1,
+   "amount": 68300
+  },
+  {
+   "order_id": 5036,
+   "order_date": "2024-12-09",
+   "region": "West",
+   "product": "Headphones",
+   "quantity": 3,
+   "amount": 9750
+  },
+  {
+   "order_id": 5072,
+   "order_date": "2024-12-13",
+   "region": "West",
+   "product": "Phone",
+   "quantity": 1,
+   "amount": 21550
+  },
+  {
+   "order_id": 5180,
+   "order_date": "2024-12-15",
+   "region": "East",
+   "product": "Tablet",
+   "quantity": 3,
+   "amount": 66300
+  },
+  {
+   "order_id": 5192,
+   "order_date": "2024-12-17",
+   "region": "East",
+   "product": "Headphones",
+   "quantity": 1,
+   "amount": 2350
+  },
+  {
+   "order_id": 5024,
+   "order_date": "2024-12-21",
+   "region": "North",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 60100
+  },
+  {
+   "order_id": 5168,
+   "order_date": "2024-12-21",
+   "region": "West",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 30000
+  },
+  {
+   "order_id": 5132,
+   "order_date": "2024-12-24",
+   "region": "South",
+   "product": "Tablet",
+   "quantity": 3,
+   "amount": 73050
+  },
+  {
+   "order_id": 5156,
+   "order_date": "2024-12-24",
+   "region": "North",
+   "product": "Laptop",
+   "quantity": 3,
+   "amount": 185550
+  },
+  {
+   "order_id": 5060,
+   "order_date": "2024-12-25",
+   "region": "South",
+   "product": "Tablet",
+   "quantity": 1,
+   "amount": 22050
+  },
+  {
+   "order_id": 5096,
+   "order_date": "2024-12-26",
+   "region": "East",
+   "product": "Monitor",
+   "quantity": 1,
+   "amount": 9550
+  },
+  {
+   "order_id": 5108,
+   "order_date": "2024-12-26",
+   "region": "East",
+   "product": "Laptop",
+   "quantity": 2,
+   "amount": 98500
+  },
+  {
+   "order_id": 5012,
+   "order_date": "2024-12-27",
+   "region": "North",
+   "product": "Headphones",
+   "quantity": 2,
+   "amount": 9100
+  },
+  {
+   "order_id": 5048,
+   "order_date": "2024-12-28",
+   "region": "North",
+   "product": "Phone",
+   "quantity": 2,
+   "amount": 43800
+  }
+ ],
+ "value_checks": [
+  {
+   "label": "Total revenue 2024",
+   "expected": "11585000",
+   "tolerance": 1
+  },
+  {
+   "label": "Number of orders",
+   "expected": "213",
+   "tolerance": 0
+  },
+  {
+   "label": "Average order value",
+   "expected": "54389.67",
+   "tolerance": 0.01
+  },
+  {
+   "label": "Top product by revenue",
+   "expected": "Laptop",
+   "tolerance": 0
+  },
+  {
+   "label": "Top region by revenue",
+   "expected": "East",
+   "tolerance": 0
+  }
+ ]
+}

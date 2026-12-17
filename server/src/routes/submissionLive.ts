@@ -92,5 +92,6 @@ submissionLiveRouter.get('/faculty/submissions/:id', requireAuth, requireRole('f
     files: ((file_paths ?? []) as { name: string; size: number; mime: string }[]).map((f, index) => ({ index, name: f.name, size: f.size, mime: f.mime })),
     evidence: bundle ? { size_bytes, ms, ...bundleFacts(bundle_type, bundle) } : null,
     sql_check: checks?.sql ?? null,
+    excel_check: checks?.excel ?? null,
   });
 });

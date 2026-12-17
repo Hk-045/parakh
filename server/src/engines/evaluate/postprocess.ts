@@ -14,6 +14,8 @@ export interface EvidenceIndex {
   sheets: Record<string, true>;
   pages: number;
   samples: number;
+  /** Excel value-check labels that may be cited as { check } */
+  checks?: string[];
 }
 
 export interface PostprocessInput {
@@ -28,6 +30,11 @@ export interface PostprocessInput {
   cutRatio: number;
   /** SQL: the code check per question label (match | mismatch | error | dialect_error | empty) */
   questionStatus?: Record<string, string>;
+  /**
+   * Other things code found wrong, by citation key -> what is wrong:
+   * "check:Total revenue 2024", "cell:Calc!D12". Full marks while citing one = disagreement.
+   */
+  failedRefs?: Record<string, string>;
   /** false: a missing deployed URL is only a suggestion, never a flag */
   deploymentRequired?: boolean;
   /** Flags found by our own checks before the AI (e.g. dialect errors, missing required deployment) */
@@ -44,7 +51,7 @@ export const HEAVY_CUT = 0.3;
 
 /** Why a citation is not valid, or null if it points at something the evaluator saw. */
 export function evidenceProblem(e: Evidence, index: EvidenceIndex): string | null {
-  const used = [e.file !== undefined, e.question !== undefined, e.sheet !== undefined || e.cell !== undefined, e.page !== undefined, e.sample !== undefined].filter(Boolean).length;
+  const used = [e.file !== undefined, e.question !== undefined, e.sheet !== undefined || e.cell !== undefined, e.page !== undefined, e.sample !== undefined, e.check !== undefined].filter(Boolean).length;
   if (used === 0) return 'points at nothing';
   if (e.file !== undefined) {
     const last = index.files[e.file];
@@ -62,7 +69,42 @@ export function evidenceProblem(e: Evidence, index: EvidenceIndex): string | nul
   }
   if (e.page !== undefined) return e.page >= 1 && e.page <= index.pages ? null : `page ${e.page} does not exist`;
   if (e.sample !== undefined) return e.sample >= 1 && e.sample <= index.samples ? null : `sample ${e.sample} does not exist`;
+  if (e.check !== undefined) return (index.checks ?? []).some((c) => c.toLowerCase() === normCheck(e.check!)) ? null : `check "${e.check}" does not exist`;
   return null;
+}
+
+const normCell = (c: string) => c.replace(/\$/g, '').toUpperCase();
+const colNum = (ref: string) => ref.replace(/\d+$/, '').split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+const rowNum = (ref: string) => Number(ref.replace(/^[A-Z]+/, ''));
+/** Does "D2:D13" (or "D12") cover "D12"? */
+function covers(range: string, cell: string) {
+  const [a, b = a] = normCell(range).split(':');
+  const c = normCell(cell);
+  if (!/^[A-Z]+\d+$/.test(a) || !/^[A-Z]+\d+$/.test(b) || !/^[A-Z]+\d+$/.test(c)) return false;
+  return colNum(c) >= Math.min(colNum(a), colNum(b)) && colNum(c) <= Math.max(colNum(a), colNum(b)) && rowNum(c) >= Math.min(rowNum(a), rowNum(b)) && rowNum(c) <= Math.max(rowNum(a), rowNum(b));
+}
+
+/** A cited check label, as the facts list shows it: "Total revenue 2024 (expected 11585000) ✗" → "total revenue 2024". */
+function normCheck(label: string): string {
+  return label.replace(/\s*\(expected[^)]*\)/i, '').replace(/[\s✓✗⚠:.]+$/u, '').trim().toLowerCase();
+}
+
+/** What the code check found wrong in this citation, if anything. */
+function failedFor(e: Evidence, qs: Record<string, string>, refs: Record<string, string>): { ref: string; why: string }[] {
+  const out: { ref: string; why: string }[] = [];
+  if (e.question !== undefined && qs[e.question] && qs[e.question] !== 'match') out.push({ ref: e.question, why: 'does not match the expected output' });
+  if (e.check !== undefined) {
+    const k = Object.keys(refs).find((r) => r.toLowerCase() === `check:${normCheck(e.check!)}`);
+    if (k) out.push({ ref: e.check, why: refs[k] });
+  }
+  if (e.sheet && e.cell) {
+    for (const [k, why] of Object.entries(refs)) {
+      if (!k.startsWith('cell:')) continue;
+      const [sheet, cell] = k.slice(5).replace(/^'(.*)'!/, '$1!').split(/!(?=[^!]*$)/);
+      if (sheet.toLowerCase() === e.sheet.toLowerCase() && covers(e.cell, cell)) out.push({ ref: `${sheet}!${cell}`, why });
+    }
+  }
+  return out;
 }
 
 export function postprocess(input: PostprocessInput): StoredResult {
@@ -101,12 +143,13 @@ export function postprocess(input: PostprocessInput): StoredResult {
       confidence = 'low';
     }
     // Full marks while citing a question the code check found wrong: the AI and the code disagree.
-    const wrong = kept.filter((e) => e.question !== undefined && qs[e.question] && qs[e.question] !== 'match').map((e) => e.question!);
+    const wrong = kept.flatMap((e) => failedFor(e, qs, input.failedRefs ?? {}));
     if (marks === r.max_marks && wrong.length) {
-      const list = [...new Set(wrong)].join(', ');
+      const list = [...new Set(wrong.map((w) => w.ref))].join(', ');
       notes.push(`full marks, but the code check found ${list} wrong`);
       confidence = 'low';
-      flags.push({ type: 'ai_code_disagree', detail: `AI and code check disagree: "${r.name}" got full marks, but ${list} ${wrong.length === 1 ? 'does' : 'do'} not match the expected output.`, source: 'code' });
+      const why = [...new Set(wrong.map((w) => w.why))].join('; ');
+      flags.push({ type: 'ai_code_disagree', detail: `AI and code check disagree: "${r.name}" got full marks, but ${list}: ${why}.`, source: 'code' });
     }
     return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason: got.reason, evidence: kept, confidence, notes };
   });

@@ -1,76 +1,154 @@
 """Builds the sample student answers in samples/ (fictional data).
 Run: python samples/make_answer_samples.py   (needs openpyxl for the .xlsx files)
 
-- excel-sales-dashboard-good.xlsx         Data, Calc (formulas) and Dashboard sheets, 2 charts
-- excel-sales-dashboard-typed-number.xlsx same, but Calc!D12 is a typed number and only 1 chart
+- excel-sales-dashboard-good.xlsx         Data (cleaned sales_data.xlsx), Calc (formulas, cached results), Dashboard, 2 titled charts
+- excel-sales-dashboard-mistakes.xlsx     same, but Calc!D12 is a typed number, total revenue leaves out West, the bar chart has no title
 - notebook-churn-good.ipynb               all cells run, outputs saved
 - notebook-churn-with-error.ipynb         a KeyError traceback and two cells never run
 """
 import json
 import random
+import re
+import zipfile
 from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, LineChart, Reference
+from openpyxl.chart.series import SeriesLabel
+from openpyxl.formatting.rule import ColorScaleRule
 
 OUT = Path(__file__).parent
 REGIONS = ["North", "South", "East", "West"]
-MONTHS = ["2025-01", "2025-02", "2025-03", "2025-04", "2025-05", "2025-06"]
 
 
-def orders():
-    rnd = random.Random(7)
-    rows = []
-    for i in range(1, 121):
-        month = MONTHS[(i - 1) % 6]
-        rows.append([1000 + i, f"{month}-{rnd.randint(1, 28):02d}", REGIONS[rnd.randint(0, 3)], rnd.randint(2, 40) * 50])
-    return rows
+DATA = json.loads((OUT / "sales_data.json").read_text(encoding="utf-8"))  # from server: npx tsx src/scripts/make-samples.ts
+ORDERS = DATA["orders"]  # duplicates already removed
+MONTHS_2024 = [f"2024-{m:02d}" for m in range(1, 13)]
+PRODUCTS = ["Laptop", "Phone", "Tablet", "Monitor", "Headphones"]
 
 
-def excel(path: Path, typed_number: bool):
+def fill_cached_values(path: Path, values: dict):
+    """openpyxl saves formulas without results (<v></v>). Write the results in, as Excel would after
+    calculating, so a checker reading cached values sees real numbers. values: {sheet: {cell: value}}."""
+    with zipfile.ZipFile(path) as z:
+        files = {n: z.read(n) for n in z.namelist()}
+        wb = files["xl/workbook.xml"].decode()
+    names = re.findall(r'<sheet [^>]*name="([^"]+)"', wb)
+    for i, name in enumerate(names, start=1):
+        key = f"xl/worksheets/sheet{i}.xml"
+        xml = files[key].decode()
+        for ref, v in values.get(name, {}).items():
+            pat = re.compile(rf'<c r="{ref}"([^>]*)><f>(.*?)</f><v></v></c>')
+            if isinstance(v, str):
+                rep = lambda m: f'<c r="{ref}"{m.group(1)} t="str"><f>{m.group(2)}</f><v>{v}</v></c>'
+            else:
+                rep = lambda m: f'<c r="{ref}"{m.group(1)}><f>{m.group(2)}</f><v>{v}</v></c>'
+            xml, n = pat.subn(rep, xml)
+            assert n == 1, (name, ref)
+        files[key] = xml.encode()
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, b in files.items():
+            z.writestr(n, b)
+
+
+def excel(path: Path, mistakes: bool):
+    """Good: every KPI a formula, 2 titled charts. Mistakes: Calc!D12 typed, total misses West, an untitled chart."""
     wb = Workbook()
     data = wb.active
     data.title = "Data"
-    data.append(["order_id", "order_date", "region", "amount"])
-    for r in orders():
-        data.append(r)
+    data.append(["order_id", "order_date", "region", "product", "quantity", "amount"])
+    for o in ORDERS:
+        data.append([o["order_id"], o["order_date"], o["region"], o["product"], o["quantity"], o["amount"]])
     last = data.max_row
-
+    F = f"Data!$F$2:$F${last}"
+    cached = {"Calc": {}, "Dashboard": {}}
     calc = wb.create_sheet("Calc")
+    cv = cached["Calc"]
+
+    # Revenue grid: month x region (SUMIFS), totals per month and per region.
     calc.append(["Month", "North", "South", "East", "West", "Total"])
-    for i, m in enumerate(MONTHS, start=2):
+    grid = {}
+    for i, m in enumerate(MONTHS_2024, start=2):
         calc.cell(row=i, column=1, value=m)
         for j, reg in enumerate(REGIONS, start=2):
             col = calc.cell(row=1, column=j).column_letter
-            calc.cell(row=i, column=j, value=f'=SUMIFS(Data!$D$2:$D${last},Data!$C$2:$C${last},{col}$1,Data!$B$2:$B${last},$A{i}&"*")')
-        calc.cell(row=i, column=6, value=f"=SUM(B{i}:E{i})")
-    # KPI block: rows 10-13, values in column D.
-    calc["C10"], calc["D10"] = "KPI", "Value"
-    calc["C11"], calc["D11"] = "Total revenue", f"=SUM(Data!D2:D{last})"
-    calc["C12"], calc["D12"] = "Orders", f"=COUNTA(Data!A2:A{last})"
-    calc["C13"], calc["D13"] = "Average order value", "=ROUND(D11/D12,2)"
-    if typed_number:
-        calc["D12"] = 120  # typed in instead of =COUNTA(...)
+            ref = f"{col}{i}"
+            val = sum(o["amount"] for o in ORDERS if o["region"] == reg and o["order_date"].startswith(m))
+            grid[(m, reg)] = val
+            if mistakes and ref == "D12":
+                calc[ref] = val  # pasted as a typed number instead of the SUMIFS formula
+            else:
+                calc[ref] = f'=SUMIFS({F},Data!$C$2:$C${last},{col}$1,Data!$B$2:$B${last},$A{i}&"*")'
+                cv[ref] = val
+        calc[f"F{i}"] = f"=SUM(B{i}:E{i})"
+        cv[f"F{i}"] = sum(grid[(m, r)] for r in REGIONS)
+    calc["A14"] = "Total"
+    for j, reg in enumerate(REGIONS + ["Total"], start=2):
+        col = calc.cell(row=1, column=j).column_letter
+        calc[f"{col}14"] = f"=SUM({col}2:{col}13)"
+        cv[f"{col}14"] = sum(o["amount"] for o in ORDERS if reg == "Total" or o["region"] == reg)
+
+    # Revenue by product
+    calc["K1"], calc["L1"] = "Product", "Revenue"
+    by_product = {}
+    for i, prod in enumerate(PRODUCTS, start=2):
+        calc[f"K{i}"] = prod
+        calc[f"L{i}"] = f"=SUMIFS({F},Data!$D$2:$D${last},K{i})"
+        by_product[prod] = cv[f"L{i}"] = sum(o["amount"] for o in ORDERS if o["product"] == prod)
+
+    # KPI block
+    total = sum(o["amount"] for o in ORDERS)
+    n = len(ORDERS)
+    by_region = {r: cv[f"{calc.cell(row=1, column=j).column_letter}14"] for j, r in enumerate(REGIONS, start=2)}
+    calc["H1"], calc["I1"] = "KPI", "Value"
+    calc["H2"] = "Total revenue 2024"
+    if mistakes:
+        calc["I2"] = "=SUM(B14:D14)"  # West (E14) left out
+        cv["I2"] = sum(by_region[r] for r in ["North", "South", "East"])
+    else:
+        calc["I2"] = "=SUM(B14:E14)"
+        cv["I2"] = total
+    calc["H3"], calc["I3"] = "Number of orders", f"=COUNTA(Data!A2:A{last})"
+    cv["I3"] = n
+    calc["H4"], calc["I4"] = "Average order value", f"=ROUND(SUM({F})/I3,2)"
+    cv["I4"] = round(total / n, 2)
+    calc["H5"], calc["I5"] = "Top product by revenue", "=INDEX(K2:K6,MATCH(MAX(L2:L6),L2:L6,0))"
+    cv["I5"] = max(by_product, key=by_product.get)
+    calc["H6"], calc["I6"] = "Top region by revenue", "=INDEX(B1:E1,MATCH(MAX(B14:E14),B14:E14,0))"
+    cv["I6"] = max(by_region, key=by_region.get)
+    if not mistakes:
+        calc.conditional_formatting.add("F2:F13", ColorScaleRule(start_type="min", start_color="FFFFFF", end_type="max", end_color="63BE7B"))
 
     dash = wb.create_sheet("Dashboard")
-    dash["A1"] = "Sales dashboard, Jan-Jun 2025"
-    dash["A3"], dash["B3"] = "Total revenue", "=Calc!D11"
-    dash["A4"], dash["B4"] = "Orders", "=Calc!D12"
-    dash["A5"], dash["B5"] = "Average order value", "=Calc!D13"
-    dash["A7"] = "Insights: West grows fastest from March; East is flat; average order value is steady."
+    dv = cached["Dashboard"]
+    dash["A1"] = "Sales dashboard 2024"
+    for r, (label, src) in enumerate([("Total revenue", "I2"), ("Orders", "I3"), ("Average order value", "I4"), ("Top product", "I5")], start=3):
+        dash[f"A{r}"], dash[f"B{r}"] = label, f"=Calc!{src}"
+        dv[f"B{r}"] = cv[src]
+    top_month = max(MONTHS_2024, key=lambda m: cv[f"F{MONTHS_2024.index(m) + 2}"])
+    dash["A8"] = (
+        f"Insights: {cv['I6']} brings the most revenue; {top_month} was the best month; "
+        f"{cv['I5']}s make up {round(by_product[cv['I5']] / total * 100)}% of revenue."
+    )
 
     line = LineChart()
-    line.title = "Monthly revenue"
-    line.add_data(Reference(calc, min_col=6, min_row=1, max_row=7), titles_from_data=True)
-    line.set_categories(Reference(calc, min_col=1, min_row=2, max_row=7))
+    line.title = "Monthly revenue 2024"
+    line.y_axis.title = "Revenue (Rs)"
+    line.x_axis.title = "Month"
+    line.add_data(Reference(calc, min_col=6, min_row=1, max_row=13), titles_from_data=True)
+    line.set_categories(Reference(calc, min_col=1, min_row=2, max_row=13))
     dash.add_chart(line, "D3")
-    if not typed_number:
-        bar = BarChart()
+    bar = BarChart()
+    if not mistakes:
         bar.title = "Revenue by region"
-        bar.add_data(Reference(calc, min_col=2, max_col=5, min_row=1, max_row=7), titles_from_data=True)
-        bar.set_categories(Reference(calc, min_col=1, min_row=2, max_row=7))
-        dash.add_chart(bar, "D20")
+        bar.y_axis.title = "Revenue (Rs)"
+        bar.x_axis.title = "Region"
+    bar.add_data(Reference(calc, min_col=2, max_col=5, min_row=14, max_row=14), from_rows=True, titles_from_data=False)
+    bar.set_categories(Reference(calc, min_col=2, max_col=5, min_row=1, max_row=1))
+    bar.series[0].tx = SeriesLabel(v="Revenue 2024")
+    dash.add_chart(bar, "D20")
     wb.save(path)
+    fill_cached_values(path, cached)
 
 
 def cell(kind, src, outputs=None, n=None):
@@ -109,8 +187,8 @@ def notebook(path: Path, broken: bool):
     path.write_text(json.dumps(nb, indent=1), encoding="utf-8")
 
 
-excel(OUT / "excel-sales-dashboard-good.xlsx", typed_number=False)
-excel(OUT / "excel-sales-dashboard-typed-number.xlsx", typed_number=True)
+excel(OUT / "excel-sales-dashboard-good.xlsx", mistakes=False)
+excel(OUT / "excel-sales-dashboard-mistakes.xlsx", mistakes=True)
 notebook(OUT / "notebook-churn-good.ipynb", broken=False)
 notebook(OUT / "notebook-churn-with-error.ipynb", broken=True)
 print("written to", OUT)

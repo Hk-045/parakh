@@ -156,13 +156,21 @@ function TaskCard({ a }: { a: StudentAssignment }) {
       toast.error((e as Error).message)
     }
   }
+  async function dataset() {
+    try {
+      const blob = await apiBlob(`/student/assignments/${a.id}/dataset`)
+      downloadText(a.dataset ?? 'dataset.xlsx', blob)
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
   const isPdf = a.question_file?.mime === 'application/pdf'
   return (
     <section className="flex flex-col gap-2.5 rounded-xl border bg-card px-4 py-4 sm:px-5">
       <h2 className="text-[15px] font-semibold">Your task</h2>
       <p className="leading-relaxed whitespace-pre-line text-[#34403A]">{a.problem_statement}</p>
       {a.type_notes && <p className="text-meta leading-relaxed whitespace-pre-line">{a.type_notes}</p>}
-      {(a.question_file || a.submission_type === 'sql') && (
+      {(a.question_file || a.submission_type === 'sql' || a.dataset) && (
         <div className="flex flex-wrap gap-x-5 gap-y-2 pt-1">
           {a.question_file && (
             <button type="button" onClick={questionFile} disabled={opening} className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary hover:underline disabled:opacity-60">
@@ -173,6 +181,11 @@ function TaskCard({ a }: { a: StudentAssignment }) {
           {a.submission_type === 'sql' && (
             <button type="button" onClick={sampleData} className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary hover:underline">
               <Download className="size-3.5" /> Download sample data (.sql)
+            </button>
+          )}
+          {a.dataset && (
+            <button type="button" onClick={dataset} className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary hover:underline">
+              <Download className="size-3.5" /> Download dataset ({a.dataset})
             </button>
           )}
         </div>

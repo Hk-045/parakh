@@ -1,4 +1,5 @@
-// Fictional demo data. All names are invented; all emails use the fake domain parakh.demo.
+// Demo data. All emails use the fake domain parakh.demo. Most names are invented; a few demo accounts
+// carry names of real colleagues (see POSITIVE_ONLY_NAMES) and must only ever appear in positive roles.
 export const DEMO_DOMAIN = 'parakh.demo';
 
 export type Role = 'admin' | 'faculty' | 'student' | 'head';
@@ -24,17 +25,22 @@ export const COHORTS: Record<CohortKey, { name: string; domain: Domain; program:
 };
 
 // The 8 one-click demo accounts (CLAUDE.md §11). Emails and passwords never change; only display names.
-// Names match the screens in design/ (Prof. Neha Rao, Aarav Mehta, Riya Sharma, ...).
 export const DEMO_ACCOUNTS: SeedUser[] = [
-  { email: `admin@${DEMO_DOMAIN}`, name: 'Farah Siddiqui', role: 'admin', canLogin: true, cohorts: [] },
+  { email: `admin@${DEMO_DOMAIN}`, name: 'Kaiful Wara', role: 'admin', canLogin: true, cohorts: [] },
   { email: `faculty.a@${DEMO_DOMAIN}`, name: 'Prof. Neha Rao', role: 'faculty', canLogin: true, cohorts: ['ioi_da', 'ioi_ds'] },
-  { email: `faculty.b@${DEMO_DOMAIN}`, name: 'Vikram Joshi', role: 'faculty', canLogin: true, cohorts: ['skills_fsd', 'skills_genai'] },
-  { email: `student1@${DEMO_DOMAIN}`, name: 'Aarav Mehta', role: 'student', canLogin: true, cohorts: ['ioi_da', 'ioi_ds'] },
-  { email: `student2@${DEMO_DOMAIN}`, name: 'Meghna Barua', role: 'student', canLogin: true, cohorts: ['skills_fsd', 'skills_genai'] },
+  { email: `faculty.b@${DEMO_DOMAIN}`, name: 'Adfar Rasheed', role: 'faculty', canLogin: true, cohorts: ['skills_fsd', 'skills_genai'] },
+  { email: `student1@${DEMO_DOMAIN}`, name: 'Harish Kumar', role: 'student', canLogin: true, cohorts: ['ioi_da', 'ioi_ds'] },
+  { email: `student2@${DEMO_DOMAIN}`, name: 'Arman', role: 'student', canLogin: true, cohorts: ['skills_fsd', 'skills_genai'] },
   { email: `student3@${DEMO_DOMAIN}`, name: 'Riya Sharma', role: 'student', canLogin: true, cohorts: ['ioi_da'] },
   { email: `head.da@${DEMO_DOMAIN}`, name: 'Meera Krishnan', role: 'head', head_scope: 'domain', head_domain: 'DA', canLogin: true, cohorts: [] },
-  { email: `head.org@${DEMO_DOMAIN}`, name: 'Anil Deshpande', role: 'head', head_scope: 'org', canLogin: true, cohorts: [] },
+  { email: `head.org@${DEMO_DOMAIN}`, name: 'Himanshu Shekhar', role: 'head', head_scope: 'org', canLogin: true, cohorts: [] },
 ];
+
+// Real colleagues' names. They must NEVER get a negative role in seed data: flagged / prompt injection,
+// at-risk, missing or late submission, the lowest score, or a rejected concern. Harish and Arman score
+// above average (about 7-9 out of 10). Negative roles go to fictional students (e.g. Kabir Sethi flagged,
+// Rohan Gupta and Sneha Pillai at-risk). Seed code checks this list.
+export const POSITIVE_ONLY_NAMES = ['Harish Kumar', 'Arman', 'Kaiful Wara', 'Himanshu Shekhar', 'Adfar Rasheed'];
 
 // Extra faculty who exist only as data (co-teach cohorts to show many-to-many).
 const EXTRA_FACULTY: SeedUser[] = [
@@ -47,7 +53,7 @@ const EXTRA_FACULTY: SeedUser[] = [
 // no duplicates, no real PW staff or celebrities. Index decides cohorts (see extraStudents).
 const STUDENT_NAMES = [
   // 0-11: IOI DA
-  'Kabir Singh', 'Ishita Verma', 'Dev Malhotra', 'Ananya Bhattacharya', 'Rahul Deshmukh', 'Lavanya Subramanian',
+  'Kabir Sethi', 'Ishita Verma', 'Dev Malhotra', 'Ananya Bhattacharya', 'Rahul Deshmukh', 'Lavanya Subramanian',
   'Harpreet Kaur', 'Nikhil Reddy', 'Sana Shaikh', 'Aditya Hegde', 'Priyanka Das', 'Manish Yadav',
   // 12-15: IOI DA + DS
   'Shreya Kulkarni', 'Faizan Ahmed', 'Divya Nambiar', 'Tenzin Norbu',

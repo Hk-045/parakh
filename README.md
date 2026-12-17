@@ -26,3 +26,27 @@ npm run db:check-rls -w server   # proves anon key is blocked on every table and
 ```
 
 `DATABASE_URL` is the Supabase "Session pooler" connection string. `SUPABASE_SERVICE_ROLE_KEY` must be the **secret** key (`sb_secret_…`), never the publishable one.
+
+## Demo data
+
+```
+npm run seed -w server               # creates/resets demo users, cohorts and memberships
+npm run test:reset-safety -w server  # proves reset never touches real users or real data
+```
+
+Reset touches only demo data: profiles/cohorts/assignments with `is_demo = true` and anything created by a demo account. Real users and their data are never changed.
+
+### Demo accounts (all use the shared demo password, `DEMO_PASSWORD`)
+
+| Role | Email | Name | Cohorts |
+|---|---|---|---|
+| Admin | admin@parakh.demo | Neha Kapoor | all (admin) |
+| Faculty A | faculty.a@parakh.demo | Dr. Kavya Iyer | IOI DA, IOI DS |
+| Faculty B | faculty.b@parakh.demo | Rohan Mehta | Skills FSD, Skills GenAI |
+| Student 1 | student1@parakh.demo | Aditi Verma | IOI DA, IOI DS |
+| Student 2 | student2@parakh.demo | Arjun Nair | Skills FSD, Skills GenAI |
+| Student 3 | student3@parakh.demo | Sneha Kulkarni | IOI DA |
+| Head (DA domain) | head.da@parakh.demo | Meera Joshi | DA cohorts |
+| Academic Head (org) | head.org@parakh.demo | Vikram Rao | everything |
+
+All names are fictional, and `parakh.demo` is not a real domain. The seed also adds 3 non-login faculty and 55 fictional students.

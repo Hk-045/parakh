@@ -176,7 +176,7 @@ Multi-part assignments, running code in a sandbox / live app tests, direct .pbix
 
 ## 16. Working rules
 - Build in small steps: one feature, test, commit AND push to GitHub (https://github.com/Hk-045/parakh), then the next. For big features, show a plan first.
-- Reset demo data touches ONLY demo data: rows marked `is_demo` (profiles, cohorts, assignments) and everything hanging off them, plus demo auth users. Real users and their data are never deleted or changed.
+- Reset demo data touches ONLY demo data: rows marked `is_demo` (profiles, cohorts, assignments) and everything hanging off them, plus demo auth users. Anything a demo account creates (users, cohorts, assignments) gets `is_demo = true`. Real users and their data are never deleted or changed. `npm run test:reset-safety -w server` proves this.
 - Keep the golden path working at all times; deploy at the end of every day.
 - Never put secrets in the frontend or in git.
 - Prefer simple, readable code over clever abstractions. This is a 4-day build.

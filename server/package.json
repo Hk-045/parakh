@@ -8,7 +8,9 @@
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "db:migrate": "tsx src/scripts/migrate.ts",
-    "db:check-rls": "tsx src/scripts/check-rls.ts"
+    "db:check-rls": "tsx src/scripts/check-rls.ts",
+    "seed": "tsx src/scripts/seed.ts",
+    "test:reset-safety": "tsx src/scripts/test-reset-safety.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

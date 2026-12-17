@@ -20,8 +20,18 @@ const schema = z.object({
   AI_EFFORT_DEFAULT: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
   /** Tests only: '1' replaces real AI calls with canned answers. Refused on Render. */
   AI_MOCK: z.enum(['0', '1']).default('0'),
-  /** 'off' = this process doesn't run the job worker (e.g. a second local server). */
-  WORKER: z.enum(['on', 'off']).default('on'),
+  /**
+   * Run the job worker in this process. Default: on for Render, off locally (local and live share
+   * one database, and a local worker would take live jobs).
+   */
+  WORKER_ENABLED: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => (v === undefined ? !!process.env.RENDER : v === 'true')),
+  /** The job queue this server writes to and works on. Test servers use their own ('test'). */
+  JOB_QUEUE: z.string().regex(/^[a-z0-9_-]{1,32}$/).default('main'),
+  /** AI spend per day (USD, all tasks). Past it, new evaluations wait until the next day. */
+  AI_DAILY_BUDGET_USD: z.coerce.number().min(0).default(10),
   GITHUB_TOKEN: z.string().min(1),
   DEMO_PASSWORD: z.string().min(8),
   // Comma-separated list of allowed browser origins

@@ -25,7 +25,7 @@ export async function runIngest(submissionId: string): Promise<{ type: string; s
     rows: [s],
   } = await pool.query(
     `select s.id, s.type, s.github_url, s.deployed_url, s.commit_sha, s.file_paths, s.text_answer, s.sql_answers, s.insights_text,
-            s.sample_outputs, s.status, s.assignment_id, a.sql_schema
+            s.sample_outputs, s.status, s.is_latest, s.assignment_id, a.sql_schema
        from public.submissions s join public.assignments a on a.id = s.assignment_id
       where s.id = $1`,
     [submissionId],
@@ -110,7 +110,16 @@ export async function runIngest(submissionId: string): Promise<{ type: string; s
   try {
     await db.query('begin');
     await db.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'ingest_done', $2, 'success')`, [s.id, 'Your work was read. Ready for evaluation.']);
-    await db.query(`update public.submissions set status = 'ready_for_evaluation', manual_review_reason = null where id = $1 and status = 'processing'`, [s.id]);
+    const upd = await db.query(`update public.submissions set status = 'ready_for_evaluation', manual_review_reason = null where id = $1 and status = 'processing'`, [s.id]);
+    // Next step: the evaluate job, on the same queue as the ingest job (test servers use their own queue).
+    if (upd.rowCount && s.is_latest) {
+      await db.query(
+        `insert into public.jobs (submission_id, kind, queue)
+         select $1, 'evaluate', coalesce((select queue from public.jobs where submission_id = $1 and kind = 'ingest' order by created_at desc limit 1), 'main')
+          where not exists (select 1 from public.jobs where submission_id = $1 and kind = 'evaluate' and status in ('queued', 'running'))`,
+        [s.id],
+      );
+    }
     await db.query('commit');
   } catch (e) {
     await db.query('rollback');

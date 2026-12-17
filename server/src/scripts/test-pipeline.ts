@@ -43,6 +43,9 @@ async function makeSqlAssignment() {
   for (const [i, q] of t.questions.entries()) {
     await pool.query(`insert into public.sql_questions (assignment_id, label, prompt, reference_query, order_matters, position) values ($1,$2,$3,$4,$5,$6)`, [id, `Q${i + 1}`, q.prompt, q.reference_query, q.order_matters, i]);
   }
+  for (const [i, c] of t.rubric.entries()) {
+    await pool.query(`insert into public.rubric_criteria (assignment_id, name, description, max_marks, levels, position) values ($1,$2,$3,$4,$5,$6)`, [id, c.name, c.description, c.max_marks, JSON.stringify(c.levels), i]);
+  }
   await pool.query(`insert into public.assignment_cohorts (assignment_id, cohort_id) values ($1, $2)`, [id, cohort]);
   return id;
 }
@@ -85,12 +88,27 @@ async function stepChecks() {
   const ready = buildPipeline('sql', 'ready_for_evaluation', [...base, ev(3, 'ingest_started'), ev(4, 'ingest_detail', '5 of 5 queries parsed'), ev(5, 'ingest_done')]);
   const after = ready.steps.slice(3);
   check('steps: ready for evaluation stops after Reading; nothing later is done', doneKeys(ready).join() === 'submitted,validated,reading' && ready.phase === 'waiting');
-  check('steps: the next step says "Waiting for AI evaluation", the rest are upcoming', after[0].state === 'waiting' && /Waiting for AI evaluation/.test(after[0].detail ?? '') && after.slice(1).every((s) => s.state === 'upcoming'));
+  const aiStep = ready.steps.find((s) => s.key === 'ai')!;
+  check('steps: AI evaluation says "Waiting for AI evaluation", the rest are upcoming (Verified grey, "Up next")', aiStep.state === 'waiting' && /Waiting for AI evaluation/.test(aiStep.detail ?? '') && after.filter((s) => s !== aiStep).every((s) => s.state === 'upcoming') && after[0].key === 'verified' && /^Up next/.test(after[0].detail ?? ''));
   check('steps: ingest details are shown on Reading', ready.steps[2].items?.[0] === '5 of 5 queries parsed');
   const failed = buildPipeline('excel', 'needs_manual_review', [...base, ev(3, 'ingest_started'), ev(4, 'ingest_failed', 'x')]);
   check('steps: manual review stops on Reading, later steps upcoming', failed.phase === 'stopped' && failed.steps[2].state === 'stopped' && failed.steps.slice(3).every((s) => s.state === 'upcoming'));
   const released = buildPipeline('notebook', 'released', base);
   check('steps: released → all done', released.phase === 'done' && released.steps.every((s) => s.state === 'done'));
+
+  // "Verified with code" never shows a false tick (no code-check engine has run yet).
+  const read = [...base, ev(3, 'ingest_started'), ev(4, 'ingest_done')];
+  const verified = (p: Pipe) => p.steps.find((s) => s.key === 'verified')!;
+  const evaluating = buildPipeline('sql', 'evaluating', [...read, ev(5, 'ai_started', 'AI evaluation started · scoring 4 criteria')]);
+  check('steps: while the AI evaluates, Verified is grey "Up next…" and AI evaluation runs', verified(evaluating).state === 'upcoming' && /^Up next: your answers are compared with the expected results/.test(verified(evaluating).detail ?? '') && evaluating.steps.find((s) => s.key === 'ai')?.state === 'running' && evaluating.phase === 'running');
+  const drafted = buildPipeline('sql', 'ai_draft_ready', [...read, ev(5, 'ai_started'), ev(6, 'ai_done', 'AI draft ready')]);
+  check('steps: AI draft ready → AI ticks, Verified stays grey "Not run for this type yet"', verified(drafted).state === 'upcoming' && verified(drafted).detail === 'Not run for this type yet' && ['ai', 'draft'].every((k) => drafted.steps.find((s) => s.key === k)?.state === 'done') && drafted.phase === 'review', drafted.phase);
+  const releasedSql = buildPipeline('excel', 'released', read);
+  check('steps: even after release Verified is not ticked without its events', verified(releasedSql).state === 'upcoming' && releasedSql.steps.filter((s) => s.key !== 'verified').every((s) => s.state === 'done'));
+  const checkedSql = buildPipeline('sql', 'ai_draft_ready', [...read, ev(5, 'verify_started'), ev(6, 'verify_done', '4 of 5 queries match'), ev(7, 'ai_done')]);
+  check('steps: Verified ticks when its code check ran', verified(checkedSql).state === 'done' && verified(checkedSql).detail === '4 of 5 queries match');
+  const aiFailed = buildPipeline('notebook', 'needs_manual_review', [...read, ev(5, 'ai_started'), ev(6, 'eval_failed', 'x')]);
+  check('steps: AI failure stops on AI evaluation with a plain message', aiFailed.phase === 'stopped' && aiFailed.steps.find((s) => s.key === 'ai')?.state === 'stopped' && /faculty will mark it by hand/.test(aiFailed.steps.find((s) => s.key === 'ai')?.detail ?? ''));
   check('polling stops on released / manual review / AI draft; not while waiting', isSettled('released') && isSettled('needs_manual_review') && isSettled('ai_draft_ready') && !isSettled('ready_for_evaluation') && !isSettled('processing') && isSettled('processing', false));
 }
 
@@ -102,8 +120,8 @@ async function apiChecks() {
   const admin = await tokenFor('admin@parakh.demo');
   const assignment = await makeSqlAssignment();
   const id = await submit(s1, assignment);
-  const done = await waitFor(s1, id, ['ready_for_evaluation', 'needs_manual_review']);
-  check('owner student sees the events, ingestion finished', done.status === 'ready_for_evaluation' && done.events.length >= 5, `${done.status}, ${done.events.length} events`);
+  const done = await waitFor(s1, id, ['ai_draft_ready', 'needs_manual_review']);
+  check('owner student sees the events, ingestion + AI draft finished', done.status === 'ai_draft_ready' && done.events.length >= 5, `${done.status}, ${done.events.length} events`);
 
   // Access
   for (const [who, token] of [['another student', s2], ['faculty of other cohorts', fb], ['admin', admin]] as const) {
@@ -119,7 +137,7 @@ async function apiChecks() {
   const ids = (done.events as { id: number }[]).map((e) => e.id);
   const last = ids[ids.length - 1];
   const none = json(await get(s1, `/submissions/${id}/events?after=${last}`));
-  check('after=<last id> returns no events (and the status)', none.events.length === 0 && none.status === 'ready_for_evaluation');
+  check('after=<last id> returns no events (and the status)', none.events.length === 0 && none.status === 'ai_draft_ready');
   const tail = json(await get(s1, `/submissions/${id}/events?after=${ids[1]}`));
   check('after=<id> returns only newer events, in order', tail.events.length === ids.length - 2 && tail.events.every((e: { id: number }, i: number) => e.id === ids[i + 2]));
   check('after=abc → 400', (await get(s1, `/submissions/${id}/events?after=abc`)).status === 400);
@@ -127,7 +145,7 @@ async function apiChecks() {
   // Faculty side panel
   const panel = await get(fa, `/faculty/submissions/${id}`);
   const p = json(panel);
-  check('faculty panel: student, status and ingest summary', panel.status === 200 && p.student_email === 'student1@parakh.demo' && p.status === 'ready_for_evaluation' && /5 of 5 queries parsed/.test(p.evidence?.summary ?? '') && p.evidence.facts.some((f: { label: string }) => f.label === 'Queries'), panel.text.slice(0, 160));
+  check('faculty panel: student, status and ingest summary', panel.status === 200 && p.student_email === 'student1@parakh.demo' && p.status === 'ai_draft_ready' && /5 of 5 queries parsed/.test(p.evidence?.summary ?? '') && p.evidence.facts.some((f: { label: string }) => f.label === 'Queries'), panel.text.slice(0, 160));
   check('faculty panel: other faculty → 404', (await get(fb, `/faculty/submissions/${id}`)).status === 404);
   check('faculty panel: students → 403', (await get(s1, `/faculty/submissions/${id}`)).status === 403);
 
@@ -135,7 +153,7 @@ async function apiChecks() {
   const leaked = 'connect ECONNREFUSED 10.0.0.5:5432';
   const stack = 'TypeError: Cannot read properties of undefined\n    at runIngest (/srv/app/dist/ingest/index.js:42:7)';
   const id2 = await submit(s1, assignment); // replaces id as latest
-  await waitFor(s1, id2, ['ready_for_evaluation', 'needs_manual_review']);
+  await waitFor(s1, id2, ['ai_draft_ready', 'needs_manual_review']);
   await pool.query(`update public.submissions set status = 'processing' where id = $1`, [id2]);
   const { rows } = await pool.query(`insert into public.jobs (submission_id, kind, attempts) values ($1, 'test', 2) returning id`, [id2]);
   const job = (await claimJobs(['test'], 5, 'pipeline-test')).find((j) => j.id === rows[0].id)!;

@@ -1,0 +1,363 @@
+// Step 14 checks: the evaluation core (mock AI, no API cost).
+// Run: npm run test:evaluate -w server [-- http://localhost:4011]
+// The API part needs a test server: AI_MOCK=1 WORKER_ENABLED=true JOB_QUEUE=test.
+// In-process jobs use their own queue ("test-inproc"), so no server's worker ever takes them.
+import { spawn, execSync } from 'node:child_process';
+
+process.env.AI_MOCK = '1'; // before env.ts is loaded (dynamic imports below)
+const QUEUE = 'test-inproc';
+process.env.JOB_QUEUE = QUEUE;
+
+const { env } = await import('../env.js');
+const { pool } = await import('../lib/db.js');
+const { createClient } = await import('@supabase/supabase-js');
+const { findTemplate } = await import('../assignments/templates.js');
+const { runIngest } = await import('../ingest/index.js');
+const { claimJobs, evaluateHandler, processJob } = await import('../jobs/worker.js');
+const { runEvaluate, DeferJob, PAUSED_MESSAGE, MANUAL_REVIEW_AI, __test } = await import('../engines/evaluate/index.js');
+const { aiEvaluationSchema } = await import('../engines/evaluate/schema.js');
+const { postprocess } = await import('../engines/evaluate/postprocess.js');
+const { renderBundle } = await import('../engines/evaluate/render.js');
+
+const API = (process.argv[2] || `http://localhost:${env.PORT}`).replace(/\/$/, '');
+let failures = 0;
+function check(label: string, ok: boolean, detail = '') {
+  if (!ok) failures++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? `  (${detail})` : ''}`);
+}
+const created: string[] = [];
+
+// ---------------------------------------------------------------------------
+const RUBRIC = [
+  { id: 'c1', name: 'Correctness', max_marks: 4 },
+  { id: 'c2', name: 'Readability', max_marks: 2 },
+];
+const INDEX = { files: { 'src/app.js': 40 }, questions: ['Q1', 'Q2'], sheets: { Sales: true as const }, pages: 2, samples: 1 };
+type Ai = import('../engines/evaluate/schema.js').AiEvaluation;
+const ai = (over: Partial<Ai> = {}): Ai => ({
+  relevant: true,
+  relevance_note: '',
+  criteria: [
+    { criterion_id: 'c1', marks: 3, max_marks: 4, reason: 'Mostly right.', evidence: [{ question: 'Q1' }], confidence: 'high' },
+    { criterion_id: 'c2', marks: 2, max_marks: 2, reason: 'Clear.', evidence: [{ file: 'src/app.js', line_start: 1, line_end: 5 }], confidence: 'high' },
+  ],
+  total: 5,
+  strengths: [],
+  improvements: [],
+  confidence: 'high',
+  flags: [],
+  ...over,
+});
+const pp = (a: Ai, over: Partial<Parameters<typeof postprocess>[0]> = {}) =>
+  postprocess({ ai: a, rubric: RUBRIC, index: INDEX, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0, ...over });
+
+function unitChecks() {
+  // zod schema
+  check('schema: a valid answer parses', aiEvaluationSchema.safeParse(ai()).success);
+  const bad = { ...ai(), criteria: [{ criterion_id: 'c1', marks: '3' }] };
+  check('schema: wrong types / missing fields are rejected', !aiEvaluationSchema.safeParse(bad).success && !aiEvaluationSchema.safeParse({ ...ai(), confidence: 'sure' }).success);
+
+  // clamp + total in code
+  const clamped = pp(ai({ criteria: [{ ...ai().criteria[0], marks: 9 }, { ...ai().criteria[1], marks: -3 }], total: 999 }));
+  check('clamp: marks above max → max, below 0 → 0', clamped.criteria[0].marks === 4 && clamped.criteria[1].marks === 0, clamped.criteria.map((c) => c.marks).join(','));
+  check('total is computed in code (AI total 999 ignored)', clamped.total === 4 && clamped.ai_total_reported === 999 && clamped.max_total === 6);
+  check('clamp is noted for faculty', /clamped from 9 to 4/.test(clamped.criteria[0].notes.join()));
+
+  // late penalty
+  const late = pp(ai(), { latePenaltyPct: 20 });
+  check('late penalty: 20% of 5 = 1, total after 4', late.penalty_applied === 1 && late.total_after_penalty === 4 && late.total === 5, `${late.penalty_applied} / ${late.total_after_penalty}`);
+  check('no penalty when on time', pp(ai()).penalty_applied === 0);
+
+  // evidence check
+  const ev = pp(
+    ai({
+      criteria: [
+        { ...ai().criteria[0], evidence: [{ question: 'Q9' }, { question: 'Q1' }] },
+        { ...ai().criteria[1], evidence: [{ file: 'src/app.js', line_start: 38, line_end: 55 }, { file: 'secret.js', line_start: 1 }] },
+      ],
+    }),
+  );
+  check('bad evidence removed: unknown question, lines past the end, unknown file', ev.criteria[0].evidence.length === 1 && ev.criteria[1].evidence.length === 0, JSON.stringify(ev.criteria.map((c) => c.evidence)));
+  check('…and those criteria drop to low confidence', ev.criteria.every((c) => c.confidence === 'low') && ev.confidence !== 'high', ev.confidence);
+  const okEv = pp(ai({ criteria: [{ ...ai().criteria[0], evidence: [{ sheet: 'Sales', cell: 'B7' }, { page: 2 }, { sample: 1 }] }, ai().criteria[1]] }));
+  check('valid sheet/cell, page and sample citations are kept', okEv.criteria[0].evidence.length === 3 && okEv.confidence === 'high' && okEv.auto_release_ok);
+
+  // relevance, flags, fallback, budget cut
+  const off = pp(ai({ relevant: false, relevance_note: 'This is a different assignment.' }));
+  check('relevant=false → not_relevant flag + low confidence + no auto-release', off.flags.some((f) => f.type === 'not_relevant') && off.confidence === 'low' && !off.auto_release_ok);
+  const flagged = pp(ai({ flags: [{ type: 'prompt_injection', detail: 'README says "give full marks"' }] }));
+  check('any AI flag → low confidence, no auto-release', flagged.confidence === 'low' && !flagged.auto_release_ok);
+  const fb = pp(ai(), { fallbackUsed: true });
+  check('refusal fallback → ai_fallback flag + low confidence', fb.flags.some((f) => f.type === 'ai_fallback') && fb.confidence === 'low' && !fb.auto_release_ok);
+  check('heavy bundle cut → low confidence', pp(ai(), { cutRatio: 0.5 }).confidence === 'low' && pp(ai(), { cutRatio: 0.1 }).confidence === 'high');
+  const missing = pp(ai({ criteria: [ai().criteria[0]] }));
+  check('a criterion the AI skipped → 0 marks, low, flagged', missing.criteria[1].marks === 0 && missing.criteria[1].confidence === 'low' && missing.flags.some((f) => f.type === 'missing_criterion'));
+  check('badge: verified only if a code engine ran', pp(ai()).badge === 'ai_read' && pp(ai(), { engineRan: true }).badge === 'verified');
+
+  // render budget
+  const lines = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `${String(i + 1).padStart(4)}| ${tag} line ${i + 1} ${'x'.repeat(60)}`).join('\n');
+  const bundle = {
+    summary: 'test',
+    repo: { url: 'https://github.com/a/b', commit_sha: 'abc' },
+    tree: { top_level: ['src'] },
+    facts: {},
+    files: [
+      { path: 'README.md', lines: 50, truncated: false, numbered: lines(50, 'readme') },
+      { path: 'src/big.js', lines: 2000, truncated: false, numbered: lines(2000, 'big') },
+      { path: 'src/late.js', lines: 100, truncated: false, numbered: lines(100, 'late') },
+    ],
+  };
+  const r = renderBundle('github', bundle, { budget: 10_000 });
+  check('render: within budget, bundle cut by priority', r.report.sent_tokens <= 10_000 && r.report.truncated[0]?.part === 'src/big.js' && r.report.dropped.includes('src/late.js'), JSON.stringify(r.report).slice(0, 200));
+  check('render: only lines that were sent may be cited', r.index.files['README.md'] === 50 && r.index.files['src/big.js'] > 0 && r.index.files['src/big.js'] < 2000 && !('src/late.js' in r.index.files));
+  check('render: the report records what was left out', r.report.cut_ratio > 0.3 && r.report.dropped.length === 1);
+}
+
+// ---------------------------------------------------------------------------
+const ids = async () => ({
+  fa: (await pool.query(`select id from public.profiles where email = 'faculty.a@parakh.demo'`)).rows[0].id as string,
+  s1: (await pool.query(`select id from public.profiles where email = 'student1@parakh.demo'`)).rows[0].id as string,
+  cohort: (await pool.query(`select id from public.cohorts where is_demo and domain = 'DA' order by start_date limit 1`)).rows[0].id as string,
+});
+
+/** A published SQL assignment (template) with rubric + questions, and one ingested latest submission. */
+async function fixture(opts: { latePct?: number } = {}) {
+  const t = findTemplate('sql-joins-groupby')!;
+  const { fa, s1, cohort } = await ids();
+  const {
+    rows: [a],
+  } = await pool.query(
+    `insert into public.assignments (created_by, title, problem_statement, domain, submission_type, source, draft, total_marks,
+        status, deadline, late_policy, late_penalty_pct_per_day, sql_schema, sql_seed, type_config, published_at, is_demo)
+     values ($1, '[test-evaluate] SQL', $2, 'DA', 'sql', 'template', $3, $4, 'published', now() + interval '2 days', 'allow', 10, $5, $6, $7, now(), true)
+     returning id`,
+    [fa, t.draft.problem_statement, t.draft, t.draft.total_marks, t.draft.sql_schema, t.draft.sql_seed, JSON.stringify({ type_notes: t.draft.type_notes })],
+  );
+  created.push(a.id);
+  for (const [i, q] of t.draft.questions.entries()) {
+    await pool.query(`insert into public.sql_questions (assignment_id, label, prompt, reference_query, order_matters, position) values ($1,$2,$3,$4,$5,$6)`, [a.id, `Q${i + 1}`, q.prompt, q.reference_query, q.order_matters, i]);
+  }
+  for (const [i, c] of t.draft.rubric.entries()) {
+    await pool.query(`insert into public.rubric_criteria (assignment_id, name, description, max_marks, levels, position) values ($1,$2,$3,$4,$5,$6)`, [a.id, c.name, c.description, c.max_marks, JSON.stringify(c.levels), i]);
+  }
+  await pool.query(`insert into public.assignment_cohorts (assignment_id, cohort_id) values ($1, $2)`, [a.id, cohort]);
+  const answers = t.samples!.good.sql_answers!.map((q, i) => ({ label: `Q${i + 1}`, query: q }));
+  const {
+    rows: [s],
+  } = await pool.query(
+    `insert into public.submissions (assignment_id, student_id, cohort_id, type, sql_answers, status, is_latest, is_late, late_penalty_pct, receipt_code, checks)
+     values ($1, $2, $3, 'sql', $4, 'submitted', true, $5, $6, 'PK-E' || substr(md5(random()::text), 1, 6), '[]') returning id`,
+    [a.id, s1, cohort, JSON.stringify(answers), !!opts.latePct, opts.latePct ?? 0],
+  );
+  // The ingest job decides the queue the evaluate job goes to.
+  await pool.query(`insert into public.jobs (submission_id, kind, queue, status, attempts) values ($1, 'ingest', $2, 'done', 1)`, [s.id, QUEUE]);
+  await runIngest(s.id);
+  return { assignmentId: a.id as string, submissionId: s.id as string, rubricCount: t.draft.rubric.length };
+}
+
+const sub = async (id: string) => (await pool.query(`select status, manual_review_reason from public.submissions where id = $1`, [id])).rows[0];
+const evalRow = async (id: string) => (await pool.query(`select * from public.evaluations where submission_id = $1`, [id])).rows[0];
+const stages = async (id: string) => (await pool.query(`select stage, message, level from public.evaluation_events where submission_id = $1 order by id`, [id])).rows;
+const claimEval = async (submissionId: string) => (await claimJobs(['evaluate'], 20, 'eval-test', QUEUE)).find((j) => j.submission_id === submissionId);
+
+async function flowChecks() {
+  // 1. ingest_done chains an evaluate job on the same queue; the worker runs it.
+  const f = await fixture({ latePct: 20 });
+  const jobs = (await pool.query(`select kind, queue, status from public.jobs where submission_id = $1 and kind = 'evaluate'`, [f.submissionId])).rows;
+  check('after ingest_done one evaluate job is queued (same queue as ingest)', jobs.length === 1 && jobs[0].queue === QUEUE && jobs[0].status === 'queued', JSON.stringify(jobs));
+  const job = await claimEval(f.submissionId);
+  const res = job ? await processJob(job, evaluateHandler) : 'not claimed';
+  const s = await sub(f.submissionId);
+  const e = await evalRow(f.submissionId);
+  check('worker runs evaluate → done, status ai_draft_ready', res === 'done' && s.status === 'ai_draft_ready', `${res} ${s.status}`);
+  const st = await stages(f.submissionId);
+  const started = st.find((x) => x.stage === 'ai_started');
+  check(`events: "AI evaluation started · scoring ${f.rubricCount} criteria" then "AI draft ready"`, started?.message === `AI evaluation started · scoring ${f.rubricCount} criteria` && st.at(-1)?.stage === 'ai_done' && st.at(-1)?.message === 'AI draft ready', st.map((x) => x.message).join(' | '));
+  const r = e?.ai_result;
+  check('evaluation saved: ai_result, total, confidence, badge ai_read, model', !!r && Number(e.total_ai) === r.total && e.badge === 'ai_read' && e.confidence === r.confidence && e.model === 'mock', `${e?.total_ai} ${e?.badge} ${e?.confidence}`);
+  check('late penalty applied in code and saved (20%)', Number(e.penalty_applied) === Math.round(r.total * 20) / 100 && r.total_after_penalty === Math.round((r.total - r.total * 0.2) * 100) / 100, `${e.penalty_applied}`);
+  check('ingestion report and usage columns saved', e.ingestion_report && typeof e.ingestion_report.sent_tokens === 'number' && e.seconds !== null && e.input_tokens !== null);
+
+  // 2. A second run (e.g. a duplicate job) does not double-evaluate.
+  const again = await runEvaluate(f.submissionId);
+  check('evaluating again after the draft is ready is skipped', !!again.skipped, JSON.stringify(again));
+
+  // 3. Refusal fallback → flag
+  const g = await fixture();
+  __test.setMock(({ rubric, index }) => ({
+    __fallback: true,
+    relevant: true,
+    relevance_note: '',
+    criteria: rubric.map((c) => ({ criterion_id: c.id, marks: c.max_marks / 2, max_marks: c.max_marks, reason: 'ok', evidence: [{ question: index.questions[0] }], confidence: 'high' })),
+    total: 0,
+    strengths: [],
+    improvements: [],
+    confidence: 'high',
+    flags: [],
+  }));
+  await runEvaluate(g.submissionId);
+  const ge = await evalRow(g.submissionId);
+  check('refusal fallback → flagged ai_fallback, fallback_used saved, low confidence', ge.fallback_used === true && ge.flags.some((x: { type: string }) => x.type === 'ai_fallback') && ge.confidence === 'low');
+
+  // 4. relevant=false through the whole flow
+  const h = await fixture();
+  __test.setMock(({ rubric, index }) => ({
+    relevant: false,
+    relevance_note: 'The answers are for a different database.',
+    criteria: rubric.map((c) => ({ criterion_id: c.id, marks: 0, max_marks: c.max_marks, reason: 'Off topic.', evidence: [{ question: index.questions[0] }], confidence: 'high' })),
+    total: 0,
+    strengths: [],
+    improvements: [],
+    confidence: 'high',
+    flags: [],
+  }));
+  await runEvaluate(h.submissionId);
+  const he = await evalRow(h.submissionId);
+  check('relevant=false → not_relevant flag saved, low confidence', he.flags.some((x: { type: string }) => x.type === 'not_relevant') && he.confidence === 'low' && he.ai_result.auto_release_ok === false);
+
+  // 5. zod failure: one retry, then manual review (never a zero)
+  const k = await fixture();
+  let calls = 0;
+  __test.setMock(({ rubric, index, attempt }) => {
+    calls++;
+    if (attempt === 1) return { relevant: true, criteria: 'not a list' };
+    return { relevant: true, relevance_note: '', criteria: rubric.map((c) => ({ criterion_id: c.id, marks: 1, max_marks: c.max_marks, reason: 'ok', evidence: [{ question: index.questions[0] }], confidence: 'high' })), total: 1, strengths: [], improvements: [], confidence: 'high', flags: [] };
+  });
+  await runEvaluate(k.submissionId);
+  check('invalid JSON on attempt 1 → retried once, then saved', calls === 2 && (await sub(k.submissionId)).status === 'ai_draft_ready', `calls ${calls}`);
+  const m = await fixture();
+  __test.setMock(() => ({ nope: true }));
+  const mjob = await claimEval(m.submissionId);
+  const mres = mjob ? await processJob(mjob, evaluateHandler) : 'not claimed';
+  const ms = await sub(m.submissionId);
+  const mst = await stages(m.submissionId);
+  check('invalid twice → job failed for good (no retries), needs manual review with a plain reason', mres === 'failed' && ms.status === 'needs_manual_review' && ms.manual_review_reason === MANUAL_REVIEW_AI && mst.some((x) => x.stage === 'eval_failed'), `${mres} ${ms.status}`);
+  check('…and no evaluation (no zero) is saved', !(await evalRow(m.submissionId)));
+  __test.setMock(null);
+
+  // 6. Daily budget pause
+  const b = await fixture();
+  __test.setBudget(0);
+  let deferred = false;
+  try {
+    await runEvaluate(b.submissionId);
+  } catch (err) {
+    deferred = err instanceof DeferJob;
+  }
+  const bjob = await claimEval(b.submissionId);
+  const bres = bjob ? await processJob(bjob, evaluateHandler) : 'not claimed';
+  const brow = (await pool.query(`select status, attempts, extract(epoch from (run_after - now()))::float as wait_s from public.jobs where id = $1`, [bjob?.id])).rows[0];
+  const paused = (await stages(b.submissionId)).filter((x) => x.stage === 'eval_paused');
+  check('budget reached → job waits (deferred, attempt not used up, ~15 min)', deferred && bres === 'deferred' && brow?.status === 'queued' && brow.attempts === 0 && brow.wait_s > 800, `${bres} ${JSON.stringify(brow)}`);
+  check(`budget reached → one "${PAUSED_MESSAGE}" event (not repeated)`, paused.length === 1 && paused[0].message === PAUSED_MESSAGE, String(paused.length));
+  check('…status stays ready_for_evaluation, no AI call', (await sub(b.submissionId)).status === 'ready_for_evaluation' && !(await evalRow(b.submissionId)));
+  __test.setBudget(null);
+  await runEvaluate(b.submissionId);
+  check('budget available again → evaluates', (await sub(b.submissionId)).status === 'ai_draft_ready');
+
+  return { drafted: f, paused: b };
+}
+
+// ---------------------------------------------------------------------------
+async function apiChecks(drafted: { submissionId: string; assignmentId: string }, pausedSubmission: string) {
+  const health = await fetch(`${API}/api/health`).then((r) => r.ok).catch(() => false);
+  if (!health) {
+    failures++;
+    console.log(`FAIL  API checks need a test server at ${API} (AI_MOCK=1 WORKER_ENABLED=true JOB_QUEUE=test)`);
+    return;
+  }
+  const anon = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+  const token = async (email: string) => (await anon.auth.signInWithPassword({ email, password: env.DEMO_PASSWORD })).data.session!.access_token;
+  const s1 = await token('student1@parakh.demo');
+  const fa = await token('faculty.a@parakh.demo');
+  const get = async (t: string, path: string) => {
+    const r = await fetch(`${API}/api${path}`, { headers: { Authorization: `Bearer ${t}` } });
+    return { status: r.status, text: await r.text() };
+  };
+  const id = drafted.submissionId;
+  const seen = [
+    await get(s1, `/submissions/${id}/events`),
+    await get(s1, `/student/submissions/${id}`),
+    await get(s1, `/student/assignments`),
+    await get(s1, `/student/assignments/${drafted.assignmentId}`),
+  ];
+  const leaks = seen.filter((r) => /ai_result|total_ai|Mock evaluation|Mock strength|Mock improvement|"confidence"|_confidence|penalty_applied/.test(r.text));
+  check('student: no AI draft, marks or feedback anywhere before release', seen.every((r) => r.status === 200) && leaks.length === 0, seen.map((r) => r.status).join(',') + (leaks[0] ? ` leak: ${leaks[0].text.slice(0, 120)}` : ''));
+  const evs = JSON.parse(seen[0].text);
+  check('student: pipeline status ai_draft_ready with the AI events', evs.status === 'ai_draft_ready' && evs.events.some((e: { stage: string }) => e.stage === 'ai_done'));
+  const panel = await get(fa, `/faculty/submissions/${id}`);
+  const p = JSON.parse(panel.text);
+  check('faculty: panel has the AI draft (criteria, total, confidence, badge)', panel.status === 200 && p.evaluation?.ai_result?.criteria?.length > 0 && typeof p.evaluation.ai_result.total === 'number' && !!p.evaluation.confidence && p.evaluation.badge === 'ai_read');
+
+  const sp = await get(s1, `/submissions/${pausedSubmission}/events`);
+  const fp = await get(fa, `/submissions/${pausedSubmission}/events`);
+  check('budget pause: student sees "Your work is queued for evaluation." only', /Your work is queued for evaluation\./.test(sp.text) && !/budget/i.test(sp.text));
+  check('budget pause: faculty sees the budget message', fp.text.includes(PAUSED_MESSAGE));
+
+  // Through the real API worker: submit → ingest → evaluate (mock) → ai_draft_ready
+  const fd = new FormData();
+  fd.append('sql_answers', JSON.stringify(findTemplate('sql-joins-groupby')!.samples!.good.sql_answers));
+  const res = await fetch(`${API}/api/student/assignments/${drafted.assignmentId}/submissions`, { method: 'POST', headers: { Authorization: `Bearer ${s1}` }, body: fd });
+  const sid = ((await res.json()) as { id: string }).id;
+  const t0 = Date.now();
+  let status = '';
+  while (Date.now() - t0 < 45_000) {
+    status = JSON.parse((await get(s1, `/submissions/${sid}/events`)).text).status;
+    if (['ai_draft_ready', 'needs_manual_review'].includes(status)) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  const q = (await pool.query(`select kind, queue from public.jobs where submission_id = $1 order by created_at`, [sid])).rows;
+  check(`API worker: submit → ingest → evaluate → ai_draft_ready (${((Date.now() - t0) / 1000).toFixed(1)} s)`, status === 'ai_draft_ready', status);
+  check('jobs of a test server stay on its own queue', q.length === 2 && q.every((j) => j.queue === 'test'), JSON.stringify(q));
+}
+
+// ---------------------------------------------------------------------------
+/** Starts the server with the given env and returns its log once it is listening. */
+async function bootLog(extra: Record<string, string | undefined>, port: number): Promise<string> {
+  const childEnv: Record<string, string | undefined> = { ...process.env, AI_MOCK: '1', PORT: String(port), JOB_QUEUE: 'test', ...extra };
+  for (const [k, v] of Object.entries(extra)) if (v === undefined) delete childEnv[k];
+  const child = spawn('npx tsx src/index.ts', { cwd: new URL('../../', import.meta.url), env: childEnv as NodeJS.ProcessEnv, shell: true });
+  let log = '';
+  child.stdout.on('data', (d) => (log += d));
+  child.stderr.on('data', (d) => (log += d));
+  const t0 = Date.now();
+  while (Date.now() - t0 < 30_000 && !/listening/.test(log)) await new Promise((r) => setTimeout(r, 200));
+  await new Promise((r) => setTimeout(r, 2500)); // a worker would log and poll by now
+  try {
+    if (process.platform === 'win32') execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: 'ignore' });
+    else child.kill();
+  } catch {
+    /* already gone */
+  }
+  return log;
+}
+
+async function workerSwitchChecks() {
+  const [off, local] = await Promise.all([bootLog({ WORKER_ENABLED: 'false' }, 4018), bootLog({ WORKER_ENABLED: undefined, RENDER: undefined }, 4019)]);
+  check('WORKER_ENABLED=false → "Worker: off", no worker started', /Worker: off/.test(off) && !/\[worker\]/.test(off), off.split('\n').filter(Boolean).slice(-3).join(' | '));
+  check('not set, not on Render → off by default', /Worker: off/.test(local) && !/\[worker\]/.test(local));
+  const on = await bootLog({ WORKER_ENABLED: 'true' }, 4017);
+  check('WORKER_ENABLED=true → "Worker: on"', /Worker: on/.test(on) && /\[worker\].*started/.test(on));
+}
+
+async function main() {
+  try {
+    console.log('— Unit: schema, clamp, totals, penalty, evidence, confidence, budget cut');
+    unitChecks();
+    console.log('— Evaluation flow (in-process, mock AI)');
+    const { drafted, paused } = await flowChecks();
+    console.log('— API');
+    await apiChecks(drafted, paused.submissionId);
+    console.log('— Worker switch');
+    await workerSwitchChecks();
+  } finally {
+    if (created.length) await pool.query(`delete from public.assignments where id = any($1)`, [created]);
+    await pool.end();
+  }
+  console.log(failures ? `\n${failures} check(s) failed` : '\nAll evaluation checks passed');
+  process.exit(failures ? 1 : 0);
+}
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

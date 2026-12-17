@@ -7,7 +7,7 @@ import { facultyRouter } from './routes/faculty.js';
 import { studentRouter } from './routes/student.js';
 import { submissionFilesRouter } from './routes/submissionFiles.js';
 import { submissionLiveRouter } from './routes/submissionLive.js';
-import { ingestHandler, startWorker } from './jobs/worker.js';
+import { evaluateHandler, ingestHandler, startWorker } from './jobs/worker.js';
 
 const app = express();
 
@@ -44,5 +44,11 @@ app.use(onError);
 app.listen(env.PORT, () => {
   console.log(`Parakh API listening on http://localhost:${env.PORT}`);
   // The job worker lives in the same service (CLAUDE.md §3): poll every 2 s, 2 jobs at a time.
-  if (env.WORKER === 'on') startWorker({ handlers: { ingest: ingestHandler }, pollMs: 2000, concurrency: 2 });
+  // Off by default locally: local and live share one database (WORKER_ENABLED, see .env.example).
+  if (env.WORKER_ENABLED) {
+    console.log(`Worker: on (queue "${env.JOB_QUEUE}")`);
+    startWorker({ handlers: { ingest: ingestHandler, evaluate: evaluateHandler }, pollMs: 2000, concurrency: 2 });
+  } else {
+    console.log('Worker: off (set WORKER_ENABLED=true to process jobs here)');
+  }
 });

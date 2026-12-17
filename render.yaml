@@ -27,6 +27,12 @@ services:
         value: high
       - key: AI_EFFORT_DEFAULT
         value: medium
+      - key: WORKER_ENABLED
+        value: "true"
+      - key: JOB_QUEUE
+        value: main
+      - key: AI_DAILY_BUDGET_USD
+        value: "10"
       - key: GITHUB_TOKEN
         sync: false
       - key: DEMO_PASSWORD

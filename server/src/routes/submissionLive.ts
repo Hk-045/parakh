@@ -34,6 +34,10 @@ async function loadAccessible(req: Request, id: string) {
 const INTERNAL = /(\n\s+at\s|\bat .+:\d+:\d+\)|\bE[A-Z]{3,}\b|\bstack\b|\bTypeError\b|\bReferenceError\b|\bSyntaxError\b|\brelation "|\bduplicate key\b|\bpermission denied\b)/;
 export const studentSafe = (msg: string) => (INTERNAL.test(msg) ? 'Something went wrong on our side. Your faculty can see the details.' : msg);
 
+/** Budget and queue details are for faculty; the student only sees that the work is waiting. */
+export const QUEUED_FOR_STUDENT = 'Your work is queued for evaluation.';
+const forStudent = (e: { stage: string; message: string }) => (e.stage === 'eval_paused' ? QUEUED_FOR_STUDENT : studentSafe(e.message));
+
 /** New events since `after` (an event id), plus the current status so the page knows when to stop polling. */
 submissionLiveRouter.get('/submissions/:id/events', requireAuth, async (req, res) => {
   const s = await loadAccessible(req, String(req.params.id));
@@ -49,7 +53,7 @@ submissionLiveRouter.get('/submissions/:id/events', requireAuth, async (req, res
     status: s.status,
     is_latest: s.is_latest,
     manual_review_reason: s.manual_review_reason && (student ? studentSafe(s.manual_review_reason) : s.manual_review_reason),
-    events: student ? rows.map((e) => ({ ...e, message: studentSafe(e.message) })) : rows,
+    events: student ? rows.map((e) => ({ ...e, level: e.stage === 'eval_paused' ? 'info' : e.level, message: forStudent(e) })) : rows,
   });
 });
 
@@ -63,7 +67,13 @@ submissionLiveRouter.get('/faculty/submissions/:id', requireAuth, requireRole('f
             a.id as assignment_id, a.title as assignment_title, a.deadline,
             (select json_build_object('status', j.status, 'attempts', j.attempts, 'last_error', j.last_error, 'updated_at', j.updated_at)
                from public.jobs j where j.submission_id = s.id order by j.created_at desc limit 1) as job,
-            b.type as bundle_type, b.bundle, b.size_bytes, b.ms
+            b.type as bundle_type, b.bundle, b.size_bytes, b.ms,
+            (select json_build_object('ai_result', e.ai_result, 'total_ai', e.total_ai, 'penalty_applied', e.penalty_applied, 'confidence', e.confidence,
+                                      'badge', e.badge, 'flags', e.flags, 'ingestion_report', e.ingestion_report, 'model', e.model,
+                                      'input_tokens', e.input_tokens, 'output_tokens', e.output_tokens, 'cache_read_tokens', e.cache_read_tokens,
+                                      'cache_write_tokens', e.cache_write_tokens, 'cost_usd', e.cost_usd, 'seconds', e.seconds,
+                                      'fallback_used', e.fallback_used, 'created_at', e.created_at, 'updated_at', e.updated_at)
+               from public.evaluations e where e.submission_id = s.id) as evaluation
        from public.submissions s
        join public.profiles p on p.id = s.student_id
        join public.assignments a on a.id = s.assignment_id

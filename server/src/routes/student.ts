@@ -4,6 +4,7 @@ import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { pool } from '../lib/db.js';
+import { env } from '../env.js';
 import { studentSafe } from './submissionLive.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { getVisibleCohortIds } from '../middleware/roles.js';
@@ -380,7 +381,7 @@ studentRouter.post('/student/assignments/:id/submissions', async (req, res) => {
     for (const [stage, message, level] of events) {
       await db.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, $2, $3, $4)`, [id, stage, message, level]);
     }
-    await db.query(`insert into public.jobs (submission_id, kind) values ($1, 'ingest')`, [id]);
+    await db.query(`insert into public.jobs (submission_id, kind, queue) values ($1, 'ingest', $2)`, [id, env.JOB_QUEUE]);
     await db.query('commit');
     res.status(201).json({ ...row, days_late: late.daysLate });
   } catch (e) {

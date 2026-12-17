@@ -58,6 +58,9 @@ async function fixtureSubmission(): Promise<{ assignmentId: string; submissionId
   for (const [i, q] of t.draft.questions.entries()) {
     await pool.query(`insert into public.sql_questions (assignment_id, label, prompt, reference_query, order_matters, position) values ($1,$2,$3,$4,$5,$6)`, [a.id, `Q${i + 1}`, q.prompt, q.reference_query, q.order_matters, i]);
   }
+  for (const [i, c] of t.draft.rubric.entries()) {
+    await pool.query(`insert into public.rubric_criteria (assignment_id, name, description, max_marks, levels, position) values ($1,$2,$3,$4,$5,$6)`, [a.id, c.name, c.description, c.max_marks, JSON.stringify(c.levels), i]);
+  }
   await pool.query(`insert into public.assignment_cohorts (assignment_id, cohort_id) values ($1, $2)`, [a.id, cohort]);
   const answers = t.samples!.good.sql_answers!.map((q, i) => ({ label: `Q${i + 1}`, query: q }));
   const {
@@ -340,13 +343,13 @@ async function apiFlowCheck() {
   while (Date.now() - t0 < 30_000) {
     const r = await fetch(`${API}/api/submissions/${sub.id}/events`, { headers: { Authorization: `Bearer ${token}` } }).then((x) => x.json() as Promise<{ status: string; events: { stage: string }[] }>);
     status = r.status;
-    if (status === 'ready_for_evaluation' || status === 'needs_manual_review') {
-      check('the events endpoint lists the pipeline events', ['submitted', 'validated', 'ingest_started', 'ingest_done'].every((s) => r.events.some((e) => e.stage === s)), r.events.map((e) => e.stage).join(','));
+    if (status === 'ai_draft_ready' || status === 'needs_manual_review') {
+      check('the events endpoint lists the pipeline events', ['submitted', 'validated', 'ingest_started', 'ingest_done', 'ai_started', 'ai_done'].every((s) => r.events.some((e) => e.stage === s)), r.events.map((e) => e.stage).join(','));
       break;
     }
     await new Promise((r) => setTimeout(r, 500));
   }
-  check(`the API's worker ingests it (${((Date.now() - t0) / 1000).toFixed(1)} s)`, status === 'ready_for_evaluation', status);
+  check(`the API's worker ingests and evaluates it (${((Date.now() - t0) / 1000).toFixed(1)} s)`, status === 'ai_draft_ready', status);
 }
 
 // ---------------------------------------------------------------------------

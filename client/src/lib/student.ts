@@ -116,7 +116,7 @@ export interface PipelineEvent {
 /** Statuses where the submission is still moving through the pipeline (shown as "live"). */
 export const LIVE = ['submitted', 'processing', 'ready_for_evaluation', 'evaluating']
 
-export const MANUAL_REVIEW_TEXT = "We couldn't read your file. Your faculty will review it."
+export const MANUAL_REVIEW_TEXT = "We couldn't finish checking your work. Your faculty will review it."
 
 export interface SubmitResult {
   id: string

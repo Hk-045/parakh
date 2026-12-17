@@ -1,0 +1,146 @@
+import type { AiEvaluation, Confidence, Evidence, FinalCriterion, Flag, StoredResult } from './schema.js';
+
+/**
+ * Code checks on the AI's answer (CLAUDE.md §9): the AI is never trusted with arithmetic, limits,
+ * penalties or citations. Pure function, so it is unit-tested directly.
+ */
+
+/** What the evaluator was actually shown: only these things may be cited. */
+export interface EvidenceIndex {
+  /** file path (or "cell 3" for notebooks) -> last line number that was sent */
+  files: Record<string, number>;
+  questions: string[];
+  /** sheet name -> true */
+  sheets: Record<string, true>;
+  pages: number;
+  samples: number;
+}
+
+export interface PostprocessInput {
+  ai: AiEvaluation;
+  rubric: { id: string; name: string; max_marks: number }[];
+  index: EvidenceIndex;
+  latePenaltyPct: number;
+  /** A code-check engine (SQL runner, Excel inspector, notebook checks...) produced verified facts */
+  engineRan: boolean;
+  fallbackUsed: boolean;
+  /** Share of the evidence bundle that did not fit the evaluator's budget (0..1) */
+  cutRatio: number;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const RANK: Record<Confidence, number> = { high: 2, medium: 1, low: 0 };
+const lower = (a: Confidence, b: Confidence): Confidence => (RANK[a] <= RANK[b] ? a : b);
+export const HEAVY_CUT = 0.3;
+
+/** Why a citation is not valid, or null if it points at something the evaluator saw. */
+export function evidenceProblem(e: Evidence, index: EvidenceIndex): string | null {
+  const used = [e.file !== undefined, e.question !== undefined, e.sheet !== undefined || e.cell !== undefined, e.page !== undefined, e.sample !== undefined].filter(Boolean).length;
+  if (used === 0) return 'points at nothing';
+  if (e.file !== undefined) {
+    const last = index.files[e.file];
+    if (last === undefined) return `file "${e.file}" is not in the submission`;
+    const a = e.line_start ?? 1;
+    const b = e.line_end ?? a;
+    if (a < 1 || b < a || b > last) return `lines ${a}-${b} are outside ${e.file} (1-${last})`;
+    return null;
+  }
+  if (e.question !== undefined) return index.questions.includes(e.question) ? null : `question ${e.question} does not exist`;
+  if (e.sheet !== undefined || e.cell !== undefined) {
+    if (!e.sheet || !index.sheets[e.sheet]) return `sheet "${e.sheet ?? ''}" does not exist`;
+    if (e.cell !== undefined && !/^\$?[A-Z]{1,3}\$?\d{1,7}(:\$?[A-Z]{1,3}\$?\d{1,7})?$/.test(e.cell)) return `cell "${e.cell}" is not a cell address`;
+    return null;
+  }
+  if (e.page !== undefined) return e.page >= 1 && e.page <= index.pages ? null : `page ${e.page} does not exist`;
+  if (e.sample !== undefined) return e.sample >= 1 && e.sample <= index.samples ? null : `sample ${e.sample} does not exist`;
+  return null;
+}
+
+export function postprocess(input: PostprocessInput): StoredResult {
+  const { ai, rubric, index } = input;
+  const flags: Flag[] = ai.flags.map((f) => ({ type: f.type, detail: f.detail, source: 'ai' as const }));
+  const confidenceReasons: string[] = [];
+
+  const criteria: FinalCriterion[] = rubric.map((r) => {
+    const got = ai.criteria.find((c) => c.criterion_id === r.id);
+    if (!got) {
+      flags.push({ type: 'missing_criterion', detail: `The AI did not mark "${r.name}".`, source: 'code' });
+      return { criterion_id: r.id, name: r.name, marks: 0, max_marks: r.max_marks, reason: 'Not marked by the AI. Faculty must mark this criterion.', evidence: [], confidence: 'low', notes: ['missing from the AI answer'] };
+    }
+    const notes: string[] = [];
+    let marks = Number.isFinite(got.marks) ? got.marks : 0;
+    const clamped = Math.min(Math.max(marks, 0), r.max_marks);
+    if (clamped !== marks) notes.push(`marks clamped from ${marks} to ${clamped}`);
+    marks = round2(clamped);
+    const kept: Evidence[] = [];
+    const removed: string[] = [];
+    for (const e of got.evidence) {
+      const problem = evidenceProblem(e, index);
+      if (problem) removed.push(problem);
+      else kept.push(e);
+    }
+    let confidence = got.confidence;
+    if (removed.length) {
+      notes.push(`${removed.length} evidence ${removed.length === 1 ? 'item' : 'items'} removed (${removed.join('; ')})`);
+      confidence = 'low';
+    }
+    if (kept.length === 0 && confidence !== 'low') {
+      notes.push('no valid evidence');
+      confidence = 'low';
+    }
+    return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason: got.reason, evidence: kept, confidence, notes };
+  });
+  for (const c of ai.criteria) {
+    if (!rubric.some((r) => r.id === c.criterion_id)) flags.push({ type: 'other', detail: `The AI marked an unknown criterion (${c.criterion_id}); ignored.`, source: 'code' });
+  }
+
+  const total = round2(criteria.reduce((n, c) => n + c.marks, 0));
+  const maxTotal = round2(rubric.reduce((n, r) => n + r.max_marks, 0));
+  const pct = Math.min(100, Math.max(0, input.latePenaltyPct));
+  const penalty = round2((total * pct) / 100);
+
+  let confidence: Confidence = ai.confidence;
+  if (!ai.relevant) {
+    confidence = 'low';
+    confidenceReasons.push('the work may not match the assignment');
+    if (!flags.some((f) => f.type === 'not_relevant')) flags.push({ type: 'not_relevant', detail: ai.relevance_note || 'The work does not seem to match the assignment.', source: 'code' });
+  }
+  if (input.fallbackUsed) {
+    confidence = 'low';
+    confidenceReasons.push('a fallback model answered');
+    flags.push({ type: 'ai_fallback', detail: 'The main AI model declined, and a fallback model produced this draft.', source: 'code' });
+  }
+  if (input.cutRatio > HEAVY_CUT) {
+    confidence = 'low';
+    confidenceReasons.push(`${Math.round(input.cutRatio * 100)}% of the submission did not fit the evaluator's budget`);
+  }
+  if (flags.length && confidence !== 'low') {
+    confidence = 'low';
+    confidenceReasons.push('flagged for faculty');
+  }
+  const lowCriteria = criteria.filter((c) => c.confidence === 'low').length;
+  if (lowCriteria) {
+    confidence = lower(confidence, 'medium');
+    confidenceReasons.push(`${lowCriteria} ${lowCriteria === 1 ? 'criterion has' : 'criteria have'} low confidence`);
+  }
+
+  return {
+    relevant: ai.relevant,
+    relevance_note: ai.relevance_note,
+    criteria,
+    total,
+    max_total: maxTotal,
+    penalty_pct: pct,
+    penalty_applied: penalty,
+    total_after_penalty: round2(total - penalty),
+    strengths: ai.strengths,
+    improvements: ai.improvements,
+    confidence,
+    ai_confidence: ai.confidence,
+    confidence_reasons: confidenceReasons,
+    flags,
+    badge: input.engineRan ? 'verified' : 'ai_read',
+    auto_release_ok: confidence === 'high' && flags.length === 0,
+    ai_total_reported: ai.total,
+  };
+}

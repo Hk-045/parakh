@@ -23,7 +23,8 @@ export interface Pipeline {
   steps: Step[]
   /** 1-based index of the step in progress (or the last one when everything is done) */
   position: number
-  phase: 'running' | 'waiting' | 'stopped' | 'done'
+  /** review = the AI draft is with the faculty (nothing runs until they release it) */
+  phase: 'running' | 'waiting' | 'review' | 'stopped' | 'done'
   startedAt?: string
   /** Last event time (elapsed stops here when nothing is running) */
   lastAt?: string
@@ -45,7 +46,20 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
   const released = status === 'released'
   const draftReady = AFTER_REVIEW.includes(status)
 
-  type Def = { key: string; label: string; done: boolean; started: boolean; failed?: boolean; at?: string; detail?: string; items?: string[]; hint: string; runningText?: string }
+  type Def = {
+    key: string
+    label: string
+    done: boolean
+    started: boolean
+    failed?: boolean
+    at?: string
+    detail?: string
+    items?: string[]
+    hint: string
+    runningText?: string
+    /** A step that may not run for this submission: never counted as done unless its own event says so */
+    optional?: boolean
+  }
   const submitted = first('submitted')
   const validated = first('validated')
   const ingestStart = first('ingest_started')
@@ -70,23 +84,27 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
       runningText: ingestStart ? 'Reading your files…' : 'In the queue, starting in a moment…',
     },
   ]
+  const aiFinished = !!aiDone || draftReady
   if (VERIFIED_TYPES.includes(type)) {
+    // Ticked only when the code check really ran (its own events). Until then it stays grey: never a false tick.
     defs.push({
       key: 'verified',
       label: 'Verified with code',
-      done: !!verifyDone || draftReady,
-      started: !!first('verify_started') || status === 'evaluating',
+      done: !!verifyDone,
+      started: !!first('verify_started'),
+      optional: true,
       at: verifyDone?.created_at,
       detail: verifyDone?.message,
       items: all('verify_detail').map((e) => e.message),
-      hint: type === 'sql' ? 'Each query runs on a sandbox database and is compared with the expected result' : 'Formulas, typed numbers and charts are checked by code',
+      hint: aiFinished ? 'Not run for this type yet' : 'Up next: your answers are compared with the expected results',
+      runningText: type === 'sql' ? 'Running each query and comparing it with the expected result' : 'Checking formulas, typed numbers and charts',
     })
   }
   defs.push(
     {
       key: 'ai',
       label: 'AI evaluation',
-      done: !!aiDone || draftReady,
+      done: aiFinished,
       started: !!aiStart || status === 'evaluating',
       at: aiDone?.created_at,
       detail: aiDone?.message,
@@ -98,26 +116,35 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
     { key: 'released', label: 'Released to you', done: released, started: released, hint: 'Marks, feedback and next steps appear here' },
   )
 
-  // Everything before a done step is done too (e.g. after release).
+  // Everything before a done step is done too (e.g. after release), except optional steps that never ran.
   for (let i = defs.length - 1, later = false; i >= 0; i--) {
-    if (later) defs[i].done = true
+    if (later && !defs[i].optional) defs[i].done = true
     if (defs[i].done) later = true
   }
 
-  const idx = defs.findIndex((d) => !d.done)
+  // An optional step that has not started is skipped over: the step in progress is the next one.
+  const idx = defs.findIndex((d) => !d.done && !(d.optional && !d.started))
   const stopped = status === 'needs_manual_review' || status === 'manual_review'
   const waiting = status === 'ready_for_evaluation'
   const steps: Step[] = defs.map((d, i) => {
     if (d.done) return { key: d.key, label: d.label, state: 'done', at: d.at, detail: d.detail, items: d.items?.length ? d.items : undefined }
     if (i !== idx) return { key: d.key, label: d.label, state: 'upcoming', detail: d.hint }
-    if (stopped) return { key: d.key, label: d.label, state: 'stopped', at: d.at, detail: "We couldn't read your work. Your faculty will review it.", items: d.items?.length ? d.items : undefined }
+    if (stopped)
+      return {
+        key: d.key,
+        label: d.label,
+        state: 'stopped',
+        at: d.at,
+        detail: ingestDone ? "The AI couldn't evaluate this. Your faculty will mark it by hand." : "We couldn't read your work. Your faculty will review it.",
+        items: d.items?.length ? d.items : undefined,
+      }
     if (waiting) return { key: d.key, label: d.label, state: 'waiting', detail: 'Waiting for AI evaluation' }
     return { key: d.key, label: d.label, state: 'running', at: d.at, detail: d.runningText ?? d.hint, items: d.items?.length ? d.items : undefined }
   })
   return {
     steps,
     position: idx === -1 ? steps.length : idx + 1,
-    phase: idx === -1 ? 'done' : stopped ? 'stopped' : waiting ? 'waiting' : 'running',
+    phase: idx === -1 ? 'done' : stopped ? 'stopped' : waiting ? 'waiting' : draftReady ? 'review' : 'running',
     startedAt: events[0]?.created_at,
     lastAt: events[events.length - 1]?.created_at,
   }

@@ -167,14 +167,18 @@ function StepsCard({ pipeline, isLatest, loading, error }: { pipeline: Pipeline;
         ? `Stopped at step ${pipeline.position} of ${n}`
         : pipeline.phase === 'waiting'
           ? `Step ${pipeline.position} of ${n} · waiting`
+          : pipeline.phase === 'review'
+            ? `Step ${pipeline.position} of ${n} · with your faculty`
           : `Step ${pipeline.position} of ${n}${time ? ` · ${time}` : ''}`
   const [title, sub] =
     pipeline.phase === 'stopped'
-      ? ["We couldn't finish reading your work", 'Nothing is lost: your faculty reviews it by hand.']
+      ? ["We couldn't finish checking your work", 'Nothing is lost: your faculty reviews it by hand.']
       : pipeline.phase === 'waiting'
         ? ['Your work was read', `Read in ${time ?? 'a moment'}. Waiting for AI evaluation, then your faculty reviews it. You can leave this page.`]
-        : pipeline.phase === 'done'
-          ? ['Your result is released', 'Your marks and feedback are ready.']
+        : pipeline.phase === 'review'
+          ? ['Your work is with your faculty', 'The AI draft is ready. Your faculty checks it, and your marks appear here once they release them.']
+          : pipeline.phase === 'done'
+            ? ['Your result is released', 'Your marks and feedback are ready.']
           : ['Your work is being checked', 'This usually takes about a minute. You can leave this page.']
   return (
     <section className="rounded-xl border bg-card px-4 py-5 sm:px-7 sm:py-6" aria-live="polite">

@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -5,6 +6,7 @@ import { TYPE_LABEL, formatBytes, type SubmissionType } from '@/lib/assignments'
 import { formatWhen } from '@/lib/student'
 import { clock, useSubmissionEvents } from '@/lib/pipeline'
 import StatusBadge from '@/components/StatusBadge'
+import CheckBadge from '@/components/CheckBadge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -29,7 +31,66 @@ interface Detail {
   job: { status: string; attempts: number; last_error: string | null } | null
   files: { index: number; name: string; size: number }[]
   evidence: { size_bytes: number; ms: number; summary: string; facts: { label: string; value: string; tone?: 'warning' }[] } | null
+  evaluation: Evaluation | null
 }
+
+type Confidence = 'high' | 'medium' | 'low'
+interface Evidence {
+  file?: string
+  line_start?: number
+  line_end?: number
+  question?: string
+  sheet?: string
+  cell?: string
+  page?: number
+  sample?: number
+  quote?: string
+}
+interface Evaluation {
+  ai_result: {
+    relevant: boolean
+    relevance_note: string
+    criteria: { criterion_id: string; name: string; marks: number; max_marks: number; reason: string; evidence: Evidence[]; confidence: Confidence; notes: string[] }[]
+    total: number
+    max_total: number
+    penalty_pct: number
+    penalty_applied: number
+    total_after_penalty: number
+    strengths: string[]
+    improvements: string[]
+    confidence: Confidence
+    confidence_reasons: string[]
+    flags: { type: string; detail: string; source: 'ai' | 'code' }[]
+    badge: 'verified' | 'ai_read'
+  } | null
+  model: string | null
+  cost_usd: number | null
+  seconds: number | null
+  ingestion_report: { cut_ratio?: number } | null
+}
+
+const FLAG_LABEL: Record<string, string> = {
+  prompt_injection: 'Prompt injection',
+  not_relevant: 'May not match the assignment',
+  incomplete: 'Incomplete',
+  unreadable: 'Unreadable',
+  suspicious: 'Suspicious',
+  missing_criterion: 'Criterion not marked',
+  ai_fallback: 'Fallback model used',
+  other: 'Note',
+}
+
+/** "src/app.js:12-18", "Q2", "Sales!B7", "page 2", "sample 1" */
+function evidenceLabel(e: Evidence): string {
+  if (e.file) return `${e.file}${e.line_start ? `:${e.line_start}${e.line_end && e.line_end !== e.line_start ? `-${e.line_end}` : ''}` : ''}`
+  if (e.question) return e.question
+  if (e.sheet) return `${e.sheet}${e.cell ? `!${e.cell}` : ''}`
+  if (e.page) return `page ${e.page}`
+  if (e.sample) return `sample ${e.sample}`
+  return 'evidence'
+}
+
+const fmt = (n: number) => String(Math.round(n * 100) / 100)
 
 /** Side panel for one submission (base of the Day 4 review workspace). */
 export default function SubmissionPanel({ submissionId, onClose }: { submissionId: string | null; onClose: () => void }) {
@@ -47,6 +108,11 @@ function PanelBody({ id }: { id: string }) {
   const live = useSubmissionEvents(id)
   const d = q.data
   const status = live.data?.status ?? d?.status
+  // The draft arrives while the panel is open: reload the details when the status moves on.
+  const refetch = q.refetch
+  useEffect(() => {
+    if (status && d && status !== d.status) void refetch()
+  }, [status, d, refetch])
   return (
     <>
       <SheetHeader className="border-b px-5 py-4">
@@ -105,6 +171,12 @@ function PanelBody({ id }: { id: string }) {
               </div>
             )}
 
+            {d.evaluation?.ai_result ? (
+              <AiDraft ev={d.evaluation} />
+            ) : (
+              status === 'evaluating' && <p className="text-meta">The AI is marking this submission. The draft appears here in about a minute.</p>
+            )}
+
             <section className="flex flex-col gap-2">
               <h3 className="text-[13px] font-semibold">What was read</h3>
               {d.evidence ? (
@@ -146,5 +218,88 @@ function PanelBody({ id }: { id: string }) {
         )
       )}
     </>
+  )
+}
+
+/** The AI draft, display only (edit, override and release come with the review drawer). */
+function AiDraft({ ev }: { ev: Evaluation }) {
+  const r = ev.ai_result!
+  return (
+    <section className="flex flex-col gap-3" aria-label="AI draft">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[13px] font-semibold">AI draft</h3>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <CheckBadge kind={r.badge} />
+          <StatusBadge status={`${r.confidence}_confidence`} />
+        </div>
+      </div>
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="text-[26px] font-semibold tabular-nums">{fmt(r.penalty_applied ? r.total_after_penalty : r.total)}</span>
+        <span className="text-muted-foreground tabular-nums">/ {fmt(r.max_total)}</span>
+        {r.penalty_applied > 0 && (
+          <span className="text-meta tabular-nums">
+            {fmt(r.total)} minus {fmt(r.penalty_applied)} late penalty ({r.penalty_pct}%)
+          </span>
+        )}
+      </div>
+      {r.confidence_reasons.length > 0 && <p className="text-meta">Confidence lowered: {r.confidence_reasons.join('; ')}.</p>}
+      {r.flags.length > 0 && (
+        <ul className="flex flex-col gap-1.5 rounded-lg bg-status-warning-bg px-3 py-2.5 text-sm text-status-warning-fg">
+          {r.flags.map((f, i) => (
+            <li key={i}>
+              <span className="font-semibold">{FLAG_LABEL[f.type] ?? f.type}:</span> {f.detail}
+            </li>
+          ))}
+        </ul>
+      )}
+      <ol className="flex flex-col divide-y rounded-lg border">
+        {r.criteria.map((c) => (
+          <li key={c.criterion_id} className="flex flex-col gap-1.5 px-3 py-2.5">
+            <div className="flex items-start justify-between gap-3">
+              <span className="text-sm font-medium">{c.name}</span>
+              <span className="shrink-0 text-sm font-semibold tabular-nums">
+                {fmt(c.marks)} / {fmt(c.max_marks)}
+              </span>
+            </div>
+            <p className="text-sm text-[#34403A]">{c.reason}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {c.evidence.map((e, i) => (
+                <span key={i} title={e.quote} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-[#34403A]">
+                  {evidenceLabel(e)}
+                </span>
+              ))}
+              {c.confidence !== 'high' && <StatusBadge status={`${c.confidence}_confidence`} className="h-5 text-[11px]" />}
+            </div>
+            {c.notes.length > 0 && <p className="text-meta">Checked by code: {c.notes.join('; ')}</p>}
+          </li>
+        ))}
+      </ol>
+      {r.strengths.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h4 className="text-[13px] font-semibold">Done well</h4>
+          <ul className="list-disc pl-5 text-sm">
+            {r.strengths.map((t, i) => (
+              <li key={i}>{t}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {r.improvements.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h4 className="text-[13px] font-semibold">Improve next</h4>
+          <ul className="list-disc pl-5 text-sm">
+            {r.improvements.map((t, i) => (
+              <li key={i}>{t}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="text-meta tabular-nums">
+        {ev.model ?? 'AI'}
+        {ev.seconds != null && ` · ${Number(ev.seconds).toFixed(1)} s`}
+        {ev.cost_usd != null && ` · $${Number(ev.cost_usd).toFixed(3)}`}
+        {ev.ingestion_report?.cut_ratio ? ` · ${Math.round(ev.ingestion_report.cut_ratio * 100)}% of the work did not fit the AI's budget` : ''}
+      </p>
+    </section>
   )
 }

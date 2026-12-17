@@ -17,7 +17,8 @@
     "test:sql-runner": "tsx src/scripts/test-sql-runner.ts",
     "test:submissions": "tsx src/scripts/test-submissions.ts",
     "test:jobs": "tsx src/scripts/test-jobs.ts",
-    "test:pipeline": "tsx src/scripts/test-pipeline.ts"
+    "test:pipeline": "tsx src/scripts/test-pipeline.ts",
+    "test:evaluate": "tsx src/scripts/test-evaluate.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

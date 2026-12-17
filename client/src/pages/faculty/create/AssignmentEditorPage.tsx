@@ -396,14 +396,32 @@ export default function AssignmentEditorPage() {
   )
 }
 
+/** m:ss since the component mounted */
+function useElapsed() {
+  const [start] = useState(() => Date.now())
+  const [now, setNow] = useState(start)
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const s = Math.floor((now - start) / 1000)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
 function DraftingPlaceholder({ template }: { template: boolean }) {
+  const elapsed = useElapsed()
   return (
-    <section aria-live="polite" className="flex flex-col gap-4 rounded-xl border bg-card p-5">
+    <section className="flex flex-col gap-4 rounded-xl border bg-card p-5">
       <div className="flex items-center gap-2 font-semibold">
         <Loader2 className="size-4 animate-spin text-link" />
-        {template ? 'Loading the template…' : 'Drafting title, questions and rubric…'}
+        <span aria-live="polite">{template ? 'Loading the template…' : 'Drafting…'}</span>
+        {!template && (
+          <span className="font-medium text-muted-foreground tabular-nums" aria-label={`${elapsed} elapsed`}>
+            {elapsed}
+          </span>
+        )}
       </div>
-      {!template && <p className="text-meta -mt-2">This usually takes about a minute. The draft is checked before it is shown: marks must add up to the total.</p>}
+      {!template && <p className="text-meta -mt-2">Usually takes about a minute.</p>}
       <Skeleton className="h-9 w-2/3" />
       <Skeleton className="h-20 w-full" />
       <Skeleton className="h-28 w-full" />

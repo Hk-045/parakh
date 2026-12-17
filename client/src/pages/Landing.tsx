@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ArrowRight, Check, Loader2, ShieldCheck } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
-import { DEFAULT_PERSONA, homePathFor, type Role } from '@/lib/demo'
+import { DEFAULT_PERSONA, homePathFor, personaByEmail, type Role } from '@/lib/demo'
 import FullPageLoader from '@/components/FullPageLoader'
 import StatusBadge, { type Tone } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
+
+/** "Demo account: Prof. Neha Rao, Faculty · IOI DA + DS" */
+function account(email: string) {
+  const p = personaByEmail(email)!
+  return `Demo account: ${p.name}, ${p.detail}`
+}
 
 interface RolePanel {
   tag: string
@@ -41,7 +47,7 @@ const PANELS: Record<Role, RolePanel> = {
       'Watch your submission get checked, step by step',
       'Raise a concern on any mark',
     ],
-    account: 'Demo account: Aditi Verma, IOI DA + DS',
+    account: account('student1@parakh.demo'),
     screens: [
       { name: 'My assignments', note: 'Everything due, nearest deadline first', badge: 'Due soon', tone: 'warning' },
       { name: 'Live pipeline', note: 'Each check as it happens', badge: 'Evaluating', tone: 'neutral' },
@@ -58,7 +64,7 @@ const PANELS: Record<Role, RolePanel> = {
       'Edit any mark, add a note, release one or the whole batch',
       'Answer student concerns with an AI second opinion',
     ],
-    account: 'Demo account: Dr. Kavya Iyer, IOI DA + DS',
+    account: account('faculty.a@parakh.demo'),
     screens: [
       { name: 'Today', note: 'Reviews, concerns and late work', badge: 'To do', tone: 'success' },
       { name: 'Review drawer', note: 'Work beside the AI draft', badge: 'AI draft ready', tone: 'success' },
@@ -75,7 +81,7 @@ const PANELS: Record<Role, RolePanel> = {
       'People can belong to several cohorts',
       'Reset the demo data in one click',
     ],
-    account: 'Demo account: Neha Kapoor, Admin',
+    account: account('admin@parakh.demo'),
     screens: [
       { name: 'Cohorts', note: 'Every cohort with its faculty', badge: 'Active', tone: 'success' },
       { name: 'Cohort detail', note: 'Faculty and students', badge: 'Manage', tone: 'neutral' },
@@ -92,7 +98,7 @@ const PANELS: Record<Role, RolePanel> = {
       'At-risk cohorts and students, early',
       'Every number opens the list behind it',
     ],
-    account: 'Demo account: Vikram Rao, all domains',
+    account: account('head.org@parakh.demo'),
     alt: { email: 'head.da@parakh.demo', label: 'or continue as the DA domain head' },
     screens: [
       { name: 'Command center', note: 'All cohorts in one table', badge: 'Read-only', tone: 'neutral' },

@@ -43,17 +43,20 @@ export default function PersonaSwitcher() {
         <Button variant="outline" size="sm" className="gap-1.5" disabled={!!switching}>
           {switching ? <Loader2 className="size-4 animate-spin" /> : <Users className="size-4" />}
           <span className="hidden sm:inline">
-            <span className="text-muted-foreground">Viewing as:</span> {current?.label ?? 'Demo account'}
+            <span className="text-muted-foreground">Viewing as:</span> {current?.name ?? me.profile.name}
           </span>
           <ChevronDown className="size-3.5 opacity-60" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
+      <DropdownMenuContent align="end" className="w-72">
         <DropdownMenuLabel>Switch demo persona</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {DEMO_PERSONAS.map((p) => (
           <DropdownMenuItem key={p.email} onSelect={() => switchTo(p.email)} className="justify-between">
-            <span>{p.label}</span>
+            <span className="flex flex-col">
+              <span>{p.name}</span>
+              <span className="text-xs text-muted-foreground">{p.detail}</span>
+            </span>
             {p.email === me.profile.email && <Check className="size-4 text-primary" />}
           </DropdownMenuItem>
         ))}

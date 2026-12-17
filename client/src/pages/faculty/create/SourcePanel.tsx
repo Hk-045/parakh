@@ -134,7 +134,7 @@ export default function SourcePanel({ initial, initialTab = 'prompt', generateLa
           {!marksOk && <p className="text-meta text-status-warning-fg">Total marks must be a whole number from 1 to 200.</p>}
           <Button type="submit" variant={generateLabel.startsWith('Re') ? 'outline' : 'default'} disabled={!promptOk || !marksOk || isBusy || disabled}>
             {busy === 'prompt' && <Loader2 className="size-4 animate-spin" />}
-            {busy === 'prompt' ? 'Drafting… about a minute' : generateLabel}
+            {busy === 'prompt' ? 'Drafting…' : generateLabel}
           </Button>
           <p className="text-meta">The AI drafts the title, questions and rubric. You can edit everything before publishing.</p>
         </form>

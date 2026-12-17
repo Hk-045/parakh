@@ -40,14 +40,14 @@ Reset touches only demo data: profiles/cohorts/assignments with `is_demo = true`
 
 | Role | Email | Name | Cohorts |
 |---|---|---|---|
-| Admin | admin@parakh.demo | Neha Kapoor | all (admin) |
-| Faculty A | faculty.a@parakh.demo | Dr. Kavya Iyer | IOI DA, IOI DS |
-| Faculty B | faculty.b@parakh.demo | Rohan Mehta | Skills FSD, Skills GenAI |
-| Student 1 | student1@parakh.demo | Aditi Verma | IOI DA, IOI DS |
-| Student 2 | student2@parakh.demo | Arjun Nair | Skills FSD, Skills GenAI |
-| Student 3 | student3@parakh.demo | Sneha Kulkarni | IOI DA |
-| Head (DA domain) | head.da@parakh.demo | Meera Joshi | DA cohorts |
-| Academic Head (org) | head.org@parakh.demo | Vikram Rao | everything |
+| Admin | admin@parakh.demo | Farah Siddiqui | all (admin) |
+| Faculty A | faculty.a@parakh.demo | Prof. Neha Rao | IOI DA, IOI DS |
+| Faculty B | faculty.b@parakh.demo | Vikram Joshi | Skills FSD, Skills GenAI |
+| Student 1 | student1@parakh.demo | Aarav Mehta | IOI DA, IOI DS |
+| Student 2 | student2@parakh.demo | Meghna Barua | Skills FSD, Skills GenAI |
+| Student 3 | student3@parakh.demo | Riya Sharma | IOI DA |
+| Head (DA domain) | head.da@parakh.demo | Meera Krishnan | DA cohorts |
+| Academic Head (org) | head.org@parakh.demo | Anil Deshpande | everything |
 
 All names are fictional, and `parakh.demo` is not a real domain. The seed also adds 3 non-login faculty and 55 fictional students.
 

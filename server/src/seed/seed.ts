@@ -76,8 +76,8 @@ export async function resetDemoData(): Promise<ResetSummary> {
     const existingId = authByEmail.get(email);
     if (existingId) {
       if (u.canLogin) {
-        // Restore the demo password in case someone changed it.
-        const { error } = await supabaseAdmin.auth.admin.updateUserById(existingId, { password });
+        // Restore the demo password (and display name) in case someone changed it.
+        const { error } = await supabaseAdmin.auth.admin.updateUserById(existingId, { password, user_metadata: { name: u.name, is_demo: true } });
         if (error) throw new Error(`Could not reset password for ${email}: ${error.message}`);
       }
       idByEmail.set(email, existingId);

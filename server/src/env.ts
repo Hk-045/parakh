@@ -20,6 +20,8 @@ const schema = z.object({
   AI_EFFORT_DEFAULT: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
   /** Tests only: '1' replaces real AI calls with canned answers. Refused on Render. */
   AI_MOCK: z.enum(['0', '1']).default('0'),
+  /** 'off' = this process doesn't run the job worker (e.g. a second local server). */
+  WORKER: z.enum(['on', 'off']).default('on'),
   GITHUB_TOKEN: z.string().min(1),
   DEMO_PASSWORD: z.string().min(8),
   // Comma-separated list of allowed browser origins

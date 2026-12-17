@@ -85,6 +85,9 @@ export interface Receipt {
   insights_text: string | null
   text_answer: string | null
   checks: QuickCheck[]
+  manual_review_reason: string | null
+  sample_outputs: SamplePair[] | null
+  events: PipelineEvent[]
   files: { index: number; name: string; size: number; mime: string }[]
   assignment_id: string
   title: string
@@ -94,6 +97,25 @@ export interface Receipt {
   total_marks: number
   can_resubmit: boolean
 }
+
+export interface SamplePair {
+  input: string
+  output?: string
+  image_index?: number
+}
+
+export interface PipelineEvent {
+  id: number
+  stage: string
+  message: string
+  level: 'info' | 'success' | 'warning' | 'error'
+  created_at: string
+}
+
+/** Statuses where the server is still working on the submission (poll while in these). */
+export const IN_PROGRESS = ['submitted', 'processing', 'evaluating']
+
+export const MANUAL_REVIEW_TEXT = "We couldn't read your file. Your faculty will review it."
 
 export interface SubmitResult {
   id: string
@@ -135,6 +157,7 @@ export function rowState(a: StudentListItem, now: number): {
   action: 'Submit' | 'Open' | 'View'
 } {
   if (a.result) return { label: 'Released', tone: 'success', action: 'View' }
+  if (a.latest?.status === 'needs_manual_review') return { label: 'Needs manual review', tone: 'error', action: 'Open' }
   if (a.latest) return a.latest.is_late ? { label: 'Late', tone: 'warning', action: 'Open' } : { label: 'Submitted', tone: 'neutral', action: 'Open' }
   if (a.closed) return { label: 'Closed', tone: 'neutral', action: 'View' }
   if (new Date(a.deadline).getTime() < now) return { label: 'Late', tone: 'warning', action: 'Submit' }

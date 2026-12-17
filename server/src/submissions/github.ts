@@ -40,7 +40,7 @@ export type RepoVerdict =
   | { ok: true; commitSha: string; branch: string; hasReadme: boolean; description: string }
   | { ok: false; error: string };
 
-async function gh(path: string): Promise<{ status: number; body: any }> {
+export async function gh(path: string): Promise<{ status: number; body: any }> {
   const res = await fetch(`https://api.github.com${path}`, {
     headers: {
       Accept: 'application/vnd.github+json',

@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import { PDFParse, PasswordException } from 'pdf-parse';
 import { guardQuery } from '../engines/sql/guard.js';
 import { runSql } from '../engines/sql/runner.js';
+import { deployedUrlProblem } from '../ingest/deployed.js';
 import { checkRepo, parseRepoUrl } from './github.js';
 
 /**
@@ -40,6 +41,14 @@ export interface SubmissionInput {
   deployed_url?: string;
   insights_text?: string;
   text_answer?: string;
+  /** GenAI repos: 2-3 sample inputs with the app's output as text or a screenshot (index into files). */
+  sample_outputs?: SamplePair[];
+}
+
+export interface SamplePair {
+  input: string;
+  output?: string;
+  image_index?: number;
 }
 
 export interface AssignmentForCheck {
@@ -47,6 +56,7 @@ export interface AssignmentForCheck {
   sql_schema: string | null;
   sql_seed: string | null;
   question_count: number;
+  domain?: string;
 }
 
 export interface CheckOutcome {
@@ -55,9 +65,14 @@ export interface CheckOutcome {
   files: AcceptedFile[];
   sql_answers?: { label: string; query: string }[];
   repo?: { url: string; commit_sha: string; branch: string };
+  sample_outputs?: SamplePair[];
 }
 
 const MB = 1024 * 1024;
+/** Same limits as the ingester (ingest/code.ts) so a zip that passes here can also be read later. */
+export const ZIP_MAX_FILES = 500;
+export const ZIP_MAX_BYTES = 20 * MB;
+export const DASHBOARD_MAX_PAGES = 20;
 
 // ---------------------------------------------------------------------------
 // File type rules: extension + MIME + first bytes must agree (like Step 10).
@@ -97,8 +112,7 @@ const extOf = (name: string) => name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] 
 const sizeLabel = (n: number) => (n < MB ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / MB).toFixed(1)} MB`);
 
 /** Checks each file's type and size. Returns errors for bad files. */
-function checkFileTypes(type: SubmissionType, files: IncomingFile[]): QuickCheck[] {
-  const rule = TYPE_FILES[type];
+function checkFileTypes(rule: { exts: string[]; maxFiles: number; label: string }, files: IncomingFile[]): QuickCheck[] {
   const out: QuickCheck[] = [];
   if (files.length > rule.maxFiles) out.push({ level: 'error', text: `Upload ${rule.label}. You added ${files.length} files.` });
   for (const f of files) {
@@ -290,7 +304,7 @@ async function dashboardChecks(files: IncomingFile[], insights: string): Promise
     const pages = await pdfPages(pdfs[0].buffer);
     if (pages === 'locked') return [{ level: 'error', text: 'This PDF is password-protected. Export it again without a password.' }];
     if (pages === 'broken') return [{ level: 'error', text: "This PDF can't be opened. Export it again from Power BI or Tableau." }];
-    if (pages > 30) return [{ level: 'error', text: `This PDF has ${pages} pages. Export only the dashboard pages (at most 30).` }];
+    if (pages > DASHBOARD_MAX_PAGES) return [{ level: 'error', text: `This PDF has ${pages} pages. Export only the dashboard pages (at most ${DASHBOARD_MAX_PAGES}).` }];
     out.push({ level: 'ok', text: `PDF opens fine, ${pages} ${pages === 1 ? 'page' : 'pages'}` });
   } else {
     out.push({ level: 'ok', text: `${files.length} ${files.length === 1 ? 'screenshot' : 'screenshots'} (PNG/JPG)` });
@@ -298,6 +312,15 @@ async function dashboardChecks(files: IncomingFile[], insights: string): Promise
   if (insights.trim().length < 40) out.push({ level: 'warning', text: 'Add your insights (a few sentences). They are part of the marks.' });
   else out.push({ level: 'ok', text: 'Insights added' });
   return out;
+}
+
+/** The name as written in the zip (JSZip cleans "../" out of .name, so check the original). */
+export const zipEntryName = (e: JSZip.JSZipObject) => (e as unknown as { unsafeOriginalName?: string }).unsafeOriginalName ?? e.name;
+
+/** A zip entry that could write outside its folder: "..", absolute paths, drive letters. */
+export function unsafeZipPath(name: string): boolean {
+  const n = name.replace(/\\/g, '/');
+  return n.startsWith('/') || /^[a-z]:/i.test(n) || n.split('/').includes('..');
 }
 
 const CODE_EXT = /\.(py|js|jsx|ts|tsx|java|c|cpp|cs|go|rb|php|sql|r|ipynb|html|css)$/i;
@@ -326,10 +349,10 @@ async function codeChecks(files: IncomingFile[], pasted: string): Promise<QuickC
     const entries = Object.values(zip.files).filter((e) => !e.dir);
     let total = 0;
     for (const e of entries) total += (e as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0;
-    if (entries.some((e) => e.name.includes('..') || e.name.startsWith('/') || /^[a-z]:/i.test(e.name))) {
+    if (entries.some((e) => unsafeZipPath(zipEntryName(e)))) {
       out.push({ level: 'error', text: `${f.originalname} contains unsafe file paths. Zip your project folder normally, then upload.` });
-    } else if (entries.length > 2000 || total > 50 * MB) {
-      out.push({ level: 'error', text: `${f.originalname} is too large once unzipped. Leave out node_modules, venv and data files.` });
+    } else if (entries.length > ZIP_MAX_FILES || total > ZIP_MAX_BYTES) {
+      out.push({ level: 'error', text: `${f.originalname} is too large once unzipped (limit ${ZIP_MAX_FILES} files, 20 MB). Leave out node_modules, venv and data files.` });
     } else {
       const n = entries.filter((e) => CODE_EXT.test(e.name) && !IGNORED_DIR.test(e.name)).length;
       if (n === 0) out.push({ level: 'error', text: `${f.originalname} has no code files in it.` });
@@ -364,18 +387,36 @@ async function sqlChecks(a: AssignmentForCheck, answers: string[]): Promise<{ ch
 }
 
 // ---------------------------------------------------------------------------
+/** GenAI repos may attach up to 3 screenshots of the app's output. */
+export const GENAI_SCREENSHOTS = { exts: ['png', 'jpg', 'jpeg'], maxFiles: 3, label: "up to 3 PNG/JPG screenshots of your app's output" };
+
+export function samplePairChecks(raw: SamplePair[], imageCount: number): { checks: QuickCheck[]; pairs: SamplePair[] } {
+  const pairs = raw
+    .map((p) => ({ input: (p.input ?? '').trim(), output: (p.output ?? '').trim() || undefined, image_index: p.image_index }))
+    .filter((p) => p.input || p.output || p.image_index !== undefined);
+  const out: QuickCheck[] = [];
+  if (pairs.length > 3) return { checks: [{ level: 'error', text: 'Add at most 3 sample input/output pairs.' }], pairs };
+  pairs.forEach((p, i) => {
+    if (!p.input) out.push({ level: 'error', text: `Sample ${i + 1}: add the input you gave your app.` });
+    const img = p.image_index;
+    if (img !== undefined && (!Number.isInteger(img) || img < 0 || img >= imageCount)) out.push({ level: 'error', text: `Sample ${i + 1}: the screenshot is missing. Attach it again.` });
+    else if (!p.output && img === undefined) out.push({ level: 'error', text: `Sample ${i + 1}: add your app's output as text or a screenshot.` });
+  });
+  if (pairs.length < 2) {
+    out.push({ level: 'warning', text: `Add ${pairs.length === 0 ? '2–3' : 'at least one more'} sample input/output ${pairs.length === 0 ? 'pairs' : 'pair'}. They show your app works and are part of the marks.` });
+  } else if (!out.length) {
+    out.push({ level: 'ok', text: `${pairs.length} sample input/output pairs added` });
+  }
+  return { checks: out, pairs };
+}
+
 async function githubChecks(url: string, deployed: string): Promise<{ checks: QuickCheck[]; repo?: CheckOutcome['repo'] }> {
   const ref = parseRepoUrl(url);
   if (!ref) return { checks: [{ level: 'error', text: 'Paste a GitHub repository link, like https://github.com/your-name/your-project.' }] };
   const out: QuickCheck[] = [];
   if (deployed) {
-    let okUrl = false;
-    try {
-      okUrl = /^https?:$/.test(new URL(deployed).protocol);
-    } catch {
-      okUrl = false;
-    }
-    if (!okUrl) return { checks: [{ level: 'error', text: 'The deployed link must start with https://.' }] };
+    const problem = deployedUrlProblem(deployed);
+    if (problem) return { checks: [{ level: 'error', text: problem }] };
   }
   const v = await checkRepo(ref);
   if (!v.ok) return { checks: [{ level: 'error', text: v.error }] };
@@ -391,10 +432,13 @@ export async function runQuickChecks(a: AssignmentForCheck, input: SubmissionInp
   let checks: QuickCheck[] = [];
   const result: CheckOutcome = { checks, ok: false, files: [] };
 
-  if (type === 'sql' || type === 'github') {
+  const genai = type === 'github' && a.domain === 'GenAI';
+  if (genai) {
+    checks.push(...checkFileTypes(GENAI_SCREENSHOTS, files));
+  } else if (type === 'sql' || type === 'github') {
     if (files.length) checks.push({ level: 'error', text: type === 'sql' ? 'SQL answers are typed in the boxes, not uploaded.' : 'Paste the repository link instead of uploading files.' });
   } else {
-    checks.push(...checkFileTypes(type, files));
+    checks.push(...checkFileTypes(TYPE_FILES[type], files));
   }
 
   if (!checks.some((c) => c.level === 'error')) {
@@ -419,6 +463,11 @@ export async function runQuickChecks(a: AssignmentForCheck, input: SubmissionInp
         const r = await githubChecks(input.github_url.trim(), input.deployed_url?.trim() ?? '');
         checks.push(...r.checks);
         result.repo = r.repo;
+      }
+      if (genai) {
+        const pairs = samplePairChecks(input.sample_outputs ?? [], files.length);
+        checks.push(...pairs.checks);
+        result.sample_outputs = pairs.pairs;
       }
     }
   }

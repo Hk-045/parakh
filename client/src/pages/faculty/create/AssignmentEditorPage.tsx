@@ -20,6 +20,7 @@ import {
 } from '@/lib/assignments'
 import type { Domain } from '@/lib/types'
 import PageHeader from '@/components/PageHeader'
+import SubmissionsCard from '../SubmissionsCard'
 import EmptyState from '@/components/EmptyState'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import { PageSkeleton } from '@/components/LoadingSkeleton'
@@ -393,7 +394,8 @@ export default function AssignmentEditorPage() {
         }
       />
       {back}
-      <div className={readOnly ? 'max-w-[960px]' : 'grid items-start gap-6 lg:grid-cols-[minmax(320px,380px)_1fr]'}>
+      <div className={readOnly ? 'flex max-w-[960px] flex-col gap-6' : 'grid items-start gap-6 lg:grid-cols-[minmax(320px,380px)_1fr]'}>
+        {readOnly && a.status === 'published' && <SubmissionsCard assignmentId={a.id} />}
         {!readOnly && (
           <div className="flex flex-col gap-6 lg:sticky lg:top-6">
             <SourcePanel

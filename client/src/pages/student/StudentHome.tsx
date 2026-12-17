@@ -15,7 +15,7 @@ import { StatsSkeleton, TableSkeleton } from '@/components/LoadingSkeleton'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-const WAITING = ['submitted', 'evaluating', 'ai_draft_ready', 'under_review', 'manual_review']
+const WAITING = ['submitted', 'processing', 'ready_for_evaluation', 'evaluating', 'ai_draft_ready', 'under_review', 'manual_review', 'needs_manual_review']
 const NEW_MS = 3 * 86_400_000
 
 type Show = 'all' | 'due' | 'waiting'

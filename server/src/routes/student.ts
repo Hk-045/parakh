@@ -9,7 +9,7 @@ import { getVisibleCohortIds } from '../middleware/roles.js';
 import { findTemplate } from '../assignments/templates.js';
 import { guardQuery } from '../engines/sql/guard.js';
 import { runSql } from '../engines/sql/runner.js';
-import { KINDS, TYPE_FILES, latePenalty, runQuickChecks, type SubmissionInput, type SubmissionType } from '../submissions/checks.js';
+import { KINDS, TYPE_FILES, latePenalty, runQuickChecks, type SubmissionInput, type SubmissionType, GENAI_SCREENSHOTS } from '../submissions/checks.js';
 import { describeTables } from '../submissions/schema.js';
 import { SUBMISSION_BUCKET, removeFrom, signedSourceUrl, signedUrl, uploadTo } from '../lib/storage.js';
 
@@ -20,7 +20,7 @@ const isUuid = (id: string) => z.string().uuid().safeParse(id).success;
 const SAMPLES_DIR = new URL('../../../samples/', import.meta.url);
 
 /** Statuses that mean "submitted, result not out yet". */
-const WAITING = ['submitted', 'evaluating', 'ai_draft_ready', 'under_review', 'manual_review'];
+const WAITING = ['submitted', 'processing', 'ready_for_evaluation', 'evaluating', 'ai_draft_ready', 'under_review', 'manual_review', 'needs_manual_review'];
 
 interface StudentAssignment {
   id: string;
@@ -151,7 +151,7 @@ studentRouter.get('/student/assignments/:id', async (req, res) => {
     rubric: rubric.rows,
     tables: sql && a.sql_schema ? describeTables(a.sql_schema) : [],
     question_file: file ? { name: file.name, mime: file.mime } : null,
-    accepts: TYPE_FILES[a.submission_type],
+    accepts: a.submission_type === 'github' && a.domain === 'GenAI' ? GENAI_SCREENSHOTS : TYPE_FILES[a.submission_type],
     samples_available: !!samplesFor(a),
     submissions: history.rows,
   });
@@ -207,7 +207,13 @@ studentRouter.get('/student/assignments/:id/samples/:kind', async (req, res) => 
     res.setHeader('Content-Disposition', `attachment; filename="${sample.file}"`);
     return res.send(buf);
   }
-  res.json({ sql_answers: sample.sql_answers ?? [], insights_text: sample.insights_text ?? '' });
+  res.json({
+    sql_answers: sample.sql_answers ?? [],
+    insights_text: sample.insights_text ?? '',
+    github_url: sample.github_url ?? '',
+    deployed_url: sample.deployed_url ?? '',
+    sample_outputs: sample.sample_outputs ?? [],
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -249,6 +255,22 @@ const fieldsSchema = z.object({
       return z.NEVER;
     }),
   github_url: z.string().max(500).optional(),
+  sample_outputs: z
+    .string()
+    .max(20_000, 'Keep each sample short.')
+    .optional()
+    .transform((v, ctx) => {
+      if (!v) return undefined;
+      const pair = z.object({ input: z.string().max(4000), output: z.string().max(4000).optional(), image_index: z.number().int().optional() });
+      try {
+        const r = z.array(pair).max(10).safeParse(JSON.parse(v));
+        if (r.success) return r.data;
+      } catch {
+        /* fall through */
+      }
+      ctx.addIssue({ code: 'custom', message: "Couldn't read your sample inputs and outputs. Refresh the page and try again." });
+      return z.NEVER;
+    }),
   deployed_url: z.string().max(500).optional(),
   insights_text: z.string().max(5000, 'Keep your insights under 5,000 characters.').optional(),
   text_answer: z.string().max(200_000, 'The pasted code is too long. Upload it as a file instead.').optional(),
@@ -261,7 +283,7 @@ async function checkRequest(req: Request, res: Response, a: StudentAssignment) {
   const { rows } = await pool.query(`select count(*)::int as n from public.sql_questions where assignment_id = $1`, [a.id]);
   const input: SubmissionInput = { type: a.submission_type, files: (req.files as Express.Multer.File[]) ?? [], ...parsed.data };
   const outcome = await runQuickChecks(
-    { submission_type: a.submission_type, sql_schema: a.sql_schema, sql_seed: a.sql_seed, question_count: rows[0].n },
+    { submission_type: a.submission_type, sql_schema: a.sql_schema, sql_seed: a.sql_seed, question_count: rows[0].n, domain: a.domain },
     input,
   );
   return { outcome, input };
@@ -322,8 +344,8 @@ studentRouter.post('/student/assignments/:id/submissions', async (req, res) => {
         ({ rows: [row] } = await db.query(
           `insert into public.submissions
              (id, assignment_id, student_id, cohort_id, type, github_url, deployed_url, commit_sha, file_paths, text_answer,
-              sql_answers, insights_text, submitted_at, is_late, status, is_latest, receipt_code, checks, late_penalty_pct)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'submitted', true, $15, $16, $17)
+              sql_answers, insights_text, submitted_at, is_late, status, is_latest, receipt_code, checks, late_penalty_pct, sample_outputs)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'submitted', true, $15, $16, $17, $18)
            returning id, receipt_code, submitted_at, is_late, late_penalty_pct::float as late_penalty_pct`,
           [
             id, a.id, student, a.my_cohort_ids[0], a.submission_type,
@@ -335,6 +357,7 @@ studentRouter.post('/student/assignments/:id/submissions', async (req, res) => {
             outcome.sql_answers ? JSON.stringify(outcome.sql_answers) : null,
             a.submission_type === 'dashboard' ? input.insights_text?.trim() || null : null,
             now.toISOString(), late.isLate, receiptCode(), JSON.stringify(outcome.checks), late.pct,
+            outcome.sample_outputs?.length ? JSON.stringify(outcome.sample_outputs) : null,
           ],
         ));
         break;
@@ -347,6 +370,16 @@ studentRouter.post('/student/assignments/:id/submissions', async (req, res) => {
         throw e;
       }
     }
+    // 3. Live pipeline events + the ingestion job, in the same transaction (no job without a row).
+    const warnings = outcome.checks.filter((c) => c.level === 'warning').length;
+    const events: [string, string, string][] = [
+      ['submitted', late.isLate ? `Submitted ${late.daysLate} ${late.daysLate === 1 ? 'day' : 'days'} late (−${late.pct}% at release)` : 'Submitted on time', late.isLate ? 'warning' : 'success'],
+      ['validated', `Checks passed${warnings ? `, ${warnings} ${warnings === 1 ? 'warning' : 'warnings'}` : ''}: ${outcome.checks.filter((c) => c.level === 'ok').map((c) => c.text).join('; ') || 'files accepted'}`.slice(0, 500), warnings ? 'warning' : 'success'],
+    ];
+    for (const [stage, message, level] of events) {
+      await db.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, $2, $3, $4)`, [id, stage, message, level]);
+    }
+    await db.query(`insert into public.jobs (submission_id, kind) values ($1, 'ingest')`, [id]);
     await db.query('commit');
     res.status(201).json({ ...row, days_late: late.daysLate });
   } catch (e) {
@@ -364,6 +397,7 @@ studentRouter.get('/student/submissions/:id', async (req, res) => {
   const { rows } = await pool.query(
     `select s.id, s.receipt_code, s.submitted_at, s.is_late, s.late_penalty_pct::float as late_penalty_pct, s.status, s.is_latest,
             s.type, s.github_url, s.deployed_url, s.commit_sha, s.file_paths, s.sql_answers, s.insights_text, s.text_answer, s.checks,
+            s.manual_review_reason, s.sample_outputs,
             a.id as assignment_id, a.title, a.deadline, a.late_policy, a.late_penalty_pct_per_day::float as late_penalty_pct_per_day,
             a.total_marks::float as total_marks
        from public.submissions s join public.assignments a on a.id = s.assignment_id
@@ -373,8 +407,13 @@ studentRouter.get('/student/submissions/:id', async (req, res) => {
   if (rows.length === 0) throw new HttpError(404, 'Submission not found. It may have been removed by a demo reset.');
   const s = rows[0];
   const { file_paths, ...rest } = s;
+  const { rows: events } = await pool.query(
+    `select id, stage, message, level, created_at from public.evaluation_events where submission_id = $1 order by id`,
+    [s.id],
+  );
   res.json({
     ...rest,
+    events,
     files: (file_paths as { name: string; size: number; mime: string }[]).map((f, index) => ({ index, name: f.name, size: f.size, mime: f.mime })),
     can_resubmit: !isClosed(s) && (s.late_policy !== 'hard' || Date.now() <= new Date(s.deadline).getTime()),
   });

@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowLeft, CircleCheck, Download, ExternalLink, Loader2 } from 'lucide-react'
+import { ArrowLeft, CircleAlert, CircleCheck, Circle, Download, ExternalLink, Loader2, TriangleAlert } from 'lucide-react'
 import { api } from '@/lib/api'
 import { formatBytes } from '@/lib/assignments'
-import { type Receipt } from '@/lib/student'
+import { IN_PROGRESS, MANUAL_REVIEW_TEXT, type PipelineEvent, type Receipt } from '@/lib/student'
 import PageHeader from '@/components/PageHeader'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
@@ -19,7 +19,12 @@ const fullTime = (iso: string) =>
 /** Receipt after submitting: "Submitted · Receipt #PK-XXXXX · time". /student/submissions/:id */
 export default function SubmissionReceiptPage() {
   const { id } = useParams()
-  const q = useQuery({ queryKey: ['student', 'submission', id], queryFn: () => api<Receipt>(`/student/submissions/${id}`) })
+  const q = useQuery({
+    queryKey: ['student', 'submission', id],
+    queryFn: () => api<Receipt>(`/student/submissions/${id}`),
+    // Poll while the server is still reading the work (no Realtime, CLAUDE.md §3).
+    refetchInterval: (query) => (query.state.data && query.state.data.is_latest && IN_PROGRESS.includes(query.state.data.status) ? 2000 : false),
+  })
   const back = (
     <Link to="/student" className="text-meta mb-4 inline-flex items-center gap-1 font-medium hover:text-foreground">
       <ArrowLeft className="size-4" /> My assignments
@@ -49,6 +54,7 @@ export default function SubmissionReceiptPage() {
           <p className="text-meta tabular-nums">{fullTime(s.submitted_at)} (server time)</p>
           <div className="flex flex-wrap justify-center gap-2 pt-1">
             {s.is_late ? <StatusBadge status="late" label={`Late · −${s.late_penalty_pct}% penalty`} /> : <StatusBadge status="on_time" />}
+            {s.is_latest && <StatusBadge status={s.status} />}
             {!s.is_latest && <StatusBadge label="Replaced by a later submission" tone="neutral" />}
           </div>
           {s.is_late && (
@@ -73,6 +79,19 @@ export default function SubmissionReceiptPage() {
           </div>
         </section>
 
+        {s.status === 'needs_manual_review' && (
+          <section className="flex gap-3 rounded-xl border border-status-error-bg bg-status-error-bg/60 px-4 py-4 text-status-error-fg sm:px-5" role="status">
+            <CircleAlert className="mt-0.5 size-5 shrink-0" />
+            <div className="flex flex-col gap-1 text-sm">
+              <span className="font-semibold">{MANUAL_REVIEW_TEXT}</span>
+              {s.manual_review_reason && <span>Reason: {s.manual_review_reason}</span>}
+              <span>You don't lose marks because of this. You can also fix the file and submit again before the deadline.</span>
+            </div>
+          </section>
+        )}
+
+        {s.is_latest && s.events.length > 0 && <Progress events={s.events} working={IN_PROGRESS.includes(s.status)} />}
+
         <section className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-4 sm:px-5">
           <h2 className="text-[15px] font-semibold">What you submitted</h2>
           {s.files.map((f) => (
@@ -87,6 +106,20 @@ export default function SubmissionReceiptPage() {
               {s.deployed_url && <div className="text-meta">Deployed: {s.deployed_url}</div>}
             </div>
           )}
+          {s.sample_outputs?.map((p, i) => (
+            <div key={i} className="flex flex-col gap-0.5 rounded-lg border bg-background px-3 py-2 text-sm">
+              <span className="text-[13px] font-semibold">Sample {i + 1}</span>
+              <span>
+                <span className="text-muted-foreground">Input:</span> {p.input}
+              </span>
+              {p.output && (
+                <span>
+                  <span className="text-muted-foreground">Output:</span> {p.output}
+                </span>
+              )}
+              {p.image_index !== undefined && s.files[p.image_index] && <span className="text-meta">Screenshot: {s.files[p.image_index].name}</span>}
+            </div>
+          ))}
           {s.sql_answers?.map((a) => (
             <div key={a.label} className="flex flex-col gap-1">
               <span className="text-[13px] font-semibold">{a.label}</span>
@@ -136,5 +169,43 @@ function FileRow({ submissionId, file }: { submissionId: string; file: Receipt['
         Download
       </Button>
     </div>
+  )
+}
+
+const STAGE_LABEL: Record<string, string> = {
+  submitted: 'Submitted',
+  validated: 'Validated',
+  ingest_started: 'Reading your work',
+  ingest_detail: 'Found',
+  ingest_done: 'Ready for evaluation',
+  ingest_failed: 'Needs manual review',
+}
+
+/** What has happened to this submission so far (the full live pipeline comes with evaluation). */
+function Progress({ events, working }: { events: PipelineEvent[]; working: boolean }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-4 sm:px-5" aria-live="polite">
+      <h2 className="text-[15px] font-semibold">Progress</h2>
+      <ol className="flex flex-col gap-2">
+        {events.map((e) => {
+          const Icon = e.level === 'error' ? CircleAlert : e.level === 'warning' ? TriangleAlert : e.level === 'success' ? CircleCheck : Circle
+          const color = e.level === 'error' ? 'text-status-error-fg' : e.level === 'warning' ? 'text-status-warning-fg' : e.level === 'success' ? 'text-primary' : 'text-muted-foreground'
+          return (
+            <li key={e.id} className="flex gap-2.5 text-sm">
+              <Icon className={`mt-0.5 size-4 shrink-0 ${color}`} />
+              <div className="min-w-0">
+                <span className="font-medium">{STAGE_LABEL[e.stage] ?? e.stage}</span>
+                <span className="text-muted-foreground"> · {e.message}</span>
+              </div>
+            </li>
+          )
+        })}
+        {working && (
+          <li className="text-meta flex items-center gap-2.5">
+            <Loader2 className="size-4 animate-spin" /> Working on it…
+          </li>
+        )}
+      </ol>
+    </section>
   )
 }

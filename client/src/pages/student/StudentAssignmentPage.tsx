@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowLeft, Download, Loader2, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Download, ImageIcon, Loader2, Plus, ShieldCheck, X } from 'lucide-react'
 import { ApiError, api, apiBlob, downloadText } from '@/lib/api'
 import { TYPE_LABEL } from '@/lib/assignments'
-import { dueLabel, formatWhen, penaltyNow, withMime, type QuickCheck, type StudentAssignment, type SubmitResult } from '@/lib/student'
+import { MANUAL_REVIEW_TEXT, dueLabel, formatWhen, penaltyNow, withMime, type QuickCheck, type StudentAssignment, type SubmitResult } from '@/lib/student'
 import PageHeader from '@/components/PageHeader'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
@@ -254,6 +254,8 @@ function SubmitPanel({
   const [deployedUrl, setDeployedUrl] = useState('')
   const [insights, setInsights] = useState('')
   const [pasted, setPasted] = useState('')
+  const genai = type === 'github' && a.domain === 'GenAI'
+  const [pairs, setPairs] = useState<PairDraft[]>([emptyPair(), emptyPair()])
   const [checks, setChecks] = useState<QuickCheck[] | null>(null)
   const [checking, setChecking] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -271,11 +273,19 @@ function SubmitPanel({
       fd.append('github_url', githubUrl.trim())
       if (deployedUrl.trim()) fd.append('deployed_url', deployedUrl.trim())
     }
+    if (genai) {
+      // Screenshots go in files[]; each pair points at its screenshot by index.
+      const used = pairs.filter((p) => p.input.trim() || p.output.trim() || p.image)
+      let img = 0
+      const out = used.map((p) => ({ input: p.input, output: p.output || undefined, image_index: p.image ? img++ : undefined }))
+      fd.append('sample_outputs', JSON.stringify(out))
+      for (const p of used) if (p.image) fd.append('files', p.image)
+    }
     if (type === 'dashboard') fd.append('insights_text', insights)
     if (type === 'code' && pasted.trim()) fd.append('text_answer', pasted)
     for (const f of files) fd.append('files', f)
     return fd
-  }, [type, sqlAnswers, githubUrl, deployedUrl, insights, pasted, files])
+  }, [type, genai, sqlAnswers, githubUrl, deployedUrl, insights, pasted, files, pairs])
 
   const runChecks = useCallback(async () => {
     const seq = ++checkSeq.current
@@ -301,7 +311,7 @@ function SubmitPanel({
   }, [files])
   useEffect(() => {
     if (type === 'sql' || type === 'github' || type === 'code') setChecks(null)
-  }, [sqlAnswers, githubUrl, deployedUrl, pasted, type])
+  }, [sqlAnswers, githubUrl, deployedUrl, pasted, type, pairs])
 
   async function loadSample(kind: 'good' | 'mistakes') {
     setSampleBusy(kind)
@@ -309,6 +319,13 @@ function SubmitPanel({
       if (type === 'sql') {
         const r = await api<{ sql_answers: string[] }>(`/student/assignments/${a.id}/samples/${kind}`)
         setSqlAnswers(a.questions.map((_, i) => r.sql_answers[i] ?? ''))
+      } else if (type === 'github') {
+        const r = await api<{ github_url: string; deployed_url: string; sample_outputs: { input: string; output: string }[] }>(
+          `/student/assignments/${a.id}/samples/${kind}`,
+        )
+        setGithubUrl(r.github_url)
+        setDeployedUrl(r.deployed_url)
+        if (genai) setPairs(r.sample_outputs.length ? r.sample_outputs.map((p) => ({ input: p.input, output: p.output, image: null })) : [emptyPair(), emptyPair()])
       } else {
         const blob = await apiBlob(`/student/assignments/${a.id}/samples/${kind}`)
         const ext = a.accepts.exts[0]
@@ -352,11 +369,15 @@ function SubmitPanel({
       {latest && (
         <div className="flex flex-col gap-1 rounded-[10px] border bg-background px-4 py-3 text-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status="submitted" />
+            <StatusBadge status={latest.status} />
             {latest.is_late && <StatusBadge label={`Late · −${latest.late_penalty_pct}%`} tone="warning" />}
             <span className="font-semibold">Receipt #{latest.receipt_code}</span>
           </div>
-          <span className="text-meta">Submitted {formatWhen(latest.submitted_at)}. Your faculty reviews it before marks are released.</span>
+          <span className="text-meta">
+            {latest.status === 'needs_manual_review'
+              ? `${MANUAL_REVIEW_TEXT} Submitted ${formatWhen(latest.submitted_at)}.`
+              : `Submitted ${formatWhen(latest.submitted_at)}. Your faculty reviews it before marks are released.`}
+          </span>
           <Link to={`/student/submissions/${latest.id}`} className="text-[13px] font-semibold text-primary">
             View receipt →
           </Link>
@@ -388,7 +409,9 @@ function SubmitPanel({
                   Deployed link <span className="font-normal text-muted-foreground">(optional)</span>
                 </Label>
                 <Input id="gh-deployed" inputMode="url" placeholder="https://your-app.example.com" value={deployedUrl} onChange={(e) => setDeployedUrl(e.target.value)} />
+                <p className="text-meta">We check that it responds. Only public http(s) links are opened.</p>
               </div>
+              {genai && <SamplePairs pairs={pairs} onChange={setPairs} disabled={submitting} />}
             </div>
           ) : type !== 'sql' ? (
             <FilePicker files={files} onChange={setFiles} exts={a.accepts.exts} maxFiles={a.accepts.maxFiles} label={a.accepts.label} disabled={submitting} />
@@ -469,5 +492,76 @@ function SubmitPanel({
         </div>
       )}
     </section>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// GenAI: 2-3 sample inputs with the app's output (text or a screenshot)
+// ---------------------------------------------------------------------------
+interface PairDraft {
+  input: string
+  output: string
+  image: File | null
+}
+const emptyPair = (): PairDraft => ({ input: '', output: '', image: null })
+
+function SamplePairs({ pairs, onChange, disabled }: { pairs: PairDraft[]; onChange: (p: PairDraft[]) => void; disabled: boolean }) {
+  const set = (i: number, patch: Partial<PairDraft>) => onChange(pairs.map((p, k) => (k === i ? { ...p, ...patch } : p)))
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="mb-1 text-sm font-medium">Sample inputs and outputs</legend>
+      <p className="text-meta -mt-1">Add 2–3 things you asked your app and what it answered. Paste the answer or attach a screenshot.</p>
+      {pairs.map((p, i) => (
+        <div key={i} className="flex flex-col gap-2 rounded-[10px] border bg-background p-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[13px] font-semibold">Sample {i + 1}</span>
+            {pairs.length > 1 && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => onChange(pairs.filter((_, k) => k !== i))} disabled={disabled} aria-label={`Remove sample ${i + 1}`}>
+                <X className="size-3.5" />
+              </Button>
+            )}
+          </div>
+          <Label htmlFor={`pair-in-${i}`} className="text-[13px]">
+            Input
+          </Label>
+          <Textarea id={`pair-in-${i}`} rows={2} value={p.input} onChange={(e) => set(i, { input: e.target.value })} placeholder="What you asked the app" disabled={disabled} />
+          <Label htmlFor={`pair-out-${i}`} className="text-[13px]">
+            Output
+          </Label>
+          <Textarea id={`pair-out-${i}`} rows={2} value={p.output} onChange={(e) => set(i, { output: e.target.value })} placeholder="What the app answered" disabled={disabled} />
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium text-primary">
+              <ImageIcon className="size-4" />
+              {p.image ? 'Change screenshot' : 'Attach a screenshot'}
+              <input
+                type="file"
+                accept=".png,.jpg,.jpeg,image/png,image/jpeg"
+                className="sr-only"
+                disabled={disabled}
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (f) set(i, { image: withMime(f) })
+                }}
+              />
+            </label>
+            {p.image && (
+              <span className="text-meta flex items-center gap-1">
+                {p.image.name}
+                <button type="button" className="rounded p-0.5 hover:bg-muted" onClick={() => set(i, { image: null })} aria-label="Remove screenshot">
+                  <X className="size-3.5" />
+                </button>
+              </span>
+            )}
+          </div>
+        </div>
+      ))}
+      {pairs.length < 3 && (
+        <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => onChange([...pairs, emptyPair()])} disabled={disabled}>
+          <Plus className="size-4" />
+          Add a sample
+        </Button>
+      )}
+    </fieldset>
   )
 }

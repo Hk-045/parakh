@@ -316,6 +316,29 @@ facultyRouter.get('/faculty/assignments/:id', async (req, res) => {
   });
 });
 
+/** Per-student status for a published assignment: every enrolled student in my cohorts, latest submission if any. */
+facultyRouter.get('/faculty/assignments/:id/submissions', async (req, res) => {
+  const a = await loadVisible(req, req.params.id);
+  const visible = await getVisibleCohortIds(req.user!);
+  const cohorts = (a.cohort_ids as string[]).filter((c) => visible.includes(c));
+  const { rows } = await pool.query(
+    `select distinct on (p.id) p.id as student_id, p.name, p.email, c.id as cohort_id, c.name as cohort_name,
+            s.id as submission_id, s.receipt_code, s.submitted_at, s.is_late, s.late_penalty_pct::float as late_penalty_pct,
+            s.status, s.type, s.manual_review_reason,
+            (select count(*) from public.submissions h where h.assignment_id = $1 and h.student_id = p.id)::int as attempts,
+            (select json_build_object('size_bytes', b.size_bytes, 'ms', b.ms) from public.evidence_bundles b where b.submission_id = s.id) as evidence
+       from public.cohort_students cs
+       join public.profiles p on p.id = cs.student_id
+       join public.cohorts c on c.id = cs.cohort_id
+       left join public.submissions s on s.assignment_id = $1 and s.student_id = p.id and s.is_latest
+      where cs.cohort_id = any($2)
+      order by p.id, c.name`,
+    [a.id, cohorts],
+  );
+  rows.sort((x, y) => (x.submitted_at ? 0 : 1) - (y.submitted_at ? 0 : 1) || String(y.submitted_at ?? '').localeCompare(String(x.submitted_at ?? '')) || x.name.localeCompare(y.name));
+  res.json({ deadline: a.deadline, students: rows });
+});
+
 /** Autosave. Lenient: the draft may be mid-edit; publish runs the strict checks. */
 facultyRouter.put('/faculty/assignments/:id/draft', async (req, res) => {
   const a = await loadOwn(req, req.params.id);

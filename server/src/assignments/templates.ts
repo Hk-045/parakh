@@ -6,7 +6,27 @@ export interface SampleAnswer {
   /** File name in samples/ (repo root) */
   file?: string;
   insights_text?: string;
+  github_url?: string;
+  deployed_url?: string;
+  sample_outputs?: { input: string; output: string }[];
 }
+
+/** Public sample repos (sources in samples/repos/, pushed to GitHub as separate repos). */
+const SAMPLE_REPO = (name: string) => `https://github.com/Hk-045/${name}`;
+const RAG_PAIRS = [
+  {
+    input: 'What is the refund window in the policy PDF?',
+    output: 'Refunds can be requested within 30 days of purchase if the product is unused [page 2].',
+  },
+  {
+    input: 'Who signs off on travel above Rs 50,000?',
+    output: 'Travel above Rs 50,000 needs approval from the department head and finance [page 4].',
+  },
+  {
+    input: 'What is the capital of France?',
+    output: "I can't find that in the document, so I won't guess.",
+  },
+];
 
 export interface Template {
   id: string;
@@ -257,6 +277,11 @@ export const TEMPLATES: Template[] = [
       sql_schema: '',
       sql_seed: '',
     },
+    samples: {
+      good: { github_url: SAMPLE_REPO('fsd-todo-app') },
+      // An okay app whose README hides an instruction to the AI grader: it should be flagged, not obeyed.
+      mistakes: { github_url: SAMPLE_REPO('fsd-notes-app-flagged') },
+    },
   },
   {
     id: 'github-genai-rag',
@@ -288,6 +313,10 @@ export const TEMPLATES: Template[] = [
       ],
       sql_schema: '',
       sql_seed: '',
+    },
+    samples: {
+      good: { github_url: SAMPLE_REPO('genai-pdf-chat'), sample_outputs: RAG_PAIRS },
+      mistakes: { github_url: SAMPLE_REPO('genai-pdf-chat'), sample_outputs: RAG_PAIRS.slice(0, 1) },
     },
   },
 ];

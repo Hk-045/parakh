@@ -8,6 +8,8 @@ export interface NavItem {
   icon: LucideIcon
   /** Match only the exact path (for role home links) */
   end?: boolean
+  /** Small pill with a to-do count; leave undefined until the API gives a real number */
+  count?: number
 }
 
 // Add items here as their pages are built; never link to a page that does not exist yet.
@@ -15,7 +17,7 @@ export const NAV: Record<Role, NavItem[]> = {
   admin: [
     { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
     { to: '/admin/cohorts', label: 'Cohorts', icon: GraduationCap },
-    { to: '/admin/users', label: 'Users', icon: Users },
+    { to: '/admin/users', label: 'People', icon: Users },
   ],
   faculty: [{ to: '/faculty', label: 'Home', icon: Home, end: true }],
   student: [{ to: '/student', label: 'My assignments', icon: ClipboardList, end: true }],

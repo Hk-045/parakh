@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Result and feedback</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#163D30}a:hover{color:#1D5C42}
+</style>
+</helmet>
+<div style="min-height: 1080px; background: #F6F8F5; font-family: Inter, system-ui, sans-serif; color: #17221D; font-size: 14px; display: flex; flex-direction: column">
+<header style="background: #FFFFFF; border-bottom: 1px solid #DCE5DD; padding: 12px 32px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap">
+<div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap">
+<a href="Student.dc.html" style="font-size: 13px; font-weight: 500; text-decoration: none; color: #475249">← Results</a>
+<span style="width: 1px; height: 20px; background: #DCE5DD"></span>
+<h1 style="margin: 0; font-size: 18px; font-weight: 600">Sales analysis</h1>
+<span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #EEF2EF; color: #34403A">IOI DA · SQL</span>
+</div>
+<button aria-pressed="false" style="font: inherit; font-size: 13px; font-weight: 500; padding: 8px 12px; border-radius: 8px; border: 1px solid #C9D3CB; background: #FFFFFF; color: #34403A; cursor: pointer">Explain in Hinglish</button>
+</header>
+
+<main style="max-width: 1200px; width: 100%; margin: 0 auto; padding: 24px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px">
+<section style="background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 22px 24px; display: flex; gap: 24px; flex-wrap: wrap; align-items: center">
+<div style="display: flex; align-items: baseline; gap: 4px"><span style="font-size: 48px; font-weight: 600; letter-spacing: -1px; font-variant-numeric: tabular-nums">8</span><span style="font-size: 20px; color: #56625B">/ 10</span></div>
+<div style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+<span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #E3EFE7; color: #1D5C42">Released</span>
+<span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #E3EFE7; color: #1D5C42; display: inline-flex; align-items: center; gap: 4px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#1D5C42" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"></path></svg>Verified: 5 queries run</span>
+<span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #EEF2EF; color: #34403A">On time · no penalty</span>
+</div>
+<span style="font-size: 13px; color: #56625B">Reviewed and released by Prof. Neha Rao on 16 Dec. Cohort average: 7.1</span>
+</div>
+</section>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<section style="background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #1D5C42">Done well</h2>
+<p style="margin: 0; line-height: 1.6; color: #34403A">Clean joins across orders, customers and regions. Your monthly totals in Q3 match exactly, and aliases make every query easy to follow.</p>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #92400E">Improve next</h2>
+<p style="margin: 0; line-height: 1.6; color: #34403A">Q4 needs a filter for 2024. Add <code style="font-size: 13px; background: #EEF2EF; padding: 1px 6px; border-radius: 4px">WHERE order_date &gt;= '2024-01-01'</code> before grouping, and comment longer queries.</p>
+</section>
+</div>
+
+<section style="background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px">
+<div style="padding: 14px 22px; border-bottom: 1px solid #DCE5DD; display: flex; justify-content: space-between; align-items: center"><h2 style="margin: 0; font-size: 15px; font-weight: 600">Marks by criterion</h2><span style="font-size: 13px; color: #56625B">Concerns open until 23 Dec</span></div>
+
+<div style="padding: 16px 22px; border-bottom: 1px solid #DCE5DD; display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start">
+<div style="flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; gap: 12px"><span style="font-weight: 600">Query correctness</span><span style="font-weight: 600; font-variant-numeric: tabular-nums">3 / 4</span></div>
+<span style="color: #34403A; line-height: 1.5">Q4 totals cover every year instead of 2024 only. Q1, Q2, Q3 and Q5 match.</span>
+<span style="font-size: 13px; color: #163D30">Evidence: Q4, line 4</span>
+</div>
+<a href="#concern" aria-expanded="true" style="font-size: 13px; font-weight: 600; text-decoration: none; color: #17221D; border: 1px solid #17221D; padding: 7px 12px; border-radius: 8px; white-space: nowrap">Raise concern ▴</a>
+</div>
+
+<div id="concern" style="margin: 0 22px 16px; padding: 16px; border: 1px solid #C9D3CB; border-radius: 10px; background: #F6F8F5; display: flex; flex-direction: column; gap: 10px">
+<span style="font-weight: 600">Raise a concern on Query correctness</span>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #34403A">What do you think was missed?
+<textarea rows="3" style="font: inherit; font-size: 14px; line-height: 1.5; padding: 10px 12px; border: 1px solid #C9D3CB; border-radius: 8px; background: #FFFFFF; resize: vertical; color: #17221D">The question said "for 2024" but the sample data only has 2024 orders, so my totals are the same as with the filter.</textarea></label>
+<div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center">
+<button style="font: inherit; font-size: 13px; font-weight: 500; padding: 8px 12px; border-radius: 8px; border: 1px solid #C9D3CB; background: #FFFFFF; color: #34403A; cursor: pointer">Attach a file or link</button>
+<button style="font: inherit; font-size: 13px; font-weight: 600; padding: 9px 14px; border-radius: 8px; border: 1px solid #163D30; background: #163D30; color: #FFFFFF; cursor: pointer">Send to faculty</button>
+<span style="font-size: 13px; color: #56625B">Prof. Rao usually replies within 2 days.</span>
+</div>
+</div>
+
+<div style="padding: 16px 22px; border-top: 1px solid #DCE5DD; display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start">
+<div style="flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; gap: 12px"><span style="font-weight: 600">Joins and filters</span><span style="font-weight: 600; font-variant-numeric: tabular-nums">2 / 2</span></div>
+<span style="color: #34403A; line-height: 1.5">Correct join keys on order_id and region_id in every query.</span>
+<span style="font-size: 13px; color: #163D30">Evidence: Q2, Q4</span>
+</div>
+<a href="#" style="font-size: 13px; font-weight: 500; text-decoration: none; color: #475249; padding: 7px 12px">Raise concern</a>
+</div>
+
+<div style="padding: 16px 22px; border-top: 1px solid #DCE5DD; display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start">
+<div style="flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; gap: 12px"><span style="font-weight: 600">Aggregation logic</span><span style="font-weight: 600; font-variant-numeric: tabular-nums">2 / 2</span></div>
+<span style="color: #34403A; line-height: 1.5">GROUP BY and SUM are used correctly throughout.</span>
+<span style="font-size: 13px; color: #163D30">Evidence: Q1, Q3</span>
+</div>
+<a href="#" style="font-size: 13px; font-weight: 500; text-decoration: none; color: #475249; padding: 7px 12px">Raise concern</a>
+</div>
+
+<div style="padding: 16px 22px; border-top: 1px solid #DCE5DD; display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start">
+<div style="flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; gap: 12px"><span style="font-weight: 600">Readability</span><span style="font-weight: 600; font-variant-numeric: tabular-nums">1 / 2</span></div>
+<span style="color: #34403A; line-height: 1.5">Good aliases; the longer queries have no comments.</span>
+<span style="font-size: 13px; color: #163D30">Evidence: Q4, Q5</span>
+</div>
+<a href="#" style="font-size: 13px; font-weight: 500; text-decoration: none; color: #475249; padding: 7px 12px">Raise concern</a>
+</div>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 16px 22px; display: flex; gap: 12px; align-items: flex-start">
+<span style="width: 32px; height: 32px; border-radius: 999px; background: #EEF2EF; color: #34403A; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; flex-shrink: 0">NR</span>
+<div><div style="font-size: 13px; font-weight: 600">Note from Prof. Neha Rao</div><div style="color: #34403A; line-height: 1.5">Good joins. Recheck date filters before the next assignment.</div></div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1160}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Create assignment</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#163D30}a:hover{color:#1D5C42}
+</style>
+</helmet>
+<div style="min-height: 840px; background: #F6F8F5; font-family: Inter, system-ui, sans-serif; color: #17221D; font-size: 14px; display: flex; flex-direction: column">
+<header style="background: #FFFFFF; border-bottom: 1px solid #DCE5DD; padding: 12px 32px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap">
+<div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap">
+<a href="Faculty.dc.html" style="font-size: 13px; font-weight: 500; text-decoration: none; color: #475249">← Today</a>
+<span style="width: 1px; height: 20px; background: #DCE5DD"></span>
+<h1 style="margin: 0; font-size: 18px; font-weight: 600">New assignment</h1>
+</div>
+<ol aria-label="Steps" style="margin: 0; padding: 0; list-style: none; display: flex; gap: 8px; align-items: center; font-size: 13px; flex-wrap: wrap">
+<li style="display: flex; align-items: center; gap: 6px; color: #1D5C42; font-weight: 600"><span style="width: 20px; height: 20px; border-radius: 999px; background: #163D30; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 11px">✓</span>Source</li>
+<li style="color: #C9D3CB">—</li>
+<li style="display: flex; align-items: center; gap: 6px; font-weight: 600"><span style="width: 20px; height: 20px; border-radius: 999px; border: 2px solid #163D30; box-sizing: border-box; color: #163D30; display: flex; align-items: center; justify-content: center; font-size: 11px">2</span>Review draft</li>
+<li style="color: #C9D3CB">—</li>
+<li style="display: flex; align-items: center; gap: 6px; color: #66726B"><span style="width: 20px; height: 20px; border-radius: 999px; border: 2px solid #C9D3CB; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 11px">3</span>Publish</li>
+</ol>
+</header>
+
+<main style="max-width: 1280px; width: 100%; margin: 0 auto; padding: 24px 32px; box-sizing: border-box; display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start">
+<section style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<div style="background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Start from</h2>
+<div role="tablist" aria-label="Source" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<button role="tab" aria-selected="true" style="font: inherit; font-size: 13px; font-weight: 600; padding: 10px; border-radius: 8px; border: 1.5px solid #163D30; background: #EEF5F0; color: #1D5C42; cursor: pointer">Describe it</button>
+<button role="tab" aria-selected="false" style="font: inherit; font-size: 13px; font-weight: 500; padding: 10px; border-radius: 8px; border: 1px solid #DCE5DD; background: #FFFFFF; color: #34403A; cursor: pointer">Upload PDF or DOCX</button>
+<button role="tab" aria-selected="false" style="font: inherit; font-size: 13px; font-weight: 500; padding: 10px; border-radius: 8px; border: 1px solid #DCE5DD; background: #FFFFFF; color: #34403A; cursor: pointer">Google Drive link</button>
+<button role="tab" aria-selected="false" style="font: inherit; font-size: 13px; font-weight: 500; padding: 10px; border-radius: 8px; border: 1px solid #DCE5DD; background: #FFFFFF; color: #34403A; cursor: pointer">Template</button>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600">What should students do?
+<textarea rows="5" style="font: inherit; font-size: 14px; font-weight: 400; line-height: 1.5; padding: 10px 12px; border: 1px solid #C9D3CB; border-radius: 8px; resize: vertical; color: #17221D">Intermediate SQL assignment on joins and GROUP BY for IOI DA. Use a sales database with orders, customers and regions. 5 questions, 10 marks.</textarea></label>
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #56625B; flex: 1 1 120px">Type
+<select style="font: inherit; font-size: 14px; padding: 9px 10px; border: 1px solid #C9D3CB; border-radius: 8px; background: #FFFFFF; color: #17221D"><option>SQL</option></select></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #56625B; flex: 1 1 120px">Total marks
+<input value="10" style="font: inherit; font-size: 14px; padding: 9px 10px; border: 1px solid #C9D3CB; border-radius: 8px; color: #17221D"></label>
+</div>
+<button style="font: inherit; font-size: 14px; font-weight: 600; padding: 12px; border-radius: 8px; border: 1px solid #163D30; background: #FFFFFF; color: #163D30; cursor: pointer">Regenerate draft</button>
+</div>
+
+<div style="background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Checked before you publish</h2>
+<div style="display: flex; gap: 10px; align-items: flex-start"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#163D30" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 1px"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"></path><path d="M9 12l2 2 4-4"></path></svg><span><b style="font-weight: 600">5 of 5 reference queries verified.</b> <span style="color: #56625B">Each ran on the sample data and returned rows.</span></span></div>
+<div style="display: flex; gap: 10px; align-items: flex-start"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#163D30" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 1px"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"></path><path d="M9 12l2 2 4-4"></path></svg><span><b style="font-weight: 600">Rubric adds up to 10.</b> <span style="color: #56625B">4 criteria, each with levels.</span></span></div>
+<div style="display: flex; gap: 10px; align-items: flex-start"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 1px"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v5"></path><path d="M12 16h.01"></path></svg><span><b style="font-weight: 600">Q5 returns 1 row.</b> <span style="color: #56625B">Fine if intended; add more sample orders for a stronger check.</span></span></div>
+</div>
+</section>
+
+<section style="flex: 2 1 560px; min-width: 0; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px">
+<div style="padding: 16px 20px; border-bottom: 1px solid #DCE5DD; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+<div style="display: flex; align-items: center; gap: 10px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">AI draft</h2><span style="font-size: 12px; color: #56625B">Everything below is editable</span></div>
+<span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #E3EFE7; color: #1D5C42">Draft saved</span>
+</div>
+<div style="padding: 20px; display: flex; flex-direction: column; gap: 18px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #56625B">Title
+<input value="Joins and GROUP BY practice" style="font: inherit; font-size: 16px; font-weight: 600; padding: 9px 12px; border: 1px solid #DCE5DD; border-radius: 8px; color: #17221D"></label>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 12px; color: #56625B">Questions · reference query for each</span>
+<div style="border: 1px solid #DCE5DD; border-radius: 8px">
+<div style="padding: 10px 14px; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid #DCE5DD"><span style="font-weight: 600; width: 28px">Q1</span><span style="flex: 1">Total revenue per region</span><span style="font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: #E3EFE7; color: #1D5C42">Verified · 4 rows</span></div>
+<div style="padding: 10px 14px; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid #DCE5DD"><span style="font-weight: 600; width: 28px">Q2</span><span style="flex: 1">Customers with more than 3 orders</span><span style="font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: #E3EFE7; color: #1D5C42">Verified · 7 rows</span></div>
+<div style="padding: 10px 14px; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid #DCE5DD"><span style="font-weight: 600; width: 28px">Q3</span><span style="flex: 1">Average order value by month</span><span style="font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: #E3EFE7; color: #1D5C42">Verified · 12 rows</span></div>
+<div style="padding: 10px 14px; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid #DCE5DD"><span style="font-weight: 600; width: 28px">Q4</span><span style="flex: 1">Revenue by region for 2024, highest first</span><span style="font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: #E3EFE7; color: #1D5C42">Verified · 4 rows</span></div>
+<div style="padding: 10px 14px; display: flex; gap: 12px; align-items: center"><span style="font-weight: 600; width: 28px">Q5</span><span style="flex: 1">Top customer by lifetime revenue</span><span style="font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: #FEF3C7; color: #92400E">Verified · 1 row</span></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 12px; color: #56625B">Rubric</span>
+<div style="border: 1px solid #DCE5DD; border-radius: 8px; overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; font-size: 13px; min-width: 520px">
+<thead><tr style="text-align: left; color: #56625B; font-size: 12px; background: #F6F8F5"><th style="padding: 8px 14px; font-weight: 500">Criterion</th><th style="padding: 8px 12px; font-weight: 500">Full marks when</th><th style="padding: 8px 14px; font-weight: 500; text-align: right">Marks</th></tr></thead>
+<tbody>
+<tr style="border-top: 1px solid #DCE5DD"><td style="padding: 10px 14px; font-weight: 600">Query correctness</td><td style="padding: 10px 12px; color: #34403A">All outputs match the reference</td><td style="padding: 10px 14px; text-align: right; font-weight: 600">4</td></tr>
+<tr style="border-top: 1px solid #DCE5DD"><td style="padding: 10px 14px; font-weight: 600">Joins and filters</td><td style="padding: 10px 12px; color: #34403A">Correct join keys and date filters</td><td style="padding: 10px 14px; text-align: right; font-weight: 600">2</td></tr>
+<tr style="border-top: 1px solid #DCE5DD"><td style="padding: 10px 14px; font-weight: 600">Aggregation logic</td><td style="padding: 10px 12px; color: #34403A">Right GROUP BY and aggregate functions</td><td style="padding: 10px 14px; text-align: right; font-weight: 600">2</td></tr>
+<tr style="border-top: 1px solid #DCE5DD"><td style="padding: 10px 14px; font-weight: 600">Readability</td><td style="padding: 10px 12px; color: #34403A">Clear aliases, formatting and comments</td><td style="padding: 10px 14px; text-align: right; font-weight: 600">2</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+<div style="border-top: 1px solid #DCE5DD; padding-top: 16px; display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end">
+<div style="display: flex; flex-direction: column; gap: 6px; flex: 2 1 240px">
+<span style="font-size: 12px; color: #56625B">Cohorts</span>
+<div style="display: flex; gap: 6px; flex-wrap: wrap"><span style="font-size: 13px; font-weight: 500; padding: 6px 10px; border-radius: 999px; background: #EEF5F0; border: 1px solid #BFD8C8; color: #1D5C42">IOI DA 2026 ✕</span><button style="font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 999px; border: 1px dashed #C9D3CB; background: #FFFFFF; color: #475249; cursor: pointer">+ Add cohort</button></div>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #56625B; flex: 1 1 150px">Deadline
+<input value="22 Dec, 23:59" style="font: inherit; font-size: 14px; padding: 9px 10px; border: 1px solid #C9D3CB; border-radius: 8px; color: #17221D"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #56625B; flex: 1 1 150px">Late policy
+<select style="font: inherit; font-size: 14px; padding: 9px 10px; border: 1px solid #C9D3CB; border-radius: 8px; background: #FFFFFF; color: #17221D"><option>−10% per day</option></select></label>
+<button style="font: inherit; font-size: 14px; font-weight: 600; padding: 11px 20px; border-radius: 8px; border: 1px solid #163D30; background: #163D30; color: #FFFFFF; cursor: pointer">Publish to 18 students</button>
+</div>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":840}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

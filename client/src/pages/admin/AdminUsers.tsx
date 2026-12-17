@@ -18,7 +18,7 @@ const ROLES: Role[] = ['student', 'faculty', 'head', 'admin']
 
 const columns: Column<AdminUser>[] = [
   { key: 'name', header: 'Name', sortValue: (u) => u.name, cell: (u) => <span className="font-medium">{u.name}</span> },
-  { key: 'email', header: 'Email', sortValue: (u) => u.email, cell: (u) => <span className="text-slate-600">{u.email}</span>, hideOnMobile: true },
+  { key: 'email', header: 'Email', sortValue: (u) => u.email, cell: (u) => <span className="text-muted-foreground">{u.email}</span>, hideOnMobile: true },
   {
     key: 'role',
     header: 'Role',
@@ -40,7 +40,7 @@ const columns: Column<AdminUser>[] = [
         u.cohorts.length ? (
           <span className="flex flex-wrap gap-1">
             {u.cohorts.map((c) => (
-              <StatusBadge key={c.id} label={c.domain} tone="slate" />
+              <StatusBadge key={c.id} label={c.domain} tone="neutral" />
             ))}
           </span>
         ) : (
@@ -63,7 +63,7 @@ export default function AdminUsers() {
   return (
     <>
       <PageHeader
-        title="Users"
+        title="People"
         subtitle="Faculty, students, heads and admins."
         actions={
           <Button onClick={() => setCreating(true)}>

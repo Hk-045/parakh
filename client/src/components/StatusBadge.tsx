@@ -1,32 +1,34 @@
 import { cn } from '@/lib/utils'
 
 /** The only place status colors live (CLAUDE.md §17). Always color + text label. */
-export type Tone = 'teal' | 'green' | 'amber' | 'red' | 'slate'
+export type Tone = 'success' | 'warning' | 'error' | 'neutral'
 
 const toneClass: Record<Tone, string> = {
-  teal: 'bg-status-teal-bg text-status-teal-fg',
-  green: 'bg-status-green-bg text-status-green-fg',
-  amber: 'bg-status-amber-bg text-status-amber-fg',
-  red: 'bg-status-red-bg text-status-red-fg',
-  slate: 'bg-status-slate-bg text-status-slate-fg',
+  success: 'bg-status-success-bg text-status-success-fg',
+  warning: 'bg-status-warning-bg text-status-warning-fg',
+  // Only for real errors (our failures, destructive actions). Never for low marks.
+  error: 'bg-status-error-bg text-status-error-fg',
+  neutral: 'bg-status-neutral-bg text-status-neutral-fg',
 }
 
 export const STATUS: Record<string, { label: string; tone: Tone }> = {
-  verified: { label: 'Verified', tone: 'teal' },
-  ai_draft_ready: { label: 'AI draft ready', tone: 'teal' },
-  released: { label: 'Released', tone: 'green' },
-  on_time: { label: 'On time', tone: 'green' },
-  flagged: { label: 'Flagged', tone: 'amber' },
-  late: { label: 'Late', tone: 'amber' },
-  under_review: { label: 'Under review', tone: 'amber' },
-  low_confidence: { label: 'Low confidence', tone: 'amber' },
-  manual_review: { label: 'Manual review', tone: 'red' },
-  error: { label: 'Error', tone: 'red' },
-  missing: { label: 'Missing', tone: 'red' },
-  submitted: { label: 'Submitted', tone: 'slate' },
-  evaluating: { label: 'Evaluating', tone: 'slate' },
-  ai_read: { label: 'AI-read', tone: 'slate' },
-  neutral: { label: '', tone: 'slate' },
+  verified: { label: 'Verified', tone: 'success' },
+  ai_draft_ready: { label: 'AI draft ready', tone: 'success' },
+  released: { label: 'Released', tone: 'success' },
+  on_time: { label: 'On time', tone: 'success' },
+  active: { label: 'Active', tone: 'success' },
+  flagged: { label: 'Flagged', tone: 'warning' },
+  late: { label: 'Late', tone: 'warning' },
+  under_review: { label: 'Under review', tone: 'warning' },
+  low_confidence: { label: 'Low confidence', tone: 'warning' },
+  missing: { label: 'Missing', tone: 'warning' },
+  at_risk: { label: 'At risk', tone: 'warning' },
+  manual_review: { label: 'Manual review', tone: 'error' },
+  error: { label: 'Error', tone: 'error' },
+  submitted: { label: 'Submitted', tone: 'neutral' },
+  evaluating: { label: 'Evaluating', tone: 'neutral' },
+  ai_read: { label: 'AI-read', tone: 'neutral' },
+  neutral: { label: '', tone: 'neutral' },
 }
 
 interface Props {
@@ -39,11 +41,11 @@ interface Props {
 }
 
 export default function StatusBadge({ status = 'neutral', label, tone, className }: Props) {
-  const def = STATUS[status] ?? { label: status, tone: 'slate' as Tone }
+  const def = STATUS[status] ?? { label: status, tone: 'neutral' as Tone }
   return (
     <span
       className={cn(
-        'inline-flex h-5 items-center rounded-md px-1.5 text-xs font-medium whitespace-nowrap',
+        'inline-flex h-[22px] items-center rounded-full px-2.5 text-xs font-medium whitespace-nowrap',
         toneClass[tone ?? def.tone],
         className,
       )}

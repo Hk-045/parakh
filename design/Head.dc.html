@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Head command center</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#163D30}a:hover{color:#1D5C42}
+</style>
+</helmet>
+<div style="min-height: 1080px; background: #F6F8F5; font-family: Inter, system-ui, sans-serif; color: #17221D; font-size: 14px; display: flex; flex-wrap: wrap">
+<nav aria-label="Main" style="flex: 1 1 220px; max-width: 240px; background: #163D30; border-right: 1px solid #163D30; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 8px 18px">
+<div style="width: 28px; height: 28px; border-radius: 7px; background: #317A58; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg></div>
+<span style="font-size: 16px; font-weight: 600; color: #FFFFFF">Parakh</span>
+</div>
+<a href="#" style="text-decoration: none; color: #FFFFFF; background: rgba(255,255,255,0.12); font-weight: 600; padding: 10px 12px; border-radius: 8px">Command center</a>
+<a href="#" style="text-decoration: none; color: #C5D6CC; padding: 10px 12px; border-radius: 8px">Cohorts</a>
+<a href="#" style="text-decoration: none; color: #C5D6CC; padding: 10px 12px; border-radius: 8px">Faculty</a>
+<a href="#" style="text-decoration: none; color: #C5D6CC; padding: 10px 12px; border-radius: 8px">Domains</a>
+<a href="#" style="text-decoration: none; color: #C5D6CC; padding: 10px 12px; border-radius: 8px; display: flex; justify-content: space-between">At risk <span style="font-size: 12px; font-weight: 600; color: #7C3E06; background: #FDE8CC; padding: 1px 8px; border-radius: 999px">3</span></a>
+</nav>
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+<header style="background: #FFFFFF; border-bottom: 1px solid #DCE5DD; padding: 16px 40px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<h1 style="margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.3px">Command center</h1>
+<span style="font-size: 13px; color: #56625B">All domains · last 30 days · demo data</span>
+</div>
+<div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap">
+<button style="font: inherit; font-size: 13px; padding: 9px 14px; border-radius: 8px; border: 1px solid #DCE5DD; background: #FFFFFF; color: #34403A; cursor: pointer">Domain: All ▾</button>
+<button style="font: inherit; font-size: 13px; padding: 9px 14px; border-radius: 8px; border: 1px solid #DCE5DD; background: #FFFFFF; color: #34403A; cursor: pointer">Last 30 days ▾</button>
+<button style="font: inherit; font-size: 13px; font-weight: 500; padding: 9px 14px; border-radius: 8px; border: 1px solid #DCE5DD; background: #FFFFFF; color: #34403A; cursor: pointer">Viewing as: Head ▾</button>
+</div>
+</header>
+
+<main style="padding: 36px 40px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px">
+<a href="#" style="text-decoration: none; color: #17221D; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 12px; color: #56625B">Assignments given</span><span style="font-size: 24px; font-weight: 600">24</span></a>
+<a href="#" style="text-decoration: none; color: #17221D; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 12px; color: #56625B">Submissions</span><span style="font-size: 24px; font-weight: 600">312</span><span style="font-size: 12px; color: #56625B">88% of expected</span></a>
+<a href="#" style="text-decoration: none; color: #17221D; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 12px; color: #56625B">Pending review</span><span style="font-size: 24px; font-weight: 600">37</span><span style="font-size: 12px; color: #1D5C42">↓ 12 since Monday</span></a>
+<a href="#" style="text-decoration: none; color: #17221D; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 12px; color: #56625B">Late or missing</span><span style="font-size: 24px; font-weight: 600">41</span><span style="font-size: 12px; color: #92400E">↑ 5 vs last week</span></a>
+<a href="#" style="text-decoration: none; color: #17221D; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 12px; color: #56625B">Average score</span><span style="font-size: 24px; font-weight: 600">72%</span><span style="font-size: 12px; color: #1D5C42">↑ 3 pts vs last month</span></a>
+<a href="#" style="text-decoration: none; color: #17221D; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 12px; color: #56625B">Concerns</span><span style="font-size: 24px; font-weight: 600">9</span><span style="font-size: 12px; color: #56625B">2 changed marks</span></a>
+</div>
+
+<section style="background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; overflow-x: auto">
+<div style="padding: 14px 20px; border-bottom: 1px solid #DCE5DD"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Cohorts</h2></div>
+<table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 760px">
+<thead><tr style="text-align: left; color: #56625B; font-size: 12px">
+<th style="padding: 10px 20px; font-weight: 500">Cohort</th><th style="padding: 10px 12px; font-weight: 500">Faculty</th><th style="padding: 10px 12px; font-weight: 500">Submission rate</th><th style="padding: 10px 12px; font-weight: 500">Pending</th><th style="padding: 10px 12px; font-weight: 500">Late</th><th style="padding: 10px 12px; font-weight: 500">Average</th><th style="padding: 10px 20px; font-weight: 500">Status</th>
+</tr></thead>
+<tbody>
+<tr style="border-top: 1px solid #DCE5DD"><td style="padding: 12px 20px; font-weight: 600">IOI DA 2026</td><td style="padding: 12px; color: #34403A">Neha Rao, Arjun Nair</td><td style="padding: 12px">91%</td><td style="padding: 12px">12</td><td style="padding: 12px">9</td><td style="padding: 12px">74%</td><td style="padding: 12px 20px"><span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #E3EFE7; color: #1D5C42">On track</span></td></tr>
+<tr style="border-top: 1px solid #DCE5DD"><td style="padding: 12px 20px; font-weight: 600">IOI DS 2026</td><td style="padding: 12px; color: #34403A">Neha Rao, Sameer Khan</td><td style="padding: 12px">86%</td><td style="padding: 12px">8</td><td style="padding: 12px">11</td><td style="padding: 12px">69%</td><td style="padding: 12px 20px"><span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #FEF3C7; color: #92400E">Watch</span></td></tr>
+<tr style="border-top: 1px solid #DCE5DD"><td style="padding: 12px 20px; font-weight: 600">Skills FSD Dec 2026</td><td style="padding: 12px; color: #34403A">Vikram Joshi, Pooja Iyer</td><td style="padding: 12px">78%</td><td style="padding: 12px">11</td><td style="padding: 12px">15</td><td style="padding: 12px">63%</td><td style="padding: 12px 20px"><span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #FDE8CC; color: #7C3E06">At risk</span></td></tr>
+<tr style="border-top: 1px solid #DCE5DD"><td style="padding: 12px 20px; font-weight: 600">Skills GenAI Dec 2026</td><td style="padding: 12px; color: #34403A">Vikram Joshi, Sameer Khan</td><td style="padding: 12px">94%</td><td style="padding: 12px">6</td><td style="padding: 12px">6</td><td style="padding: 12px">79%</td><td style="padding: 12px 20px"><span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #E3EFE7; color: #1D5C42">On track</span></td></tr>
+</tbody>
+</table>
+</section>
+
+<div style="display: flex; gap: 20px; flex-wrap: wrap">
+<section style="flex: 3 1 480px; min-width: 0; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px">
+<div><h2 style="margin: 0; font-size: 16px; font-weight: 600">Weak rubric areas</h2><span style="font-size: 13px; color: #56625B">Average score per criterion, by cohort</span></div>
+<div style="display: grid; grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)); gap: 6px; font-size: 13px">
+<span></span><span style="color: #56625B; font-size: 12px">Correctness</span><span style="color: #56625B; font-size: 12px">Code quality</span><span style="color: #56625B; font-size: 12px">Documentation</span><span style="color: #56625B; font-size: 12px">Edge cases</span>
+<span style="font-weight: 500; align-self: center">IOI DA</span><span style="background: #E3EFE7; color: #1D5C42; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">82%</span><span style="background: #EEF2EF; color: #34403A; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">71%</span><span style="background: #FEF3C7; color: #92400E; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">58%</span><span style="background: #EEF2EF; color: #34403A; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">66%</span>
+<span style="font-weight: 500; align-self: center">IOI DS</span><span style="background: #EEF2EF; color: #34403A; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">76%</span><span style="background: #EEF2EF; color: #34403A; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">68%</span><span style="background: #FEF3C7; color: #92400E; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">61%</span><span style="background: #FEF3C7; color: #92400E; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">59%</span>
+<span style="font-weight: 500; align-self: center">Skills FSD</span><span style="background: #EEF2EF; color: #34403A; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">70%</span><span style="background: #FEF3C7; color: #92400E; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">60%</span><span style="background: #FDE8CC; color: #7C3E06; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">48%</span><span style="background: #FDE8CC; color: #7C3E06; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">52%</span>
+<span style="font-weight: 500; align-self: center">Skills GenAI</span><span style="background: #E3EFE7; color: #1D5C42; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">85%</span><span style="background: #EEF2EF; color: #34403A; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">77%</span><span style="background: #EEF2EF; color: #34403A; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">72%</span><span style="background: #EEF2EF; color: #34403A; border-radius: 6px; padding: 8px; text-align: center; font-weight: 600">74%</span>
+</div>
+</section>
+
+<section style="flex: 2 1 320px; min-width: 0; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px">
+<div><h2 style="margin: 0; font-size: 16px; font-weight: 600">Score distribution</h2><span style="font-size: 13px; color: #56625B">312 evaluated submissions</span></div>
+<div style="display: flex; align-items: flex-end; gap: 10px; height: 140px; border-bottom: 1px solid #DCE5DD">
+<div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px"><span style="font-size: 12px; color: #56625B">18</span><div style="width: 100%; height: 20px; background: #BFD8C8; border-radius: 4px 4px 0 0"></div></div>
+<div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px"><span style="font-size: 12px; color: #56625B">41</span><div style="width: 100%; height: 46px; background: #8FBFA5; border-radius: 4px 4px 0 0"></div></div>
+<div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px"><span style="font-size: 12px; color: #56625B">97</span><div style="width: 100%; height: 108px; background: #163D30; border-radius: 4px 4px 0 0"></div></div>
+<div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px"><span style="font-size: 12px; color: #56625B">104</span><div style="width: 100%; height: 116px; background: #163D30; border-radius: 4px 4px 0 0"></div></div>
+<div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px"><span style="font-size: 12px; color: #56625B">52</span><div style="width: 100%; height: 58px; background: #8FBFA5; border-radius: 4px 4px 0 0"></div></div>
+</div>
+<div style="display: flex; gap: 10px; font-size: 12px; color: #56625B"><span style="flex: 1; text-align: center">0–40</span><span style="flex: 1; text-align: center">40–55</span><span style="flex: 1; text-align: center">55–70</span><span style="flex: 1; text-align: center">70–85</span><span style="flex: 1; text-align: center">85–100</span></div>
+<div style="border-top: 1px solid #DCE5DD; padding-top: 10px; display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">At-risk students</span>
+<div style="display: flex; justify-content: space-between; font-size: 13px"><span>Rohan Gupta · Skills FSD</span><span style="color: #7C3E06; font-weight: 600">3 missing</span></div>
+<div style="display: flex; justify-content: space-between; font-size: 13px"><span>Sneha Pillai · IOI DS</span><span style="color: #92400E; font-weight: 600">Avg 41%</span></div>
+<a href="#" style="font-size: 13px; font-weight: 600; text-decoration: none">See all at-risk</a>
+</div>
+</section>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

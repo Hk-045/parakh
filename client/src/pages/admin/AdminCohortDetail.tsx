@@ -39,7 +39,7 @@ export default function AdminCohortDetail() {
 
   const columns: Column<Person>[] = [
     { key: 'name', header: 'Name', sortValue: (p) => p.name, cell: (p) => <span className="font-medium">{p.name}</span> },
-    { key: 'email', header: 'Email', sortValue: (p) => p.email, cell: (p) => <span className="text-slate-600">{p.email}</span>, hideOnMobile: true },
+    { key: 'email', header: 'Email', sortValue: (p) => p.email, cell: (p) => <span className="text-muted-foreground">{p.email}</span>, hideOnMobile: true },
     {
       key: 'actions',
       header: '',

@@ -1,99 +1,138 @@
-import { useState, type ReactNode } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router'
-import { LogOut, Menu } from 'lucide-react'
+import { createContext, useState, type ReactNode } from 'react'
+import { NavLink, useNavigate } from 'react-router'
+import { Check, LogOut, Menu } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
-import { NAV, sectionTitle } from '@/lib/nav'
+import { NAV } from '@/lib/nav'
 import PersonaSwitcher from '@/components/PersonaSwitcher'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
 const roleLabel = { admin: 'Admin', faculty: 'Faculty', student: 'Student', head: 'Head' } as const
 
-function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
+/** The header element PageHeader portals its title and actions into. */
+export const HeaderSlotContext = createContext<HTMLElement | null>(null)
+
+function Logo({ compact }: { compact?: boolean }) {
+  return (
+    <div className={cn('flex items-center gap-2.5 pb-5', compact ? 'justify-center' : 'px-2')}>
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-[7px] bg-sidebar-logo">
+        <Check className="size-4 text-white" strokeWidth={2.5} />
+      </span>
+      {!compact && <span className="text-base font-semibold text-white">Parakh</span>}
+    </div>
+  )
+}
+
+/** Dark sidebar. compact = icon rail (tablet). */
+function SidebarContent({ compact, onNavigate }: { compact?: boolean; onNavigate?: () => void }) {
   const { me, signOut } = useAuth()
   const navigate = useNavigate()
   const profile = me!.profile
 
+  async function onSignOut() {
+    await signOut()
+    navigate('/', { replace: true })
+  }
+
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex h-14 items-center gap-2 border-b px-4">
-        <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground">
-          P
-        </span>
-        <span className="font-semibold tracking-tight">Parakh</span>
-      </div>
-      <nav aria-label="Main" className="flex-1 space-y-0.5 p-2">
-        {NAV[profile.role].map(({ to, label, icon: Icon, end }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={end}
-            onClick={onNavigate}
-            className={({ isActive }) =>
-              cn(
-                'flex h-8 items-center gap-2.5 rounded-lg px-2.5 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-foreground',
-                isActive && 'bg-status-teal-bg/60 text-status-teal-fg hover:bg-status-teal-bg/60 hover:text-status-teal-fg',
-              )
-            }
-          >
-            <Icon className="size-4" strokeWidth={2} />
-            {label}
-          </NavLink>
-        ))}
+    <div className={cn('flex h-full flex-col bg-sidebar py-5', compact ? 'px-2' : 'px-3.5')}>
+      <Logo compact={compact} />
+      <nav aria-label="Main" className="flex flex-1 flex-col gap-1">
+        {NAV[profile.role].map(({ to, label, icon: Icon, end, count }) => {
+          const link = (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              onClick={onNavigate}
+              aria-label={compact ? label : undefined}
+              className={({ isActive }) =>
+                cn(
+                  'flex h-10 items-center gap-2.5 rounded-lg text-sidebar-text no-underline transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-white',
+                  compact ? 'justify-center' : 'px-3',
+                  isActive && 'bg-white/[0.12] font-semibold text-white hover:bg-white/[0.12]',
+                )
+              }
+            >
+              <Icon className="size-4 shrink-0" strokeWidth={2} />
+              {!compact && <span className="flex-1 truncate">{label}</span>}
+              {!compact && count != null && count > 0 && (
+                <span className="rounded-full bg-white/15 px-2 text-xs leading-5 font-medium text-white tabular-nums">{count}</span>
+              )}
+            </NavLink>
+          )
+          if (!compact) return link
+          return (
+            <Tooltip key={to}>
+              <TooltipTrigger asChild>{link}</TooltipTrigger>
+              <TooltipContent side="right">{label}</TooltipContent>
+            </Tooltip>
+          )
+        })}
       </nav>
-      <div className="border-t p-3">
-        <div className="truncate font-medium">{profile.name}</div>
-        <div className="text-meta truncate">
-          {roleLabel[profile.role]}
-          {profile.is_demo && ' · Demo account'}
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="mt-2 w-full justify-start px-2"
-          onClick={async () => {
-            await signOut()
-            navigate('/', { replace: true })
-          }}
+      <div className={cn('border-t border-white/10 pt-3', compact ? 'flex justify-center' : 'px-2')}>
+        {!compact && (
+          <>
+            <div className="truncate font-medium text-white">{profile.name}</div>
+            <div className="truncate text-[13px] text-sidebar-text">
+              {roleLabel[profile.role]}
+              {profile.is_demo && ' · Demo account'}
+            </div>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={onSignOut}
+          aria-label="Sign out"
+          className={cn(
+            'flex h-9 items-center gap-2 rounded-lg text-sidebar-text transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-white',
+            compact ? 'w-10 justify-center' : 'mt-2 -ml-2 w-[calc(100%+16px)] px-2',
+          )}
         >
           <LogOut className="size-4" />
-          Sign out
-        </Button>
+          {!compact && 'Sign out'}
+        </button>
       </div>
     </div>
   )
 }
 
-/** 240px white sidebar + header (section title, persona switcher) + content up to 1280px. */
+/**
+ * Dark sidebar (240px desktop, icon rail on tablet, drawer on mobile)
+ * + white header (page title from PageHeader, persona switcher) + content up to 1280px.
+ */
 export default function AppShell({ children }: { children: ReactNode }) {
-  const { me } = useAuth()
-  const { pathname } = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null)
 
   return (
     <div className="min-h-screen">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 border-r bg-card md:block">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-16 md:block lg:hidden">
+        <SidebarContent compact />
+      </aside>
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 lg:block">
         <SidebarContent />
       </aside>
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <SheetContent side="left" className="w-60 p-0">
+        <SheetContent side="left" className="w-60 border-0 p-0">
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <SidebarContent onNavigate={() => setMobileOpen(false)} />
         </SheetContent>
       </Sheet>
 
-      <div className="md:pl-60">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b bg-card px-4 md:px-6">
+      <div className="md:pl-16 lg:pl-60">
+        <header className="flex min-h-[72px] items-center gap-3 border-b bg-card px-4 py-3 md:px-6 lg:px-10">
           <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open navigation" onClick={() => setMobileOpen(true)}>
             <Menu className="size-5" />
           </Button>
-          <div className="font-medium">{sectionTitle(me!.profile.role, pathname)}</div>
-          <div className="ml-auto">
-            <PersonaSwitcher />
-          </div>
+          <div ref={setSlot} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3" />
+          <PersonaSwitcher />
         </header>
-        <main className="mx-auto max-w-[1280px] px-4 py-6 md:px-6">{children}</main>
+        <HeaderSlotContext.Provider value={slot}>
+          <main className="max-w-[1360px] px-4 py-6 md:px-6 lg:px-10 lg:py-9">{children}</main>
+        </HeaderSlotContext.Provider>
       </div>
     </div>
   )

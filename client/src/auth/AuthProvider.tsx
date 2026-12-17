@@ -23,6 +23,8 @@ export interface CohortSummary {
   start_date: string | null
   student_count: number
   faculty_count: number
+  /** Comma-separated faculty names */
+  faculty_names: string
 }
 
 export interface MeResponse {

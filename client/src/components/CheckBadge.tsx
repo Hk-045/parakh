@@ -6,13 +6,13 @@ const INFO = {
   verified: {
     label: 'Verified',
     icon: ShieldCheck,
-    className: 'bg-status-teal-bg text-status-teal-fg',
+    className: 'bg-status-success-bg text-status-success-fg',
     tip: 'Code checked the facts before the AI marked it: SQL was run against the reference output, Excel formulas or notebook outputs were inspected.',
   },
   ai_read: {
     label: 'AI-read',
     icon: ScanText,
-    className: 'bg-status-slate-bg text-status-slate-fg',
+    className: 'bg-status-neutral-bg text-status-neutral-fg',
     tip: 'No automatic check exists for this type, so the AI read the work directly. Faculty review is recommended.',
   },
 } as const
@@ -25,7 +25,7 @@ export default function CheckBadge({ kind, className }: { kind: keyof typeof INF
       <TooltipTrigger asChild>
         <span
           tabIndex={0}
-          className={cn('inline-flex h-5 items-center gap-1 rounded-md px-1.5 text-xs font-medium', info.className, className)}
+          className={cn('inline-flex h-[22px] items-center gap-1 rounded-full px-2.5 text-xs font-medium', info.className, className)}
         >
           <Icon className="size-3.5" strokeWidth={2} />
           {info.label}

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin cohorts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#163D30}a:hover{color:#1D5C42}
+</style>
+</helmet>
+<div style="min-height: 960px; background: #F6F8F5; font-family: Inter, system-ui, sans-serif; color: #17221D; font-size: 14px; display: flex; flex-wrap: wrap">
+<nav aria-label="Main" style="flex: 1 1 220px; max-width: 240px; background: #163D30; border-right: 1px solid #163D30; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 8px 18px">
+<div style="width: 28px; height: 28px; border-radius: 7px; background: #317A58; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg></div>
+<span style="font-size: 16px; font-weight: 600; color: #FFFFFF">Parakh</span>
+</div>
+<a href="#" style="text-decoration: none; color: #C5D6CC; padding: 10px 12px; border-radius: 8px">Overview</a>
+<a href="#" style="text-decoration: none; color: #FFFFFF; background: rgba(255,255,255,0.12); font-weight: 600; padding: 10px 12px; border-radius: 8px">Cohorts</a>
+<a href="#" style="text-decoration: none; color: #C5D6CC; padding: 10px 12px; border-radius: 8px">People</a>
+<a href="#" style="text-decoration: none; color: #C5D6CC; padding: 10px 12px; border-radius: 8px">Demo data</a>
+</nav>
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+<header style="background: #FFFFFF; border-bottom: 1px solid #DCE5DD; padding: 16px 40px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<h1 style="margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.3px">Cohorts</h1>
+<span style="font-size: 13px; color: #56625B">4 cohorts · 5 faculty · 55 students</span>
+</div>
+<div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap">
+<button style="font: inherit; font-size: 13px; font-weight: 500; padding: 9px 14px; border-radius: 8px; border: 1px solid #DCE5DD; background: #FFFFFF; color: #34403A; cursor: pointer">Viewing as: Admin ▾</button>
+<button style="font: inherit; font-size: 14px; font-weight: 600; padding: 10px 16px; border-radius: 8px; border: 1px solid #C9D3CB; background: #FFFFFF; color: #17221D; cursor: pointer">Import students (CSV)</button>
+<button style="font: inherit; font-size: 14px; font-weight: 600; padding: 10px 16px; border-radius: 8px; border: 1px solid #163D30; background: #163D30; color: #FFFFFF; cursor: pointer">+ New cohort</button>
+</div>
+</header>
+
+<main style="padding: 36px 40px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center">
+<label style="flex: 1 1 280px; display: flex; align-items: center; gap: 8px; background: #FFFFFF; border: 1px solid #C9D3CB; border-radius: 8px; padding: 0 12px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#66726B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg>
+<input aria-label="Search cohorts" placeholder="Search cohorts or people" style="flex: 1; border: none; outline: none; font: inherit; font-size: 14px; padding: 10px 0; background: transparent">
+</label>
+<button style="font: inherit; font-size: 13px; padding: 9px 14px; border-radius: 8px; border: 1px solid #DCE5DD; background: #FFFFFF; color: #34403A; cursor: pointer">Domain: All ▾</button>
+<button style="font: inherit; font-size: 13px; padding: 9px 14px; border-radius: 8px; border: 1px solid #DCE5DD; background: #FFFFFF; color: #34403A; cursor: pointer">Program: All ▾</button>
+</div>
+
+<section style="background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 760px">
+<thead>
+<tr style="text-align: left; color: #56625B; font-size: 12px">
+<th style="padding: 12px 20px; font-weight: 500">Cohort</th>
+<th style="padding: 12px; font-weight: 500">Domain</th>
+<th style="padding: 12px; font-weight: 500">Program</th>
+<th style="padding: 12px; font-weight: 500">Faculty</th>
+<th style="padding: 12px; font-weight: 500">Students</th>
+<th style="padding: 12px; font-weight: 500">Started</th>
+<th style="padding: 12px 20px"></th>
+</tr>
+</thead>
+<tbody>
+<tr style="border-top: 1px solid #DCE5DD">
+<td style="padding: 14px 20px; font-weight: 600">IOI DA 2026</td>
+<td style="padding: 14px 12px"><span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #EEF2EF; color: #34403A">DA</span></td>
+<td style="padding: 14px 12px; color: #34403A">IOI</td>
+<td style="padding: 14px 12px; color: #34403A">Neha Rao, Arjun Nair</td>
+<td style="padding: 14px 12px; font-variant-numeric: tabular-nums">18</td>
+<td style="padding: 14px 12px; color: #56625B">Jul 2026</td>
+<td style="padding: 14px 20px; text-align: right"><a href="#" style="font-size: 13px; font-weight: 600; text-decoration: none">Manage</a></td>
+</tr>
+<tr style="border-top: 1px solid #DCE5DD">
+<td style="padding: 14px 20px; font-weight: 600">IOI DS 2026</td>
+<td style="padding: 14px 12px"><span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #EEF2EF; color: #34403A">DS</span></td>
+<td style="padding: 14px 12px; color: #34403A">IOI</td>
+<td style="padding: 14px 12px; color: #34403A">Neha Rao, Sameer Khan</td>
+<td style="padding: 14px 12px; font-variant-numeric: tabular-nums">17</td>
+<td style="padding: 14px 12px; color: #56625B">Jul 2026</td>
+<td style="padding: 14px 20px; text-align: right"><a href="#" style="font-size: 13px; font-weight: 600; text-decoration: none">Manage</a></td>
+</tr>
+<tr style="border-top: 1px solid #DCE5DD">
+<td style="padding: 14px 20px; font-weight: 600">Skills FSD Dec 2026</td>
+<td style="padding: 14px 12px"><span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #EEF2EF; color: #34403A">FSD</span></td>
+<td style="padding: 14px 12px; color: #34403A">Skills</td>
+<td style="padding: 14px 12px; color: #34403A">Vikram Joshi, Pooja Iyer</td>
+<td style="padding: 14px 12px; font-variant-numeric: tabular-nums">16</td>
+<td style="padding: 14px 12px; color: #56625B">Dec 2026</td>
+<td style="padding: 14px 20px; text-align: right"><a href="#" style="font-size: 13px; font-weight: 600; text-decoration: none">Manage</a></td>
+</tr>
+<tr style="border-top: 1px solid #DCE5DD">
+<td style="padding: 14px 20px; font-weight: 600">Skills GenAI Dec 2026</td>
+<td style="padding: 14px 12px"><span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #EEF2EF; color: #34403A">GenAI</span></td>
+<td style="padding: 14px 12px; color: #34403A">Skills</td>
+<td style="padding: 14px 12px; color: #34403A">Vikram Joshi, Sameer Khan</td>
+<td style="padding: 14px 12px; font-variant-numeric: tabular-nums">17</td>
+<td style="padding: 14px 12px; color: #56625B">Dec 2026</td>
+<td style="padding: 14px 20px; text-align: right"><a href="#" style="font-size: 13px; font-weight: 600; text-decoration: none">Manage</a></td>
+</tr>
+</tbody>
+</table>
+</section>
+
+<div style="display: flex; gap: 20px; flex-wrap: wrap">
+<section style="flex: 2 1 420px; min-width: 0; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Import students into a cohort</h2>
+<span style="font-size: 13px; color: #56625B">Upload a CSV with two columns: name and email. People already in Parakh are added to the cohort, not duplicated.</span>
+<div style="border: 1px dashed #C9D3CB; border-radius: 10px; padding: 22px; display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; color: #34403A">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34403A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"></path><path d="M7 9l5-5 5 5"></path><path d="M4 20h16"></path></svg>
+<span>Drop a CSV here or</span>
+<button style="font: inherit; font-size: 13px; font-weight: 600; padding: 8px 12px; border-radius: 8px; border: 1px solid #C9D3CB; background: #FFFFFF; color: #17221D; cursor: pointer">Choose file</button>
+</div>
+</section>
+<section style="flex: 1 1 260px; min-width: 0; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Demo data</h2>
+<span style="font-size: 13px; line-height: 1.5; color: #56625B">Restores demo cohorts, demo users and their submissions. Real users and real cohorts are never touched.</span>
+<button style="align-self: flex-start; font: inherit; font-size: 13px; font-weight: 600; padding: 9px 14px; border-radius: 8px; border: 1px solid #991B1B; background: #FFFFFF; color: #991B1B; cursor: pointer">Reset demo data</button>
+</section>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,37 +1,120 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { ArrowRight, BarChart3, BookOpenCheck, GraduationCap, Loader2, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { ArrowRight, Check, Loader2, ShieldCheck } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
 import { DEFAULT_PERSONA, homePathFor, type Role } from '@/lib/demo'
 import FullPageLoader from '@/components/FullPageLoader'
+import StatusBadge, { type Tone } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { cn } from '@/lib/utils'
 
-const ROLES: { key: Role; label: string; icon: LucideIcon; desc: string; alt?: { email: string; label: string } }[] = [
-  { key: 'faculty', label: 'Faculty', icon: BookOpenCheck, desc: 'Create an assignment, review AI drafts, release results.' },
-  { key: 'student', label: 'Student', icon: GraduationCap, desc: 'Submit work, watch it get checked, read feedback.' },
-  {
-    key: 'head',
-    label: 'Head',
-    icon: BarChart3,
-    desc: 'See every cohort: submissions, scores, weak areas.',
-    alt: { email: 'head.da@parakh.demo', label: 'DA domain head' },
-  },
-  { key: 'admin', label: 'Admin', icon: ShieldCheck, desc: 'Set up cohorts, faculty and students.' },
+interface RolePanel {
+  tag: string
+  title: string
+  desc: string
+  points: string[]
+  account: string
+  /** Second demo account for the same role */
+  alt?: { email: string; label: string }
+  screens: { name: string; note: string; badge: string; tone: Tone }[]
+}
+
+const ORDER: [Role, string][] = [
+  ['student', 'Student'],
+  ['faculty', 'Faculty'],
+  ['admin', 'Admin'],
+  ['head', 'Head'],
 ]
 
-const POINTS = [
-  { title: 'Checks facts first', text: 'SQL answers are run against the reference output. Excel formulas and notebook outputs are inspected.' },
-  { title: 'Every mark has evidence', text: 'Each mark cites a file, line, cell or query. Low-confidence results go to faculty, never guessed.' },
-  { title: 'Faculty stay in control', text: 'The AI writes a draft. Faculty review, override and release. Students can raise a concern.' },
+const PANELS: Record<Role, RolePanel> = {
+  student: {
+    tag: 'Student',
+    title: 'Submit work and get feedback you can act on',
+    desc: 'See what is due across all your cohorts, submit in the right format, and get marks for every rubric point.',
+    points: [
+      'Assignments from all your cohorts, sorted by deadline',
+      'Submit SQL, Excel, notebooks or a GitHub repo in one place',
+      'Watch your submission get checked, step by step',
+      'Raise a concern on any mark',
+    ],
+    account: 'Demo account: Aditi Verma, IOI DA + DS',
+    screens: [
+      { name: 'My assignments', note: 'Everything due, nearest deadline first', badge: 'Due soon', tone: 'warning' },
+      { name: 'Live pipeline', note: 'Each check as it happens', badge: 'Evaluating', tone: 'neutral' },
+      { name: 'Result and feedback', note: 'Marks, reasons, next steps', badge: 'Released', tone: 'success' },
+    ],
+  },
+  faculty: {
+    tag: 'Faculty',
+    title: 'Create, review and release in a fraction of the time',
+    desc: 'Draft an assignment with AI, let Parakh check every submission, then review the AI draft and release.',
+    points: [
+      'Generate an assignment and rubric from a prompt, a PDF or a template',
+      'Review queue sorted by low confidence first',
+      'Edit any mark, add a note, release one or the whole batch',
+      'Answer student concerns with an AI second opinion',
+    ],
+    account: 'Demo account: Dr. Kavya Iyer, IOI DA + DS',
+    screens: [
+      { name: 'Today', note: 'Reviews, concerns and late work', badge: 'To do', tone: 'success' },
+      { name: 'Review drawer', note: 'Work beside the AI draft', badge: 'AI draft ready', tone: 'success' },
+      { name: 'Cohort progress', note: 'Who is behind and where', badge: 'At risk', tone: 'warning' },
+    ],
+  },
+  admin: {
+    tag: 'Admin',
+    title: 'Set up cohorts and people in minutes',
+    desc: 'Create cohorts, assign faculty and enrol students. People can belong to several cohorts.',
+    points: [
+      'Cohorts by domain and program',
+      'Add faculty and students to any cohort',
+      'People can belong to several cohorts',
+      'Reset the demo data in one click',
+    ],
+    account: 'Demo account: Neha Kapoor, Admin',
+    screens: [
+      { name: 'Cohorts', note: 'Every cohort with its faculty', badge: 'Active', tone: 'success' },
+      { name: 'Cohort detail', note: 'Faculty and students', badge: 'Manage', tone: 'neutral' },
+      { name: 'People', note: 'Faculty, students and heads', badge: 'Directory', tone: 'neutral' },
+    ],
+  },
+  head: {
+    tag: 'Academic head',
+    title: 'See every cohort at a glance',
+    desc: 'Submissions, pending evaluations, late work and weak rubric areas across faculty and domains.',
+    points: [
+      'Overview by cohort, faculty and domain',
+      'Weak rubric areas as a heatmap',
+      'At-risk cohorts and students, early',
+      'Every number opens the list behind it',
+    ],
+    account: 'Demo account: Vikram Rao, all domains',
+    alt: { email: 'head.da@parakh.demo', label: 'or continue as the DA domain head' },
+    screens: [
+      { name: 'Command center', note: 'All cohorts in one table', badge: 'Read-only', tone: 'neutral' },
+      { name: 'Weakness heatmap', note: 'Cohort by rubric criterion', badge: 'Insight', tone: 'neutral' },
+      { name: 'At risk', note: 'Cohorts and students', badge: 'Watch', tone: 'warning' },
+    ],
+  },
+}
+
+const STEPS = [
+  { step: '1 · Student submits', title: 'sales_dashboard.xlsx', note: 'Timestamped, on time' },
+  { step: '2 · Code verifies', title: '14 formulas checked', note: '1 typed number flagged', verified: true },
+  { step: '3 · AI drafts marks', title: '16 / 20, per criterion', note: 'Reason and evidence for each' },
+  { step: '4 · Faculty release', title: '1 mark edited, released', note: 'Student sees what to improve' },
 ]
 
 export default function Landing() {
   const { session, me, loading, signIn, signInDemo } = useAuth()
   const navigate = useNavigate()
+  const [role, setRole] = useState<Role>('faculty')
   const [busy, setBusy] = useState<string | null>(null)
+  const [signInOpen, setSignInOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
 
@@ -56,71 +139,156 @@ export default function Landing() {
     run('form', () => signIn(email.trim(), password))
   }
 
+  const cur = PANELS[role]
+  const roleLabel = ORDER.find(([r]) => r === role)![1].toLowerCase()
+
   return (
     <div className="min-h-screen">
       <header className="border-b bg-card">
-        <div className="mx-auto flex h-14 max-w-[1080px] items-center gap-2 px-4">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground">
-            P
-          </span>
-          <span className="font-semibold tracking-tight">Parakh</span>
-          <span className="text-meta ml-2 hidden sm:inline">Assignment evaluation for PW Skills and IOI</span>
+        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-6 py-4">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-8 items-center justify-center rounded-lg bg-primary">
+              <Check className="size-[18px] text-white" strokeWidth={2.5} />
+            </span>
+            <span className="text-lg font-semibold tracking-tight">Parakh</span>
+            <span className="text-meta hidden border-l pl-3 sm:inline">Assignment evaluation for Skills and IOI</span>
+          </div>
+          <Button variant="outline" size="lg" onClick={() => setSignInOpen(true)}>
+            Sign in with email
+          </Button>
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1080px] px-4 py-10 md:py-14">
-        <h1 className="max-w-2xl text-2xl leading-8 font-semibold tracking-tight md:text-[28px] md:leading-9">
-          Assignment marking that checks the work with code first, then drafts marks with evidence for faculty to release.
-        </h1>
+      <main className="mx-auto flex max-w-[1200px] flex-col gap-8 px-6 pt-10 pb-16 md:pt-14">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <h1 className="text-[32px] leading-tight font-semibold tracking-tight md:text-[40px]">Every mark has a reason.</h1>
+          <p className="text-[17px] leading-normal font-medium text-link">AI evaluates. Evidence verifies. Faculty decides.</p>
+          <p className="max-w-[620px] text-[15px] leading-normal text-muted-foreground">
+            Pick a role to explore. Every account has demo cohorts and people, and evaluations run for real.
+          </p>
+        </div>
 
-        <section aria-labelledby="demo-heading" className="mt-8">
-          <h2 id="demo-heading" className="text-meta font-medium">
-            Try a demo account (one click, no sign-up)
-          </h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {ROLES.map(({ key, label, icon: Icon, desc, alt }) => (
-              <div key={key} className="flex flex-col rounded-xl border bg-card p-4">
-                <div className="flex items-center gap-2">
-                  <Icon className="size-4 text-primary" strokeWidth={2} />
-                  <span className="font-semibold">{label}</span>
+        <div className="flex justify-center">
+          <div role="tablist" aria-label="Choose a role" className="flex flex-wrap gap-1 rounded-[10px] border bg-[#EBF0EC] p-1">
+            {ORDER.map(([r, label]) => {
+              const sel = r === role
+              return (
+                <button
+                  key={r}
+                  role="tab"
+                  id={`tab-${r}`}
+                  aria-selected={sel}
+                  aria-controls="role-panel"
+                  onClick={() => setRole(r)}
+                  className={cn(
+                    'min-h-11 rounded-[7px] border px-5 text-sm transition-colors md:px-[22px]',
+                    sel
+                      ? 'border-border bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(23,34,29,0.08)]'
+                      : 'border-transparent font-medium text-[#475249] hover:text-foreground',
+                  )}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div
+          id="role-panel"
+          role="tabpanel"
+          aria-labelledby={`tab-${role}`}
+          className="flex flex-wrap gap-6 rounded-xl border bg-card p-6 md:p-8"
+        >
+          <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-5">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold tracking-[0.6px] text-primary uppercase">{cur.tag}</span>
+              <h2 className="text-2xl font-semibold tracking-tight">{cur.title}</h2>
+              <p className="text-[15px] leading-relaxed text-muted-foreground">{cur.desc}</p>
+            </div>
+            <ul className="flex flex-col gap-3">
+              {cur.points.map((p) => (
+                <li key={p} className="flex items-start gap-2.5 leading-normal">
+                  <Check className="mt-0.5 size-[18px] shrink-0 text-primary" strokeWidth={2.2} />
+                  <span>{p}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button size="lg" className="h-11 px-5 font-semibold" disabled={!!busy} onClick={() => run(role, () => signInDemo(DEFAULT_PERSONA[role]))}>
+                {busy === role ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
+                Continue as {roleLabel}
+              </Button>
+              <span className="text-meta">{cur.account}</span>
+            </div>
+            {cur.alt && (
+              <button
+                type="button"
+                disabled={!!busy}
+                onClick={() => run(cur.alt!.email, () => signInDemo(cur.alt!.email))}
+                className="-mt-2 inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-link hover:underline disabled:opacity-50"
+              >
+                {busy === cur.alt.email && <Loader2 className="size-3.5 animate-spin" />}
+                {cur.alt.label}
+              </button>
+            )}
+          </div>
+
+          <div className="flex min-w-0 flex-[1_1_380px] flex-col gap-3 rounded-[10px] border bg-background p-5">
+            <span className="text-[13px] font-semibold text-[#34403A]">You'll land on</span>
+            {cur.screens.map((s) => (
+              <div key={s.name} className="flex items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3.5">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="font-semibold">{s.name}</span>
+                  <span className="text-meta">{s.note}</span>
                 </div>
-                <p className="text-meta mt-1.5 flex-1">{desc}</p>
-                <Button className="mt-4 w-full" disabled={!!busy} onClick={() => run(key, () => signInDemo(DEFAULT_PERSONA[key]))}>
-                  {busy === key ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
-                  Login as {label}
-                </Button>
-                {alt && (
-                  <Button
-                    variant="link"
-                    size="sm"
-                    className="mt-1 h-6"
-                    disabled={!!busy}
-                    onClick={() => run(alt.email, () => signInDemo(alt.email))}
-                  >
-                    {busy === alt.email && <Loader2 className="size-3.5 animate-spin" />}
-                    or as {alt.label}
-                  </Button>
-                )}
+                <StatusBadge label={s.badge} tone={s.tone} />
               </div>
             ))}
           </div>
-        </section>
+        </div>
 
-        <section aria-label="What Parakh does" className="mt-10 grid gap-6 border-t pt-8 md:grid-cols-3">
-          {POINTS.map((p) => (
-            <div key={p.title}>
-              <h3 className="font-semibold">{p.title}</h3>
-              <p className="text-meta mt-1">{p.text}</p>
-            </div>
-          ))}
+        <section aria-labelledby="flow-heading" className="flex flex-col gap-3.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <h2 id="flow-heading" className="text-lg font-semibold">
+              What happens to every submission
+            </h2>
+            <span className="text-meta">Works for SQL, Excel, Power BI, Tableau, notebooks, scripts, web apps and LLM apps</span>
+          </div>
+          <ol className="flex flex-wrap items-stretch gap-2.5">
+            {STEPS.map((s, i) => (
+              <li key={s.step} className="flex flex-[1_1_200px] items-stretch gap-2.5">
+                <div className={cn('flex flex-1 flex-col gap-2 rounded-xl border bg-card p-4', s.verified && 'border-[#BFD8C8]')}>
+                  <span
+                    className={cn(
+                      'flex items-center gap-1.5 text-xs font-semibold',
+                      s.verified ? 'text-status-success-fg' : 'text-muted-foreground',
+                    )}
+                  >
+                    {s.verified && <ShieldCheck className="size-3.5" strokeWidth={2.2} />}
+                    {s.step}
+                  </span>
+                  <span className="font-semibold">{s.title}</span>
+                  <span className={cn('text-[13px]', s.verified ? 'text-status-warning-fg' : 'text-muted-foreground')}>{s.note}</span>
+                </div>
+                {i < STEPS.length - 1 && (
+                  <span aria-hidden="true" className="hidden self-center text-lg text-[#97A39C] lg:block">
+                    →
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
         </section>
+      </main>
 
-        <section aria-labelledby="signin-heading" className="mt-10 max-w-sm border-t pt-8">
-          <h2 id="signin-heading" className="font-semibold">
-            Sign in with email
-          </h2>
-          <p className="text-meta mt-1">For faculty, students and admins with a Parakh account.</p>
-          <form onSubmit={onSubmit} className="mt-4 space-y-3">
+      <Dialog open={signInOpen} onOpenChange={setSignInOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Sign in with email</DialogTitle>
+            <DialogDescription>For faculty, students and admins with a Parakh account.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={onSubmit} className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="email">Email</Label>
               <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -136,13 +304,13 @@ export default function Landing() {
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
-            <Button type="submit" variant="outline" className="w-full" disabled={!!busy}>
+            <Button type="submit" className="w-full" disabled={!!busy}>
               {busy === 'form' && <Loader2 className="size-4 animate-spin" />}
               Sign in
             </Button>
           </form>
-        </section>
-      </main>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

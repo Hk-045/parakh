@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Live evaluation</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#163D30}a:hover{color:#1D5C42}
+@keyframes pk-pulse{from{box-shadow:0 0 0 0 rgba(22,61,48,0.30)}to{box-shadow:0 0 0 10px rgba(22,61,48,0)}}
+.pk-live{animation:pk-pulse 1.4s ease-out infinite}
+@media (prefers-reduced-motion: reduce){.pk-live{animation:none}}
+</style>
+</helmet>
+<div style="min-height: 760px; background: #F6F8F5; font-family: Inter, system-ui, sans-serif; color: #17221D; font-size: 14px; display: flex; flex-direction: column">
+<header style="background: #FFFFFF; border-bottom: 1px solid #DCE5DD; padding: 12px 32px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap">
+<div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap">
+<a href="Student.dc.html" style="font-size: 13px; font-weight: 500; text-decoration: none; color: #475249">← My assignments</a>
+<span style="width: 1px; height: 20px; background: #DCE5DD"></span>
+<h1 style="margin: 0; font-size: 18px; font-weight: 600">Joins and GROUP BY practice</h1>
+<span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: #EEF2EF; color: #34403A">IOI DA · SQL · 10 marks</span>
+</div>
+<span style="font-size: 13px; color: #56625B">Receipt #PK-20431 · submitted 17 Dec, 10:42</span>
+</header>
+
+<main style="max-width: 1200px; width: 100%; margin: 0 auto; padding: 28px 32px; box-sizing: border-box; display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start">
+<section aria-label="Evaluation steps" style="flex: 3 1 560px; min-width: 0; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 24px 28px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px">
+<div><h2 style="margin: 0; font-size: 18px; font-weight: 600">Your work is being checked</h2><span style="font-size: 13px; color: #56625B">This usually takes about a minute. You can leave this page.</span></div>
+<span style="font-size: 13px; font-weight: 600; padding: 5px 12px; border-radius: 999px; background: #EEF2EF; color: #34403A">Step 5 of 8 · 0:42</span>
+</div>
+
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; align-items: center; padding-top: 2px">
+<span style="width: 24px; height: 24px; border-radius: 999px; background: #163D30; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600">✓</span>
+<span style="width: 2px; flex: 1; min-height: 28px; background: #163D30"></span>
+</div>
+<div style="padding-bottom: 18px"><div style="font-weight: 600">Submitted</div><div style="font-size: 13px; color: #56625B">10:42:05 · on time, 2 days before the deadline</div></div>
+</div>
+
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; align-items: center; padding-top: 2px">
+<span style="width: 24px; height: 24px; border-radius: 999px; background: #163D30; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600">✓</span>
+<span style="width: 2px; flex: 1; min-height: 28px; background: #163D30"></span>
+</div>
+<div style="padding-bottom: 18px"><div style="font-weight: 600">Validated</div><div style="font-size: 13px; color: #56625B">5 answers, each a single SELECT query</div></div>
+</div>
+
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; align-items: center; padding-top: 2px">
+<span style="width: 24px; height: 24px; border-radius: 999px; background: #163D30; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600">✓</span>
+<span style="width: 2px; flex: 1; min-height: 28px; background: #163D30"></span>
+</div>
+<div style="padding-bottom: 18px"><div style="font-weight: 600">Safety checks</div><div style="font-size: 13px; color: #56625B">No hidden instructions found · no API keys in your answers</div></div>
+</div>
+
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; align-items: center; padding-top: 2px">
+<span style="width: 24px; height: 24px; border-radius: 999px; background: #163D30; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600">✓</span>
+<span style="width: 2px; flex: 1; min-height: 28px; background: #163D30"></span>
+</div>
+<div style="padding-bottom: 18px; flex: 1; min-width: 0">
+<div style="display: flex; align-items: center; gap: 8px"><span style="font-weight: 600">Verified with code</span><span style="font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: #E3EFE7; color: #1D5C42; display: inline-flex; align-items: center; gap: 4px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#1D5C42" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"></path></svg>Verified</span></div>
+<div style="font-size: 13px; color: #56625B; margin-bottom: 8px">Each query ran on a sandbox database and was compared with the expected result</div>
+<div style="display: flex; gap: 6px; flex-wrap: wrap">
+<span style="font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 6px; background: #E3EFE7; color: #1D5C42">Q1 ✓</span>
+<span style="font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 6px; background: #E3EFE7; color: #1D5C42">Q2 ✓</span>
+<span style="font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 6px; background: #E3EFE7; color: #1D5C42">Q3 ✓</span>
+<span style="font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 6px; background: #FEE2E2; color: #991B1B">Q4 ✗ totals differ</span>
+<span style="font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 6px; background: #E3EFE7; color: #1D5C42">Q5 ✓</span>
+</div>
+</div>
+</div>
+
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; align-items: center; padding-top: 2px">
+<span class="pk-live" style="width: 24px; height: 24px; border-radius: 999px; border: 2px solid #163D30; box-sizing: border-box; background: #FFFFFF; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; border-radius: 999px; background: #163D30"></span></span>
+<span style="width: 2px; flex: 1; min-height: 28px; background: #DCE5DD"></span>
+</div>
+<div style="padding-bottom: 18px"><div style="font-weight: 600">AI evaluation</div><div style="font-size: 13px; color: #56625B">Scoring 4 rubric criteria, with a reason and evidence for each</div></div>
+</div>
+
+<div style="display: flex; gap: 16px; color: #66726B">
+<div style="display: flex; flex-direction: column; align-items: center; padding-top: 2px">
+<span style="width: 24px; height: 24px; border-radius: 999px; border: 2px solid #C9D3CB; box-sizing: border-box"></span>
+<span style="width: 2px; flex: 1; min-height: 28px; background: #DCE5DD"></span>
+</div>
+<div style="padding-bottom: 18px"><div style="font-weight: 600; color: #475249">AI draft ready</div><div style="font-size: 13px">Your faculty gets the draft with all the evidence</div></div>
+</div>
+
+<div style="display: flex; gap: 16px; color: #66726B">
+<div style="display: flex; flex-direction: column; align-items: center; padding-top: 2px">
+<span style="width: 24px; height: 24px; border-radius: 999px; border: 2px solid #C9D3CB; box-sizing: border-box"></span>
+<span style="width: 2px; flex: 1; min-height: 28px; background: #DCE5DD"></span>
+</div>
+<div style="padding-bottom: 18px"><div style="font-weight: 600; color: #475249">Faculty review</div><div style="font-size: 13px">Prof. Neha Rao checks and may adjust marks</div></div>
+</div>
+
+<div style="display: flex; gap: 16px; color: #66726B">
+<div style="display: flex; flex-direction: column; align-items: center; padding-top: 2px">
+<span style="width: 24px; height: 24px; border-radius: 999px; border: 2px solid #C9D3CB; box-sizing: border-box"></span>
+</div>
+<div><div style="font-weight: 600; color: #475249">Released to you</div><div style="font-size: 13px">Marks, feedback and next steps appear here</div></div>
+</div>
+</section>
+
+<aside style="flex: 2 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<section style="background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">What happens next</h2>
+<p style="margin: 0; font-size: 14px; line-height: 1.55; color: #34403A">Marks stay hidden until your faculty releases them. You'll get a notification, and the full feedback opens on this page.</p>
+<p style="margin: 0; font-size: 14px; line-height: 1.55; color: #34403A">Spotted a mistake? You can resubmit until 19 Dec, 23:59. Only your latest submission is evaluated.</p>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Activity</h2>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.9; color: #34403A">
+<div><span style="color: #66726B">10:42:05</span> Submission received</div>
+<div><span style="color: #66726B">10:42:06</span> 5 queries parsed</div>
+<div><span style="color: #66726B">10:42:07</span> Safety scan clean</div>
+<div><span style="color: #66726B">10:42:09</span> Q1–Q3 match expected</div>
+<div><span style="color: #66726B">10:42:10</span> Q4 totals differ (4 rows)</div>
+<div><span style="color: #66726B">10:42:10</span> Q5 matches expected</div>
+<div><span style="color: #66726B">10:42:12</span> AI evaluation started</div>
+</div>
+</section>
+</aside>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":760}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

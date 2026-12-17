@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Parakh home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#163D30}a:hover{color:#1D5C42}
+</style>
+</helmet>
+<div style="min-height: 1040px; background: #F6F8F5; font-family: Inter, system-ui, sans-serif; color: #17221D; font-size: 14px">
+<header style="background: #FFFFFF; border-bottom: 1px solid #DCE5DD">
+<div style="max-width: 1200px; margin: 0 auto; padding: 16px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap">
+<div style="display: flex; align-items: center; gap: 10px">
+<div style="width: 32px; height: 32px; border-radius: 8px; background: #163D30; display: flex; align-items: center; justify-content: center">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg>
+</div>
+<span style="font-size: 18px; font-weight: 600; letter-spacing: -0.2px">Parakh</span>
+<span style="font-size: 13px; color: #56625B; padding-left: 12px; border-left: 1px solid #DCE5DD">Assignment evaluation for Skills and IOI</span>
+</div>
+<button style="font: inherit; font-size: 14px; font-weight: 500; color: #17221D; padding: 10px 16px; border: 1px solid #DCE5DD; border-radius: 8px; background: #FFFFFF; cursor: pointer">Sign in with email</button>
+</div>
+</header>
+
+<main style="max-width: 1200px; margin: 0 auto; padding: 56px 24px 64px; display: flex; flex-direction: column; gap: 32px">
+<div style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px">
+<h1 style="margin: 0; font-size: 40px; line-height: 1.15; font-weight: 600; letter-spacing: -0.8px">Every mark has a reason.</h1>
+<p style="margin: 0; font-size: 17px; line-height: 1.5; color: #317A58; font-weight: 500">AI evaluates. Evidence verifies. Faculty decides.</p>
+<p style="margin: 0; font-size: 15px; line-height: 1.5; color: #56625B; max-width: 620px">Pick a role to explore. Every account has demo cohorts and submissions, and evaluations run for real.</p>
+</div>
+
+<div style="display: flex; justify-content: center">
+<div role="tablist" aria-label="Choose a role" style="display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: #EBF0EC; border: 1px solid #DCE5DD; border-radius: 10px">
+<sc-for list="{{ roles }}" as="r" hint-placeholder-count="4">
+<button role="tab" aria-selected="{{ r.selected }}" onClick="{{ r.pick }}" style="{{ r.style }}">{{ r.label }}</button>
+</sc-for>
+</div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 24px; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 32px">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 12px; font-weight: 600; color: #163D30; text-transform: uppercase; letter-spacing: 0.6px">{{ cur.tag }}</span>
+<h2 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.3px">{{ cur.title }}</h2>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #56625B">{{ cur.desc }}</p>
+</div>
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px">
+<sc-for list="{{ cur.points }}" as="p" hint-placeholder-count="4">
+<li style="display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.5">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#163D30" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 1px"><path d="M5 12l5 5L20 7"></path></svg>
+<span>{{ p }}</span>
+</li>
+</sc-for>
+</ul>
+<div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center">
+<a href="{{ cur.href }}" style="font-size: 14px; font-weight: 600; text-decoration: none; color: #FFFFFF; background: #163D30; padding: 12px 20px; border-radius: 8px">{{ cur.cta }}</a>
+<span style="font-size: 13px; color: #56625B">{{ cur.account }}</span>
+</div>
+</div>
+
+<div style="flex: 1 1 380px; min-width: 0; background: #F6F8F5; border: 1px solid #DCE5DD; border-radius: 10px; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 13px; font-weight: 600; color: #34403A">You'll land on</span>
+<sc-for list="{{ cur.screens }}" as="s" hint-placeholder-count="3">
+<div style="background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 8px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 14px; font-weight: 600">{{ s.name }}</span>
+<span style="font-size: 13px; color: #56625B">{{ s.note }}</span>
+</div>
+<span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: {{ s.bg }}; color: {{ s.fg }}; white-space: nowrap">{{ s.badge }}</span>
+</div>
+</sc-for>
+</div>
+</div>
+
+<section aria-label="What happens to every submission" style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap">
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">What happens to every submission</h2>
+<span style="font-size: 13px; color: #56625B">Works for SQL, Excel, Power BI, Tableau, notebooks, scripts, web apps and LLM apps</span>
+</div>
+<div style="display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap">
+<div style="flex: 1 1 200px; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 12px; font-weight: 600; color: #56625B">1 · Student submits</span>
+<span style="font-size: 14px; font-weight: 600">sales_dashboard.xlsx</span>
+<span style="font-size: 13px; color: #56625B">Timestamped, on time</span>
+</div>
+<span aria-hidden="true" style="align-self: center; color: #97A39C; font-size: 18px">→</span>
+<div style="flex: 1 1 200px; background: #FFFFFF; border: 1px solid #BFD8C8; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 12px; font-weight: 600; color: #1D5C42; display: flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1D5C42" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"></path><path d="M9 12l2 2 4-4"></path></svg>2 · Code verifies</span>
+<span style="font-size: 14px; font-weight: 600">14 formulas checked</span>
+<span style="font-size: 13px; color: #92400E">1 typed number flagged</span>
+</div>
+<span aria-hidden="true" style="align-self: center; color: #97A39C; font-size: 18px">→</span>
+<div style="flex: 1 1 200px; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 12px; font-weight: 600; color: #56625B">3 · AI drafts marks</span>
+<span style="font-size: 14px; font-weight: 600">16 / 20, per criterion</span>
+<span style="font-size: 13px; color: #56625B">Reason and evidence for each</span>
+</div>
+<span aria-hidden="true" style="align-self: center; color: #97A39C; font-size: 18px">→</span>
+<div style="flex: 1 1 200px; background: #FFFFFF; border: 1px solid #DCE5DD; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 12px; font-weight: 600; color: #56625B">4 · Faculty release</span>
+<span style="font-size: 14px; font-weight: 600">1 mark edited, released</span>
+<span style="font-size: 13px; color: #56625B">Student sees what to improve</span>
+</div>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1040}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { role: 'faculty' }; }
+  renderVals() {
+    const data = {
+      student: { tag: 'Student', title: 'Submit work and get feedback you can act on', desc: 'See what is due across all your cohorts, submit in the right format, and get marks for every rubric point.', points: ['Assignments from all your cohorts, sorted by deadline', 'Submit SQL, Excel, notebooks or a GitHub repo in one place', 'Watch your submission get checked, step by step', 'Raise a concern on any mark'], cta: 'Continue as student', href: 'Student.dc.html', account: 'Demo account: Aarav Mehta, IOI DA + DS', screens: [{ name: 'My assignments', note: '3 due this week', badge: 'Due soon', bg: '#FEF3C7', fg: '#92400E' }, { name: 'Live pipeline', note: 'Each check as it happens', badge: 'Evaluating', bg: '#EEF2EF', fg: '#34403A' }, { name: 'Result and feedback', note: 'Marks, reasons, next steps', badge: 'Released', bg: '#E3EFE7', fg: '#1D5C42' }] },
+      faculty: { tag: 'Faculty', title: 'Create, review and release in a fraction of the time', desc: 'Draft an assignment with AI, let Parakh check every submission, then review the AI draft and release.', points: ['Generate an assignment and rubric from a prompt, a PDF or a template', 'Review queue sorted by low confidence first', 'Edit any mark, add a note, release one or the whole batch', 'Answer student concerns with an AI second opinion'], cta: 'Continue as faculty', href: 'Faculty.dc.html', account: 'Demo account: Prof. Neha Rao, IOI DA + DS', screens: [{ name: 'Today', note: '12 to review, 2 concerns', badge: 'To do', bg: '#E3EFE7', fg: '#1D5C42' }, { name: 'Review drawer', note: 'Work beside the AI draft', badge: 'AI draft ready', bg: '#E3EFE7', fg: '#1D5C42' }, { name: 'Cohort progress', note: 'Who is behind and where', badge: '2 at risk', bg: '#FDE8CC', fg: '#7C3E06' }] },
+      admin: { tag: 'Admin', title: 'Set up cohorts and people in minutes', desc: 'Create cohorts, assign faculty and enrol students one by one or from a CSV.', points: ['Cohorts by domain and program', 'Add faculty and students, or import a CSV', 'People can belong to several cohorts', 'Reset the demo data in one click'], cta: 'Continue as admin', href: 'Admin.dc.html', account: 'Demo account: Admin', screens: [{ name: 'Cohorts', note: '4 cohorts, 61 people', badge: 'Active', bg: '#E3EFE7', fg: '#1D5C42' }, { name: 'Cohort detail', note: 'Faculty and students', badge: 'IOI DA', bg: '#EEF2EF', fg: '#34403A' }, { name: 'Import students', note: 'CSV with name and email', badge: 'CSV', bg: '#EEF2EF', fg: '#34403A' }] },
+      head: { tag: 'Academic head', title: 'See every cohort at a glance', desc: 'Submissions, pending evaluations, late work and weak rubric areas across faculty and domains.', points: ['Overview by cohort, faculty and domain', 'Weak rubric areas as a heatmap', 'At-risk cohorts and students, early', 'Every number opens the list behind it'], cta: 'Continue as head', href: 'Head.dc.html', account: 'Demo account: Academic head (all domains)', screens: [{ name: 'Command center', note: 'All cohorts in one table', badge: 'Live', bg: '#E3EFE7', fg: '#1D5C42' }, { name: 'Weakness heatmap', note: 'Cohort by rubric criterion', badge: 'Insight', bg: '#EEF2EF', fg: '#34403A' }, { name: 'At risk', note: 'Cohorts and students', badge: '3 flagged', bg: '#FEF3C7', fg: '#92400E' }] }
+    };
+    const order = [['student', 'Student'], ['faculty', 'Faculty'], ['admin', 'Admin'], ['head', 'Head']];
+    const roles = order.map(([id, label]) => {
+      const sel = this.state.role === id;
+      return {
+        label, selected: sel ? 'true' : 'false',
+        pick: () => this.setState({ role: id }),
+        style: 'font: inherit; font-size: 14px; font-weight: ' + (sel ? '600' : '500') + '; padding: 10px 22px; min-height: 44px; border-radius: 7px; cursor: pointer; border: 1px solid ' + (sel ? '#DCE5DD' : 'transparent') + '; background: ' + (sel ? '#FFFFFF' : 'transparent') + '; color: ' + (sel ? '#17221D' : '#475249') + '; box-shadow: ' + (sel ? '0 1px 2px rgba(23,34,29,0.08)' : 'none')
+      };
+    });
+    return { roles, cur: data[this.state.role] };
+  }
+}
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
 
-/* Design system "Calm pro" (CLAUDE.md §17). Light mode only. */
+/* Design system "Forest" (CLAUDE.md §17). Light mode only. */
 
 @theme inline {
     --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
@@ -37,16 +37,20 @@
     --color-chart-5: var(--chart-5);
 
     /* Status colors: use only through <StatusBadge> */
-    --color-status-teal-bg: #CCFBF1;
-    --color-status-teal-fg: #115E59;
-    --color-status-green-bg: #DCFCE7;
-    --color-status-green-fg: #166534;
-    --color-status-amber-bg: #FEF3C7;
-    --color-status-amber-fg: #92400E;
-    --color-status-red-bg: #FEE2E2;
-    --color-status-red-fg: #991B1B;
-    --color-status-slate-bg: #F1F5F9;
-    --color-status-slate-fg: #334155;
+    --color-status-success-bg: #E3EFE7;
+    --color-status-success-fg: #1D5C42;
+    --color-status-warning-bg: #FEF3C7;
+    --color-status-warning-fg: #92400E;
+    --color-status-error-bg: #FEE2E2;
+    --color-status-error-fg: #991B1B;
+    --color-status-neutral-bg: #EEF2EF;
+    --color-status-neutral-fg: #34403A;
+
+    /* Dark sidebar */
+    --color-sidebar: #163D30;
+    --color-sidebar-logo: #317A58;
+    --color-sidebar-text: #C5D6CC;
+    --color-link: #317A58;
 
     /* 8px controls (rounded-lg), 12px cards (rounded-xl) */
     --radius-sm: 4px;
@@ -61,38 +65,39 @@
 :root {
     --radius: 8px;
 
-    --background: #F8F9FA;
-    --foreground: #0F172A;
+    --background: #F6F8F5;
+    --foreground: #17221D;
     --card: #FFFFFF;
-    --card-foreground: #0F172A;
+    --card-foreground: #17221D;
     --popover: #FFFFFF;
-    --popover-foreground: #0F172A;
+    --popover-foreground: #17221D;
 
-    --primary: #0F766E;
-    --primary-hover: #115E59;
+    --primary: #163D30;
+    --primary-hover: #0F2C22;
     --primary-foreground: #FFFFFF;
 
-    --secondary: #F1F5F9;
-    --secondary-foreground: #0F172A;
-    --muted: #F1F5F9;
-    --muted-foreground: #64748B;
-    --accent: #F1F5F9;
-    --accent-foreground: #0F172A;
-    --destructive: #B91C1C;
+    --secondary: #EEF2EF;
+    --secondary-foreground: #17221D;
+    --muted: #EEF2EF;
+    --muted-foreground: #56625B;
+    /* shadcn "accent" = hover surface of menus and ghost buttons */
+    --accent: #EEF2EF;
+    --accent-foreground: #17221D;
+    --destructive: #991B1B;
 
-    --border: #E2E8F0;
-    --input: #E2E8F0;
-    --ring: #0F766E;
+    --border: #DCE5DD;
+    --input: #DCE5DD;
+    --ring: #317A58;
 
-    /* Charts: teal first, then neutral-friendly hues (no purple) */
-    --chart-1: #0F766E;
-    --chart-2: #14B8A6;
-    --chart-3: #F59E0B;
-    --chart-4: #64748B;
-    --chart-5: #DC2626;
+    /* Charts: accent green first, no purple */
+    --chart-1: #317A58;
+    --chart-2: #163D30;
+    --chart-3: #8DB8A0;
+    --chart-4: #D59A2B;
+    --chart-5: #56625B;
 }
 
-/* Secondary text: 13px, slate */
+/* Secondary text: 13px */
 @utility text-meta {
     font-size: 13px;
     line-height: 18px;

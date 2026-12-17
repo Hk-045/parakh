@@ -29,6 +29,10 @@ interface Props<T> {
   empty?: ReactNode
   /** Extra controls next to the search box (filters, bulk actions) */
   toolbar?: ReactNode
+  /** Section title shown inside the card, above the table */
+  title?: ReactNode
+  /** Link or button on the right of the title, e.g. "View all" */
+  headerAction?: ReactNode
   className?: string
 }
 
@@ -43,6 +47,8 @@ export default function DataTable<T>({
   initialSort,
   empty,
   toolbar,
+  title,
+  headerAction,
   className,
 }: Props<T>) {
   const [query, setQuery] = useState('')
@@ -76,8 +82,14 @@ export default function DataTable<T>({
 
   return (
     <div className={cn('overflow-hidden rounded-xl border bg-card', className)}>
+      {(title || headerAction) && (
+        <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
+          {title && <h2 className="text-base font-semibold">{title}</h2>}
+          {headerAction && <div className="ml-auto text-sm">{headerAction}</div>}
+        </div>
+      )}
       {(searchText || toolbar) && (
-        <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3">
           {searchText && (
             <div className="relative w-full max-w-xs">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -90,13 +102,13 @@ export default function DataTable<T>({
               />
             </div>
           )}
-          {toolbar && <div className="ml-auto flex items-center gap-2">{toolbar}</div>}
+          {toolbar && <div className="flex flex-wrap items-center gap-2">{toolbar}</div>}
         </div>
       )}
       <div className="overflow-x-auto">
         <table className="w-full border-collapse">
           <thead>
-            <tr className="border-b bg-slate-50/60">
+            <tr className="border-b">
               {columns.map((c) => {
                 const active = sort?.key === c.key
                 const Icon = !active ? ArrowUpDown : sort!.dir === 'asc' ? ArrowUp : ArrowDown
@@ -106,7 +118,7 @@ export default function DataTable<T>({
                     scope="col"
                     aria-sort={active ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined}
                     className={cn(
-                      'h-9 px-3 text-xs font-medium whitespace-nowrap text-muted-foreground',
+                      'h-10 px-3 text-xs font-medium whitespace-nowrap text-muted-foreground first:pl-5 last:pr-5',
                       alignClass(c.align),
                       c.hideOnMobile && 'hidden md:table-cell',
                       c.className,
@@ -144,14 +156,14 @@ export default function DataTable<T>({
                 }
                 className={cn(
                   'border-b last:border-0',
-                  onRowClick && 'cursor-pointer hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-offset-[-2px]',
+                  onRowClick && 'cursor-pointer hover:bg-background focus-visible:bg-background focus-visible:outline-offset-[-2px]',
                 )}
               >
                 {columns.map((c) => (
                   <td
                     key={c.key}
                     className={cn(
-                      'h-10 px-3 py-2 align-middle',
+                      'h-12 px-3 py-2 align-middle first:pl-5 last:pr-5',
                       alignClass(c.align),
                       c.hideOnMobile && 'hidden md:table-cell',
                       c.className,
@@ -165,7 +177,7 @@ export default function DataTable<T>({
             {visible.length === 0 && (
               <tr>
                 <td colSpan={columns.length} className="text-meta px-3 py-8 text-center">
-                  No matches for "{query}".
+                  {query ? `No matches for "${query}".` : 'Nothing matches these filters.'}
                 </td>
               </tr>
             )}

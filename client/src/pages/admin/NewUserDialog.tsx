@@ -83,7 +83,7 @@ export default function NewUserDialog({ open, onOpenChange, defaultRole = 'stude
               </DialogDescription>
             </DialogHeader>
             <div className="flex items-center gap-2">
-              <code className="flex-1 rounded-lg border bg-slate-50 px-3 py-2 text-sm">{created.temp_password}</code>
+              <code className="flex-1 rounded-lg border bg-background px-3 py-2 text-sm">{created.temp_password}</code>
               <Button variant="outline" onClick={copyPassword} aria-label="Copy password">
                 {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
                 {copied ? 'Copied' : 'Copy'}
@@ -160,7 +160,7 @@ export default function NewUserDialog({ open, onOpenChange, defaultRole = 'stude
                   <legend className="text-sm font-medium">Cohorts (optional)</legend>
                   <div className="max-h-40 overflow-y-auto rounded-lg border">
                     {(cohorts.data ?? []).map((c) => (
-                      <label key={c.id} className="flex cursor-pointer items-center gap-3 border-b px-3 py-2 last:border-0 hover:bg-slate-50">
+                      <label key={c.id} className="flex cursor-pointer items-center gap-3 border-b px-3 py-2 last:border-0 hover:bg-background">
                         <Checkbox
                           checked={cohortIds.has(c.id)}
                           onCheckedChange={(checked) =>

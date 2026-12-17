@@ -182,21 +182,24 @@ Multi-part assignments, running code in a sandbox / live app tests, direct .pbix
 - Prefer simple, readable code over clever abstractions. This is a 4-day build.
 - After each step, tell the user exactly what to click or run to test it.
 
-## 17. Design system: "Calm pro" (clean, like a Linear/Stripe dashboard)
-Every screen uses these tokens and the shared components in `client/src/components/`. Light mode only.
-- Colors (Tailwind theme + shadcn CSS variables in `client/src/index.css`): background #F8F9FA, surface/cards #FFFFFF, border #E2E8F0, text #0F172A, secondary text #64748B. Primary (buttons, links, focus) teal #0F766E, hover #115E59.
-- Status colors (bg / text), used only through `StatusBadge`:
-  - Teal #CCFBF1 / #115E59: Verified, AI draft ready
-  - Green #DCFCE7 / #166534: Released, On time
-  - Amber #FEF3C7 / #92400E: Flagged, Late, Under review, Low confidence
-  - Red #FEE2E2 / #991B1B: Manual review, Error, Missing
-  - Slate #F1F5F9 / #334155: Submitted, Evaluating, AI-read, neutral
-- Typography: Inter only (400/500/600). Base 14px, secondary 13px, page title 24px/600. `tabular-nums` for marks and numbers. JetBrains Mono for code previews.
-- Shape: radius 8px on controls, 12px on cards. 1px borders. Shadows only on popovers and dialogs.
+## 17. Design system: "Forest" (clean, calm, dark-green; Linear/Stripe-like density)
+Visual reference: the 10 final screens in `design/` (Main, Student, Faculty, Admin, Head, Review, Create, Submit, Pipeline, Result). Match their layout and hierarchy. Every screen uses these tokens (Tailwind theme + shadcn CSS variables in `client/src/index.css`) and the shared components in `client/src/components/`; update those, do not add parallel ones. Light mode only.
+- Colors: background #F6F8F5, surface/cards #FFFFFF, border #DCE5DD, text #17221D, secondary text #56625B. Primary (buttons, focus) #163D30, hover #0F2C22. Accent #317A58 (links, charts, Verified shield).
+- Status colors (bg / text), used only through `StatusBadge` / `CheckBadge`:
+  - Success #E3EFE7 / #1D5C42: Verified, AI draft ready, Released, On time, Active
+  - Warning #FEF3C7 / #92400E: Flagged, Late, Missing, Under review, Low confidence, At risk
+  - Error #FEE2E2 / #991B1B: only real errors (Manual review after our failure, Error) and destructive actions. Never for low marks.
+  - Neutral #EEF2EF / #34403A: Submitted, Evaluating, AI-read, domain tags
+- Dark sidebar: bg #163D30, logo square #317A58 with a white check, "Parakh" in white, nav text #C5D6CC, active item white text on rgba(255,255,255,0.12), count badges as small pills. 240px on desktop, icon rail on tablet, drawer on mobile.
+- Header: white bar with the page title (22px/600) and subtitle from `PageHeader` (portaled into the header), the page's primary action, and the "Viewing as" persona switcher.
+- Typography: Inter only, weights 400/500/600. Base 14px, secondary 13px, page title 22–24px/600, stat numbers 26px/600. `tabular-nums` for marks and numbers. JetBrains Mono for code previews.
+- Shape: radius 8px on controls, 12px on cards, badges are pills. 1px borders. Shadows only on popovers, dialogs and the selected segmented-control tab.
 - Icons: lucide-react only, one stroke width. No emoji in the UI.
-- No "AI look": no gradients, glassmorphism, glow, neon or purple. No "AI-powered" or sparkle icons; name AI work plainly ("AI draft", "AI second opinion"). No big hero; the landing page is a one-line pitch, 4 demo role cards and 3 short points about what the product does.
-- Tables and lists are dense and clean; do not wrap everything in cards.
-- Shared components (one place each): AppShell (240px white sidebar + header with page title and persona switcher + content max-width 1280px), PageHeader (title, subtitle, primary action on the right), StatusBadge, CheckBadge (Verified / AI-read, with tooltip), StatCard (clickable number), DataTable (sorting, filter, row click), EmptyState (heading + one line + action button), LoadingSkeleton, toasts (sonner), ConfirmDialog.
+- No "AI look": no gradients, glassmorphism, glow, neon or purple. No "AI-powered" or sparkle icons; name AI work plainly ("AI draft", "AI second opinion").
+- Landing page (design/Main): h1 "Every mark has a reason.", green line "AI evaluates. Evidence verifies. Faculty decides.", a segmented role toggle (Student / Faculty / Admin / Head) with one panel per role ("Continue as <role>" demo login + demo account name, and "You'll land on" rows), then the 4-step "What happens to every submission" strip.
+- Never show placeholder numbers: a card whose data the API does not return yet stays hidden until it does.
+- Tables and lists are dense and clean, inside one white card with an optional title row; do not wrap everything in cards.
+- Shared components (one place each): AppShell, PageHeader, StatusBadge, CheckBadge (Verified / AI-read, with tooltip), StatCard (clickable number + optional next-step link), DataTable (title, sorting, search, filters, row click), EmptyState, LoadingSkeleton, toasts (sonner), ConfirmDialog.
 
 ## 18. UX principles (every screen)
 1. One primary action per page, the most prominent thing, so "what do I do now" is obvious.

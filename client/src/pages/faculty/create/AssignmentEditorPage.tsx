@@ -1,0 +1,490 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { AlertTriangle, ArrowLeft, Check, Loader2, Trash2 } from 'lucide-react'
+import { api } from '@/lib/api'
+import { useAuth } from '@/auth/AuthProvider'
+import {
+  formatDeadline,
+  rubricTotal,
+  LATE_POLICIES,
+  type AiMeta,
+  type AssignmentDetail,
+  type DraftDoc,
+  type FacultyCohort,
+} from '@/lib/assignments'
+import type { Domain } from '@/lib/types'
+import PageHeader from '@/components/PageHeader'
+import EmptyState from '@/components/EmptyState'
+import ConfirmDialog from '@/components/ConfirmDialog'
+import { PageSkeleton } from '@/components/LoadingSkeleton'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@/components/ui/button'
+import SourcePanel, { type PromptInput } from './SourcePanel'
+import DraftCard from './DraftCard'
+import PublishBar, { defaultDeadline, type PublishSettings } from './PublishBar'
+
+type SaveState = 'saved' | 'dirty' | 'saving' | 'error'
+
+const SAVE_LABEL: Record<SaveState, string> = {
+  saved: 'Draft saved',
+  dirty: 'Unsaved changes',
+  saving: 'Saving…',
+  error: "Couldn't save. Retrying…",
+}
+
+/** Faculty: create an assignment (design/Create). /faculty/assignments/new and /faculty/assignments/:id */
+export default function AssignmentEditorPage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const { me } = useAuth()
+
+  const cohorts = useQuery({ queryKey: ['faculty', 'cohorts'], queryFn: () => api<FacultyCohort[]>('/faculty/cohorts') })
+  const detail = useQuery({
+    queryKey: ['faculty', 'assignment', id],
+    queryFn: () => api<AssignmentDetail>(`/faculty/assignments/${id}`),
+    enabled: !!id,
+    // Local edits are the source of truth while the page is open.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  })
+
+  const [doc, setDoc] = useState<DraftDoc | null>(null)
+  const [loadedId, setLoadedId] = useState<string | null>(null)
+  const [problems, setProblems] = useState<string[]>([])
+  const [ai, setAi] = useState<AiMeta | null>(null)
+  const [save, setSave] = useState<SaveState>('saved')
+  const [busy, setBusy] = useState<'prompt' | string | null>(null)
+  const [publishing, setPublishing] = useState(false)
+  const [settings, setSettings] = useState<PublishSettings | null>(null)
+  const [confirm, setConfirm] = useState<null | { kind: 'regenerate'; input: PromptInput } | { kind: 'template'; templateId: string } | { kind: 'discard' }>(null)
+
+  const docRef = useRef<DraftDoc | null>(null)
+  const dirtyRef = useRef(false)
+  const chainRef = useRef<Promise<void>>(Promise.resolve())
+
+  // Load the draft into local state once per assignment.
+  useEffect(() => {
+    if (detail.data && loadedId !== detail.data.id) {
+      setDoc(detail.data.draft)
+      docRef.current = detail.data.draft
+      setProblems(detail.data.problems)
+      setAi(detail.data.ai)
+      setLoadedId(detail.data.id)
+      setSave('saved')
+      dirtyRef.current = false
+      setSettings(null)
+    }
+  }, [detail.data, loadedId])
+
+  // Default publish settings: my cohorts in the assignment's domain, a week from now, -10%/day.
+  useEffect(() => {
+    if (!settings && doc && cohorts.data) {
+      const same = cohorts.data.filter((c) => c.domain === doc.domain).map((c) => c.id)
+      setSettings({ cohortIds: same, deadline: defaultDeadline(), latePolicy: 'penalty' })
+    }
+  }, [settings, doc, cohorts.data])
+
+  const readOnly = !!detail.data && (detail.data.status !== 'draft' || !detail.data.mine)
+
+  const flush = useCallback(() => {
+    chainRef.current = chainRef.current.then(async () => {
+      if (!dirtyRef.current || !id || !docRef.current) return
+      dirtyRef.current = false
+      setSave('saving')
+      try {
+        const r = await api<{ problems: string[] }>(`/faculty/assignments/${id}/draft`, {
+          method: 'PUT',
+          body: JSON.stringify(docRef.current),
+        })
+        setProblems(r.problems)
+        setSave(dirtyRef.current ? 'dirty' : 'saved')
+      } catch (e) {
+        dirtyRef.current = true
+        setSave('error')
+        console.warn('autosave failed', e)
+      }
+    })
+    return chainRef.current
+  }, [id])
+
+  function change(patch: Partial<DraftDoc>) {
+    if (readOnly) return
+    setDoc((d) => {
+      const next = { ...d!, ...patch }
+      docRef.current = next
+      return next
+    })
+    dirtyRef.current = true
+    setSave('dirty')
+  }
+
+  // Debounced autosave; retry a failed save after a few seconds.
+  useEffect(() => {
+    if (save === 'dirty') {
+      const t = setTimeout(flush, 800)
+      return () => clearTimeout(t)
+    }
+    if (save === 'error') {
+      const t = setTimeout(flush, 4000)
+      return () => clearTimeout(t)
+    }
+  }, [doc, save, flush])
+
+  // Warn before closing the tab with unsaved changes; save on leaving the page.
+  useEffect(() => {
+    if (save === 'saved') return
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', onUnload)
+    return () => window.removeEventListener('beforeunload', onUnload)
+  }, [save])
+  useEffect(() => () => void flush(), [flush])
+
+  async function generateNew(input: PromptInput) {
+    setBusy('prompt')
+    try {
+      const r = await api<{ id: string; ai: AiMeta }>('/faculty/assignments/drafts', {
+        method: 'POST',
+        body: JSON.stringify({ source: 'prompt', ...input }),
+      })
+      toast.success(`AI draft ready in ${Math.round(r.ai.ms / 1000)}s`)
+      queryClient.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
+      navigate(`/faculty/assignments/${r.id}`, { replace: !!id })
+      return r.id
+    } catch (e) {
+      toast.error((e as Error).message, { duration: 10000 })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function fromTemplate(templateId: string) {
+    setBusy(templateId)
+    try {
+      const r = await api<{ id: string }>('/faculty/assignments/drafts', {
+        method: 'POST',
+        body: JSON.stringify({ source: 'template', template_id: templateId }),
+      })
+      if (id) await api(`/faculty/assignments/${id}`, { method: 'DELETE' }).catch(() => undefined)
+      toast.success('Template loaded')
+      queryClient.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
+      navigate(`/faculty/assignments/${r.id}`, { replace: !!id })
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function regenerate(input: PromptInput) {
+    if (!id) return
+    setBusy('prompt')
+    try {
+      await chainRef.current
+      const r = await api<{ draft: DraftDoc; ai: AiMeta }>(`/faculty/assignments/${id}/regenerate`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      })
+      dirtyRef.current = false
+      docRef.current = r.draft
+      setDoc(r.draft)
+      setAi(r.ai)
+      setProblems([])
+      setSave('saved')
+      setSettings(null)
+      queryClient.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
+      toast.success(`New AI draft ready in ${Math.round(r.ai.ms / 1000)}s`)
+    } catch (e) {
+      toast.error((e as Error).message, { duration: 10000 })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function publish() {
+    if (!id || !settings || !doc) return
+    setPublishing(true)
+    try {
+      await flush()
+      if (dirtyRef.current) throw new Error("Couldn't save the latest changes. Check your connection and try again.")
+      const r = await api<{ students: number }>(`/faculty/assignments/${id}/publish`, {
+        method: 'POST',
+        body: JSON.stringify({
+          cohort_ids: settings.cohortIds,
+          deadline: new Date(settings.deadline).toISOString(),
+          late_policy: settings.latePolicy,
+        }),
+      })
+      toast.success(`Published to ${r.students} students`)
+      queryClient.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
+      queryClient.removeQueries({ queryKey: ['faculty', 'assignment', id] })
+      navigate('/faculty/assignments')
+    } catch (e) {
+      toast.error((e as Error).message, { duration: 10000 })
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  async function discard() {
+    if (!id) return
+    dirtyRef.current = false
+    await api(`/faculty/assignments/${id}`, { method: 'DELETE' })
+    toast.success('Draft deleted')
+    queryClient.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
+    navigate('/faculty/assignments')
+  }
+
+  const defaultDomain = (me?.cohorts[0]?.domain as Domain | undefined) ?? 'DA'
+  const back = (
+    <Link to="/faculty/assignments" className="text-meta mb-4 inline-flex items-center gap-1 font-medium hover:text-foreground">
+      <ArrowLeft className="size-4" /> Assignments
+    </Link>
+  )
+
+  // ----- New assignment: source panel + placeholder -----
+  if (!id) {
+    return (
+      <>
+        <PageHeader title="Create assignment" subtitle="Describe it or start from a template. You review everything before publishing." />
+        {back}
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(320px,380px)_1fr]">
+          <SourcePanel
+            initial={{ prompt: '', submission_type: 'sql', total_marks: 10, domain: defaultDomain }}
+            generateLabel="Generate draft"
+            busy={busy}
+            onGenerate={generateNew}
+            onTemplate={fromTemplate}
+          />
+          {busy ? <DraftingPlaceholder template={busy !== 'prompt'} /> : (
+            <section className="flex min-h-[320px] flex-col items-center justify-center rounded-xl border border-dashed bg-card px-6 text-center">
+              <h2 className="font-semibold">The draft appears here</h2>
+              <p className="text-meta mt-1 max-w-sm">Title, questions, rubric and, for SQL, a sample database with a reference query for each question. Everything stays editable.</p>
+            </section>
+          )}
+        </div>
+      </>
+    )
+  }
+
+  // ----- Existing assignment -----
+  if (detail.isPending) return <PageSkeleton />
+  if (detail.isError || !doc) {
+    return (
+      <>
+        <PageHeader title="Assignment" />
+        {back}
+        <EmptyState
+          title="Couldn't load this assignment"
+          description={detail.error?.message ?? 'Try again.'}
+          action={<Button variant="outline" onClick={() => detail.refetch()}>Try again</Button>}
+        />
+      </>
+    )
+  }
+
+  const a = detail.data!
+  const total = rubricTotal(doc)
+  const totalOk = total === doc.total_marks
+  const blockedReason = !totalOk
+    ? 'Rubric marks must add up to the total.'
+    : problems.length
+      ? problems[0]
+      : save === 'error'
+        ? "Couldn't save the draft. Check your connection."
+        : null
+
+  const subtitle = readOnly
+    ? `Published · deadline ${formatDeadline(a.deadline)}${a.mine ? '' : ' · created by a colleague'}`
+    : `Draft · ${doc.origin?.source === 'template' ? 'from a template' : 'AI draft'}`
+
+  return (
+    <>
+      <PageHeader
+        title={doc.title.trim() || 'Untitled assignment'}
+        subtitle={subtitle}
+        actions={
+          !readOnly && (
+            <Button variant="ghost" onClick={() => setConfirm({ kind: 'discard' })}>
+              <Trash2 className="size-4" /> Delete draft
+            </Button>
+          )
+        }
+      />
+      {back}
+      <div className={readOnly ? 'max-w-[960px]' : 'grid items-start gap-6 lg:grid-cols-[minmax(320px,380px)_1fr]'}>
+        {!readOnly && (
+          <div className="flex flex-col gap-6 lg:sticky lg:top-6">
+            <SourcePanel
+              key={a.id}
+              initial={{
+                prompt: doc.origin?.prompt ?? '',
+                submission_type: doc.submission_type,
+                total_marks: doc.total_marks,
+                domain: doc.domain,
+              }}
+              initialTab={doc.origin?.source === 'template' ? 'template' : 'prompt'}
+              generateLabel="Regenerate draft"
+              busy={busy}
+              disabled={publishing}
+              onGenerate={(input) => setConfirm({ kind: 'regenerate', input })}
+              onTemplate={(templateId) => setConfirm({ kind: 'template', templateId })}
+            />
+            <ChecksPanel doc={doc} total={total} problems={problems} ai={ai} />
+          </div>
+        )}
+
+        {busy ? (
+          <DraftingPlaceholder template={busy !== 'prompt'} />
+        ) : (
+          <DraftCard
+            doc={doc}
+            onChange={change}
+            readOnly={readOnly}
+            saveLabel={readOnly ? null : (
+              <span className="inline-flex items-center gap-1.5">
+                {save === 'saving' && <Loader2 className="size-3.5 animate-spin" />}
+                {save === 'saved' && <Check className="size-3.5 text-status-success-fg" />}
+                {SAVE_LABEL[save]}
+              </span>
+            )}
+            footer={
+              readOnly ? (
+                <PublishedSummary detail={a} cohorts={cohorts.data ?? []} />
+              ) : settings ? (
+                <PublishBar
+                  cohorts={cohorts.data ?? []}
+                  value={settings}
+                  onChange={setSettings}
+                  blockedReason={blockedReason}
+                  publishing={publishing}
+                  onPublish={publish}
+                />
+              ) : (
+                <Skeleton className="h-16 w-full" />
+              )
+            }
+          />
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={confirm !== null}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title={confirm?.kind === 'discard' ? 'Delete this draft?' : 'Replace this draft?'}
+        description={
+          confirm?.kind === 'discard'
+            ? 'The draft and its edits are deleted. Published assignments are not affected.'
+            : confirm?.kind === 'template'
+              ? 'The template replaces this draft, and your edits are lost.'
+              : 'A new AI draft replaces this one, and your edits are lost.'
+        }
+        confirmLabel={confirm?.kind === 'discard' ? 'Delete draft' : confirm?.kind === 'template' ? 'Use template' : 'Regenerate'}
+        destructive={confirm?.kind === 'discard'}
+        onConfirm={async () => {
+          const c = confirm
+          setConfirm(null)
+          if (!c) return
+          if (c.kind === 'discard') await discard()
+          else if (c.kind === 'template') await fromTemplate(c.templateId)
+          else await regenerate(c.input)
+        }}
+      />
+    </>
+  )
+}
+
+function DraftingPlaceholder({ template }: { template: boolean }) {
+  return (
+    <section aria-live="polite" className="flex flex-col gap-4 rounded-xl border bg-card p-5">
+      <div className="flex items-center gap-2 font-semibold">
+        <Loader2 className="size-4 animate-spin text-link" />
+        {template ? 'Loading the template…' : 'Drafting title, questions and rubric…'}
+      </div>
+      {!template && <p className="text-meta -mt-2">This usually takes about a minute. The draft is checked before it is shown: marks must add up to the total.</p>}
+      <Skeleton className="h-9 w-2/3" />
+      <Skeleton className="h-20 w-full" />
+      <Skeleton className="h-28 w-full" />
+      <Skeleton className="h-36 w-full" />
+    </section>
+  )
+}
+
+function ChecksPanel({ doc, total, problems, ai }: { doc: DraftDoc; total: number; problems: string[]; ai: AiMeta | null }) {
+  const totalOk = total === doc.total_marks
+  const sql = doc.submission_type === 'sql'
+  const items: { ok: boolean; text: string }[] = [
+    {
+      ok: totalOk,
+      text: totalOk
+        ? `Rubric adds up to ${total}. ${doc.rubric.length} criteria, each with levels.`
+        : `Rubric adds up to ${total}, not ${doc.total_marks}.`,
+    },
+    {
+      ok: doc.questions.length > 0,
+      text: `${doc.questions.length} ${doc.questions.length === 1 ? 'question' : 'questions'}${sql ? ', each with a reference query' : ''}.`,
+    },
+  ]
+  const others = problems.filter((p) => !/add up to/.test(p))
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+      <h2 className="text-sm font-semibold">Checked before you publish</h2>
+      <ul className="flex flex-col gap-2">
+        {items.map((i) => (
+          <li key={i.text} className="flex items-start gap-2 text-[13px]">
+            {i.ok ? (
+              <Check className="mt-0.5 size-4 shrink-0 text-status-success-fg" />
+            ) : (
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-warning-fg" />
+            )}
+            <span>{i.text}</span>
+          </li>
+        ))}
+        {others.map((p) => (
+          <li key={p} className="flex items-start gap-2 text-[13px]">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-warning-fg" />
+            <span>{p}</span>
+          </li>
+        ))}
+      </ul>
+      {ai && (
+        <p className="text-meta border-t pt-2">
+          AI draft by {ai.model} in {Math.round(ai.ms / 1000)}s{ai.attempts > 1 ? ', after one retry' : ''}.
+        </p>
+      )}
+      {ai?.fallback_used && (
+        <p className="rounded-md bg-status-warning-bg px-2.5 py-1.5 text-[13px] text-status-warning-fg">
+          The main model declined part of this request, so a fallback model drafted it. Review it closely.
+        </p>
+      )}
+    </section>
+  )
+}
+
+function PublishedSummary({ detail, cohorts }: { detail: AssignmentDetail; cohorts: FacultyCohort[] }) {
+  const names = cohorts.filter((c) => detail.cohort_ids.includes(c.id)).map((c) => c.name)
+  const late =
+    detail.late_policy === 'hard'
+      ? LATE_POLICIES.find((p) => p.value === 'hard')!.label
+      : detail.late_penalty_pct_per_day > 0
+        ? `Allow late, −${detail.late_penalty_pct_per_day}% per day`
+        : 'Allow late, no penalty'
+  return (
+    <dl className="grid gap-3 text-sm sm:grid-cols-3">
+      <div>
+        <dt className="text-meta">Cohorts</dt>
+        <dd className="font-medium">{names.length ? names.join(', ') : `${detail.cohort_ids.length} cohort(s)`}</dd>
+      </div>
+      <div>
+        <dt className="text-meta">Deadline</dt>
+        <dd className="font-medium">{detail.deadline ? new Date(detail.deadline).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '–'}</dd>
+      </div>
+      <div>
+        <dt className="text-meta">Late policy</dt>
+        <dd className="font-medium">{late}</dd>
+      </div>
+    </dl>
+  )
+}

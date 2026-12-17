@@ -1,0 +1,208 @@
+import type { ReactNode } from 'react'
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
+import { DOMAINS, type Domain } from '@/lib/types'
+import { TYPE_LABEL, type DraftDoc, type Question } from '@/lib/assignments'
+import StatusBadge from '@/components/StatusBadge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import RubricEditor from './RubricEditor'
+
+const NOTES_LABEL: Record<DraftDoc['submission_type'], string> = {
+  sql: 'Tables and columns',
+  excel: 'Required sheets, formulas and charts',
+  notebook: 'Dataset and expected metrics',
+  github: 'Required features',
+  dashboard: 'Required visuals and KPIs',
+  code: 'Required behaviour and sample inputs',
+}
+
+function Block({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2.5 border-t px-5 py-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {hint && <span className="text-meta">{hint}</span>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+interface Props {
+  doc: DraftDoc
+  onChange: (patch: Partial<DraftDoc>) => void
+  readOnly: boolean
+  saveLabel: ReactNode
+  footer?: ReactNode
+}
+
+/** The editable AI/template draft (design/Create: right card). */
+export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer }: Props) {
+  const sql = doc.submission_type === 'sql'
+  const setQ = (i: number, patch: Partial<Question>) => onChange({ questions: doc.questions.map((q, j) => (j === i ? { ...q, ...patch } : q)) })
+  const moveQ = (from: number, to: number) => {
+    const next = [...doc.questions]
+    const [q] = next.splice(from, 1)
+    next.splice(to, 0, q)
+    onChange({ questions: next })
+  }
+
+  return (
+    <section aria-label="Assignment draft" className="min-w-0 rounded-xl border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4 pb-3">
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-base font-semibold">{readOnly ? 'Assignment' : doc.origin?.source === 'template' ? 'Template draft' : 'AI draft'}</h2>
+          {!readOnly && <span className="text-meta">Everything below is editable</span>}
+        </div>
+        <span className="text-meta" aria-live="polite">
+          {saveLabel}
+        </span>
+      </div>
+
+      <fieldset disabled={readOnly} className="contents">
+        <div className="flex flex-col gap-3 px-5 pb-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="d-title">Title</Label>
+            <Input id="d-title" value={doc.title} onChange={(e) => onChange({ title: e.target.value })} className="font-medium" />
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1.5">
+              <span className="text-sm font-medium">Type</span>
+              <div className="flex h-9 items-center">
+                <StatusBadge label={TYPE_LABEL[doc.submission_type]} tone="neutral" />
+              </div>
+            </div>
+            <div className="w-28 space-y-1.5">
+              <Label htmlFor="d-domain">Domain</Label>
+              <Select value={doc.domain} onValueChange={(v) => onChange({ domain: v as Domain })} disabled={readOnly}>
+                <SelectTrigger id="d-domain" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {DOMAINS.map((d) => (
+                    <SelectItem key={d} value={d}>
+                      {d}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="d-task">Task description</Label>
+            <Textarea id="d-task" rows={4} value={doc.problem_statement} onChange={(e) => onChange({ problem_statement: e.target.value })} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="d-notes">{NOTES_LABEL[doc.submission_type]}</Label>
+            <Textarea id="d-notes" rows={3} value={doc.type_notes} onChange={(e) => onChange({ type_notes: e.target.value })} />
+          </div>
+        </div>
+
+        <Block title="Questions" hint={sql ? 'Reference query for each' : undefined}>
+          <ol className="flex flex-col gap-3">
+            {doc.questions.map((q, i) => (
+              <li key={i} className="flex flex-col gap-2 rounded-lg border p-3">
+                <div className="flex items-start gap-2">
+                  <span className="w-7 pt-2 font-semibold tabular-nums">Q{i + 1}</span>
+                  <Textarea
+                    aria-label={`Question ${i + 1}`}
+                    rows={2}
+                    value={q.prompt}
+                    onChange={(e) => setQ(i, { prompt: e.target.value })}
+                    className="min-h-0 flex-1"
+                  />
+                  {!readOnly && (
+                    <div className="flex flex-col">
+                      <Button type="button" variant="ghost" size="icon-sm" aria-label="Move question up" disabled={i === 0} onClick={() => moveQ(i, i - 1)}>
+                        <ArrowUp className="size-4" />
+                      </Button>
+                      <Button type="button" variant="ghost" size="icon-sm" aria-label="Move question down" disabled={i === doc.questions.length - 1} onClick={() => moveQ(i, i + 1)}>
+                        <ArrowDown className="size-4" />
+                      </Button>
+                      <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove question" onClick={() => onChange({ questions: doc.questions.filter((_, j) => j !== i) })}>
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                {sql && (
+                  <div className="ml-9 flex flex-col gap-1.5">
+                    <Label htmlFor={`d-ref-${i}`} className="text-xs text-muted-foreground">
+                      Reference query (SQLite)
+                    </Label>
+                    <Textarea
+                      id={`d-ref-${i}`}
+                      rows={Math.min(8, Math.max(3, q.reference_query.split('\n').length))}
+                      value={q.reference_query}
+                      onChange={(e) => setQ(i, { reference_query: e.target.value })}
+                      spellCheck={false}
+                      className="font-mono text-[13px]"
+                    />
+                    <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                      <Checkbox checked={q.order_matters} onCheckedChange={(v) => setQ(i, { order_matters: v === true })} />
+                      Row order matters
+                    </label>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+          {!readOnly && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              onClick={() => onChange({ questions: [...doc.questions, { prompt: '', reference_query: '', order_matters: false }] })}
+            >
+              <Plus className="size-4" /> Add question
+            </Button>
+          )}
+        </Block>
+
+        {sql && (
+          <Block title="Database" hint="Students see the tables; reference queries run on this data">
+            <details className="group rounded-lg border">
+              <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Schema (CREATE TABLE)</summary>
+              <Textarea
+                aria-label="SQL schema"
+                rows={10}
+                value={doc.sql_schema}
+                onChange={(e) => onChange({ sql_schema: e.target.value })}
+                spellCheck={false}
+                className="rounded-none border-0 border-t font-mono text-[13px]"
+              />
+            </details>
+            <details className="group rounded-lg border">
+              <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Sample data (INSERT)</summary>
+              <Textarea
+                aria-label="SQL sample data"
+                rows={12}
+                value={doc.sql_seed}
+                onChange={(e) => onChange({ sql_seed: e.target.value })}
+                spellCheck={false}
+                className="rounded-none border-0 border-t font-mono text-[13px]"
+              />
+            </details>
+          </Block>
+        )}
+
+        <Block title="Rubric">
+          <RubricEditor
+            rubric={doc.rubric}
+            total={doc.total_marks}
+            readOnly={readOnly}
+            onChange={(rubric) => onChange({ rubric })}
+            onTotalChange={(total_marks) => onChange({ total_marks })}
+          />
+        </Block>
+      </fieldset>
+
+      {footer && <div className="border-t px-5 py-4">{footer}</div>}
+    </section>
+  )
+}

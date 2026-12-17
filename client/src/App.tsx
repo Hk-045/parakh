@@ -6,6 +6,8 @@ import AdminCohorts from '@/pages/admin/AdminCohorts'
 import AdminCohortDetail from '@/pages/admin/AdminCohortDetail'
 import AdminUsers from '@/pages/admin/AdminUsers'
 import FacultyHome from '@/pages/faculty/FacultyHome'
+import FacultyAssignments from '@/pages/faculty/FacultyAssignments'
+import AssignmentEditorPage from '@/pages/faculty/create/AssignmentEditorPage'
 import StudentHome from '@/pages/student/StudentHome'
 import HeadHome from '@/pages/head/HeadHome'
 
@@ -21,6 +23,9 @@ export default function App() {
       </Route>
       <Route path="/faculty" element={<RequireRole role="faculty" />}>
         <Route index element={<FacultyHome />} />
+        <Route path="assignments" element={<FacultyAssignments />} />
+        <Route path="assignments/new" element={<AssignmentEditorPage />} />
+        <Route path="assignments/:id" element={<AssignmentEditorPage />} />
       </Route>
       <Route path="/student" element={<RequireRole role="student" />}>
         <Route index element={<StudentHome />} />

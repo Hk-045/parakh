@@ -42,7 +42,7 @@ export const draftDocSchema = aiDraftSchema.extend({
   title: z.string().max(200),
   domain: z.enum(DOMAINS),
   submission_type: z.enum(SUBMISSION_TYPES),
-  total_marks: z.number().positive().max(1000),
+  total_marks: z.number().min(0).max(1000),
   questions: z
     .array(z.object({ prompt: z.string().max(4000), reference_query: z.string().max(8000), order_matters: z.boolean() }))
     .max(30),
@@ -93,6 +93,7 @@ export function draftProblems(d: DraftDoc): string[] {
       if (l.marks > c.max_marks) p.push(`${name}: level "${l.label}" gives ${l.marks}, more than the ${c.max_marks} available.`);
     });
   });
+  if (!(d.total_marks > 0)) p.push('Set the total marks (more than 0).');
   const total = rubricTotal(d);
   if (total !== round2(d.total_marks)) p.push(`Rubric marks add up to ${total}, but the total is ${d.total_marks}.`);
   if (d.submission_type === 'sql') {

@@ -1,22 +1,66 @@
+import { Link, useNavigate } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
+import { ClipboardList, Plus } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
+import { api } from '@/lib/api'
+import type { AssignmentListItem } from '@/lib/assignments'
 import PageHeader from '@/components/PageHeader'
 import CohortTable from '@/components/CohortTable'
 import EmptyState from '@/components/EmptyState'
+import AssignmentTable from '@/components/AssignmentTable'
+import { TableSkeleton } from '@/components/LoadingSkeleton'
+import { Button } from '@/components/ui/button'
 import { cohortList, firstName, greeting } from '@/lib/greeting'
 
-// To-review / concerns / late cards, "Active assignments", cohort "at a glance",
-// "Coming up" and "Recent activity" come back with their APIs (Day 2-4). No placeholder numbers.
+// To-review / concerns / late cards, cohort "at a glance", "Coming up" and "Recent activity"
+// come back with their APIs (Steps 11+). No placeholder numbers.
 export default function FacultyHome() {
   const { me } = useAuth()
+  const navigate = useNavigate()
   const { profile, cohorts } = me!
+  const list = useQuery({ queryKey: ['faculty', 'assignments'], queryFn: () => api<AssignmentListItem[]>('/faculty/assignments') })
+
+  // Active = drafts and published assignments that are still open, nearest deadline first.
+  const active = (list.data ?? []).filter((a) => a.status === 'draft' || !a.deadline || new Date(a.deadline).getTime() > Date.now()).slice(0, 6)
+  const create = (
+    <Button onClick={() => navigate('/faculty/assignments/new')}>
+      <Plus className="size-4" /> Create assignment
+    </Button>
+  )
+
   return (
     <>
-      <PageHeader title={`${greeting()}, ${firstName(profile.name)}`} subtitle={cohortList(cohorts.map((c) => c.name)) || 'No cohorts yet'} />
-      <CohortTable
-        title="My cohorts"
-        cohorts={cohorts}
-        empty={<EmptyState title="No cohorts yet" description="Ask an admin to add you to a cohort." />}
-      />
+      <PageHeader title={`${greeting()}, ${firstName(profile.name)}`} subtitle={cohortList(cohorts.map((c) => c.name)) || 'No cohorts yet'} actions={create} />
+      <div className="flex flex-col gap-6">
+        {list.isPending ? (
+          <TableSkeleton rows={3} cols={5} />
+        ) : list.isError ? (
+          <EmptyState title="Couldn't load assignments" description={list.error.message} action={<Button variant="outline" onClick={() => list.refetch()}>Try again</Button>} />
+        ) : (
+          <AssignmentTable
+            title="Active assignments"
+            headerAction={
+              <Link to="/faculty/assignments" className="font-medium text-link hover:underline">
+                View all
+              </Link>
+            }
+            rows={active}
+            empty={
+              <EmptyState
+                icon={ClipboardList}
+                title="No active assignments"
+                description="Create one: describe it and the AI drafts the questions and rubric, or start from a template."
+                action={create}
+              />
+            }
+          />
+        )}
+        <CohortTable
+          title="My cohorts"
+          cohorts={cohorts}
+          empty={<EmptyState title="No cohorts yet" description="Ask an admin to add you to a cohort." />}
+        />
+      </div>
     </>
   )
 }

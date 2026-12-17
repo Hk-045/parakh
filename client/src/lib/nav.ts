@@ -19,7 +19,10 @@ export const NAV: Record<Role, NavItem[]> = {
     { to: '/admin/cohorts', label: 'Cohorts', icon: GraduationCap },
     { to: '/admin/users', label: 'People', icon: Users },
   ],
-  faculty: [{ to: '/faculty', label: 'Home', icon: Home, end: true }],
+  faculty: [
+    { to: '/faculty', label: 'Today', icon: Home, end: true },
+    { to: '/faculty/assignments', label: 'Assignments', icon: ClipboardList },
+  ],
   student: [{ to: '/student', label: 'My assignments', icon: ClipboardList, end: true }],
   head: [{ to: '/head', label: 'Command center', icon: BarChart3, end: true }],
 }

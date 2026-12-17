@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Loader2, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Loader2, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { DOMAINS, type Domain } from '@/lib/types'
 import { TYPE_LABEL, type DraftDoc, type Question, type QuestionCheckState } from '@/lib/assignments'
 import StatusBadge from '@/components/StatusBadge'
@@ -21,12 +21,13 @@ const NOTES_LABEL: Record<DraftDoc['submission_type'], string> = {
   code: 'Required behaviour and sample inputs',
 }
 
-function Block({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
+function Block({ title, tag, hint, action, children }: { title: string; tag?: ReactNode; hint?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2.5 border-t px-5 py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h3 className="text-sm font-semibold">{title}</h3>
+          {tag}
           {hint && <span className="text-meta">{hint}</span>}
         </div>
         {action}
@@ -46,11 +47,16 @@ interface Props {
   checks?: QuestionCheckState[]
   checking?: boolean
   onCheckQueries?: () => void
+  /** "Made from <file> · View original", for drafts made from an uploaded document */
+  sourceFile?: ReactNode
 }
 
+const HEADING: Record<string, string> = { template: 'Template draft', upload: 'Draft from your document' }
+
 /** The editable AI/template draft (design/Create: right card). */
-export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, checks, checking, onCheckQueries }: Props) {
+export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, checks, checking, onCheckQueries, sourceFile }: Props) {
   const sql = doc.submission_type === 'sql'
+  const origin = doc.origin
   const setQ = (i: number, patch: Partial<Question>) => onChange({ questions: doc.questions.map((q, j) => (j === i ? { ...q, ...patch } : q)) })
   const moveQ = (from: number, to: number) => {
     const next = [...doc.questions]
@@ -63,12 +69,13 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
     <section aria-label="Assignment draft" className="min-w-0 rounded-xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4 pb-3">
         <div className="flex flex-col gap-0.5">
-          <h2 className="text-base font-semibold">{readOnly ? 'Assignment' : doc.origin?.source === 'template' ? 'Template draft' : 'AI draft'}</h2>
+          <h2 className="text-base font-semibold">{readOnly ? 'Assignment' : (HEADING[origin?.source ?? ''] ?? 'AI draft')}</h2>
           {!readOnly && <span className="text-meta">Everything below is editable</span>}
         </div>
         <span className="text-meta" aria-live="polite">
           {saveLabel}
         </span>
+        {sourceFile && <div className="w-full">{sourceFile}</div>}
       </div>
 
       <fieldset disabled={readOnly} className="contents">
@@ -186,6 +193,12 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
 
         {sql && (
           <Block title="Database" hint="Students see the tables; reference queries run on this data">
+            {origin?.sample_data_ai_generated && !readOnly && (
+              <p role="note" className="flex items-start gap-2 rounded-md bg-status-warning-bg px-3 py-2 text-[13px] text-status-warning-fg">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                Sample data created by AI. Check it before publishing.
+              </p>
+            )}
             <details className="group rounded-lg border">
               <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Schema (CREATE TABLE)</summary>
               <Textarea
@@ -211,7 +224,17 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
           </Block>
         )}
 
-        <Block title="Rubric">
+        <Block
+          title="Rubric"
+          tag={
+            origin?.rubric_ai_suggested && !readOnly ? (
+              <span title="Your document had no rubric, so the AI suggested this one. Edit it as needed.">
+                <StatusBadge label="AI suggested" tone="neutral" />
+              </span>
+            ) : undefined
+          }
+          hint={origin?.rubric_ai_suggested && !readOnly ? 'Your document had no rubric' : undefined}
+        >
           <RubricEditor
             rubric={doc.rubric}
             total={doc.total_marks}

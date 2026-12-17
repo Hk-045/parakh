@@ -1,4 +1,4 @@
-// Step 8 checks: draft schema and rules, then the faculty assignments API.
+// Step 8 + 10 checks: draft schema and rules, the faculty assignments API, and PDF/DOCX upload.
 // Run: npm run test:assignments -w server [-- http://localhost:4000]
 // The server under test must run with AI_MOCK=1 (no real AI calls, no cost). Cleans up what it creates.
 import { createClient } from '@supabase/supabase-js';
@@ -7,6 +7,8 @@ import { pool } from '../lib/db.js';
 import { aiDraftSchema, draftProblems, type DraftDoc } from '../assignments/draft.js';
 import { TEMPLATES, findTemplate } from '../assignments/templates.js';
 import { runSql } from '../engines/sql/runner.js';
+import { removeSources } from '../lib/storage.js';
+import { makeDocx, makePdf } from './fixtures.js';
 
 const API = (process.argv[2] || `http://localhost:${env.PORT}`).replace(/\/$/, '');
 let failures = 0;
@@ -31,6 +33,102 @@ function client(token: string) {
     });
     return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
   };
+}
+
+const PDF_MIME = 'application/pdf';
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+/** multipart upload to /faculty/assignments/upload */
+async function upload(token: string, file: { name: string; type: string; bytes: Buffer }, fields: Record<string, string>) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  form.append('file', new Blob([new Uint8Array(file.bytes)], { type: file.type }), file.name);
+  const res = await fetch(`${API}/api/faculty/assignments/upload`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+}
+
+async function uploadChecks() {
+  const faToken = await tokenFor('faculty.a@parakh.demo');
+  const fa = client(faToken);
+  const stToken = await tokenFor('student1@parakh.demo');
+  const sqlFields = { submission_type: 'sql', total_marks: '20', domain: 'DA' };
+  const countMine = async () =>
+    (await pool.query(`select count(*)::int n from public.assignments where created_by = (select id from public.profiles where email = 'faculty.a@parakh.demo')`)).rows[0].n as number;
+
+  // Valid PDF without tables or rubric: SQL draft with AI-made sample data and an AI-suggested rubric.
+  const pdf = makePdf([
+    'Retail sales analysis - SQL test',
+    'Answer every question with one query.',
+    'Q1. List the customers from Delhi.',
+    'Q2. Show total sales per region, highest first.',
+  ]);
+  const up = await upload(faToken, { name: 'sales-test.pdf', type: PDF_MIME, bytes: pdf }, { ...sqlFields, instruction: 'Keep all questions.' });
+  check('upload: valid PDF creates a draft (201)', up.status === 201 && !!up.body.id, up.body.error);
+  if (up.body.id) {
+    const got = await fa('GET', `/faculty/assignments/${up.body.id}`);
+    const origin = got.body.draft?.origin;
+    check('upload: draft title comes from the document', got.body.draft?.title === 'Retail sales analysis - SQL test', got.body.draft?.title);
+    check('upload: origin records the file and what the AI added',
+      origin?.source === 'upload' && origin.file_name === 'sales-test.pdf' && origin.rubric_ai_suggested === true && origin.sample_data_ai_generated === true,
+      JSON.stringify(origin));
+    check('upload: total marks as chosen', got.body.draft?.total_marks === 20);
+    check('upload: SQL self-check ran automatically', got.body.sql_check?.results?.length === got.body.draft?.questions?.length, JSON.stringify(got.body.sql_check?.summary ?? got.body.sql_check));
+    check('upload: file info returned without the storage path',
+      got.body.source_file?.name === 'sales-test.pdf' && got.body.source_file?.mime === PDF_MIME && !JSON.stringify(got.body).includes('assignment-sources') && got.body.type_config?.source_file === undefined);
+    const row = (await pool.query(`select source, type_config->'source_file'->>'path' as path from public.assignments where id = $1`, [up.body.id])).rows[0];
+    check('upload: stored as source=upload with a private file path', row.source === 'upload' && /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.pdf$/.test(row.path ?? ''), JSON.stringify(row));
+    const link = await fa('GET', `/faculty/assignments/${up.body.id}/source-url`);
+    check('upload: "View original" gives a short-lived signed URL', link.status === 200 && /token=/.test(link.body.url ?? '') && link.body.expires_in <= 600, link.body.error);
+    if (link.body.url) {
+      const file = await fetch(link.body.url);
+      const bytes = Buffer.from(await file.arrayBuffer());
+      check('upload: signed URL serves the original PDF', file.ok && bytes.equals(pdf));
+    }
+    const other = await client(await tokenFor('faculty.b@parakh.demo'))('GET', `/faculty/assignments/${up.body.id}/source-url`);
+    check("upload: another faculty member can't get the file link (404)", other.status === 404);
+    const unsigned = await fetch(`${env.SUPABASE_URL}/storage/v1/object/public/assignment-sources/${row.path}`);
+    check('upload: the bucket is private (no public URL)', !unsigned.ok, String(unsigned.status));
+  }
+
+  // Valid DOCX with its own rubric and tables -> those flags are false.
+  const docx = await makeDocx([
+    'Joins practice',
+    'Tables: CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, city TEXT);',
+    'Q1. List customers from Pune.',
+    'Rubric: correctness 10, style 10.',
+  ]);
+  const upD = await upload(faToken, { name: 'joins.docx', type: DOCX_MIME, bytes: docx }, sqlFields);
+  check('upload: valid DOCX creates a draft (201)', upD.status === 201 && !!upD.body.id, upD.body.error);
+  if (upD.body.id) {
+    const got = await fa('GET', `/faculty/assignments/${upD.body.id}`);
+    const origin = got.body.draft?.origin;
+    check('upload: DOCX rubric and sample data kept from the document',
+      origin?.file_name === 'joins.docx' && origin.rubric_ai_suggested === false && origin.sample_data_ai_generated === false && got.body.source_file?.mime === DOCX_MIME,
+      JSON.stringify(origin));
+  }
+
+  const before = await countMine();
+  const wrong = await upload(faToken, { name: 'notes.txt', type: 'text/plain', bytes: Buffer.from('Q1. Some question text that is long enough.') }, sqlFields);
+  check('upload: wrong file type is rejected (415)', wrong.status === 415 && /PDF or a Word/.test(wrong.body.error), wrong.body.error);
+  const fake = await upload(faToken, { name: 'fake.pdf', type: PDF_MIME, bytes: Buffer.from('this is not a pdf at all, just text') }, sqlFields);
+  check('upload: a renamed non-PDF is rejected (415)', fake.status === 415, fake.body.error);
+  const mimeMismatch = await upload(faToken, { name: 'a.pdf', type: 'image/png', bytes: pdf }, sqlFields);
+  check('upload: extension and MIME must match (415)', mimeMismatch.status === 415, mimeMismatch.body.error);
+  const big = Buffer.concat([pdf, Buffer.alloc(10 * 1024 * 1024 + 1, 0x20)]);
+  const tooBig = await upload(faToken, { name: 'big.pdf', type: PDF_MIME, bytes: big }, sqlFields);
+  check('upload: file over 10 MB is rejected (413)', tooBig.status === 413 && /10 MB/.test(tooBig.body.error), tooBig.body.error);
+  const blank = await upload(faToken, { name: 'blank.pdf', type: PDF_MIME, bytes: makePdf(Array(120).fill('x'), { blank: true }) }, sqlFields);
+  check('upload: empty PDF gives a clear error (422)', blank.status === 422 && /empty/.test(blank.body.error), blank.body.error);
+  const blankDocx = await upload(faToken, { name: 'blank.docx', type: DOCX_MIME, bytes: await makeDocx(['', ' ']) }, sqlFields);
+  check('upload: empty DOCX gives a clear error (422)', blankDocx.status === 422 && /empty/.test(blankDocx.body.error), blankDocx.body.error);
+  const notAssignment = await upload(faToken, { name: 'notice.pdf', type: PDF_MIME, bytes: makePdf(['Holiday notice for all staff members [mock:not-assignment]']) }, sqlFields);
+  check('upload: a document that is not an assignment gives a clear error (422)', notAssignment.status === 422 && /couldn't find an assignment/.test(notAssignment.body.error), notAssignment.body.error);
+  const noType = await upload(faToken, { name: 'a.pdf', type: PDF_MIME, bytes: pdf }, { total_marks: '20', domain: 'DA' });
+  check('upload: missing submission type gives a readable 400', noType.status === 400 && /submission type/.test(noType.body.error), noType.body.error);
+  check('upload: failed uploads save nothing', (await countMine()) === before);
+
+  const student = await upload(stToken, { name: 'a.pdf', type: PDF_MIME, bytes: pdf }, sqlFields);
+  check('upload: a student gets 403', student.status === 403, String(student.status));
 }
 
 function unitChecks() {
@@ -153,7 +251,15 @@ async function apiChecks(startedAt: Date) {
   const short = await fa('POST', '/faculty/assignments/drafts', { source: 'prompt', prompt: 'sql', submission_type: 'sql', total_marks: 10, domain: 'DA' });
   check('too-short prompt gives a readable 400', short.status === 400 && /^Describe the assignment in at least 15 characters/.test(short.body.error), short.body.error);
 
-  // Cleanup: everything faculty A/B created during this run.
+  await uploadChecks();
+
+  // Cleanup: everything faculty A/B created during this run (and the files they uploaded).
+  const { rows: files } = await pool.query(
+    `select type_config->'source_file'->>'path' as path from public.assignments where created_at >= $1
+        and created_by in (select id from public.profiles where email in ('faculty.a@parakh.demo', 'faculty.b@parakh.demo'))`,
+    [startedAt],
+  );
+  await removeSources(files.map((f) => f.path));
   await pool.query(
     `delete from public.notifications where type = 'assignment_published' and created_at >= $1`,
     [startedAt],

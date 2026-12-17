@@ -45,7 +45,8 @@ interface Options<S extends z.ZodType> {
   /** Short label for logs, e.g. "assignment.generate" */
   task: string;
   system: string;
-  user: string;
+  /** Plain text, or content blocks (e.g. a PDF document block followed by text). */
+  user: string | Anthropic.Beta.BetaContentBlockParam[];
   schema: S;
   effort?: Effort;
   maxTokens?: number;
@@ -86,10 +87,12 @@ export async function generateStructured<S extends z.ZodType>(opts: Options<S>):
       text = typeof out === 'string' ? out : JSON.stringify(out);
     } else {
       // A retry is a fresh single-turn request that names what was wrong last time.
-      const user =
+      const blocks: Anthropic.Beta.BetaContentBlockParam[] =
+        typeof opts.user === 'string' ? [{ type: 'text', text: opts.user }] : opts.user;
+      const user: Anthropic.Beta.BetaContentBlockParam[] =
         attempt === 1
-          ? opts.user
-          : `${opts.user}\n\nA previous attempt was rejected for these reasons. Fix all of them:\n- ${lastProblems.join('\n- ')}`;
+          ? blocks
+          : [...blocks, { type: 'text', text: `A previous attempt was rejected for these reasons. Fix all of them:\n- ${lastProblems.join('\n- ')}` }];
       let msg: Anthropic.Beta.BetaMessage;
       try {
         const stream = client.beta.messages.stream({
@@ -108,6 +111,10 @@ export async function generateStructured<S extends z.ZodType>(opts: Options<S>):
         if (e instanceof Anthropic.AuthenticationError) {
           console.error(`[ai] ${opts.task}: authentication failed; check ANTHROPIC_API_KEY`);
           throw new AiError('The AI service is not configured on the server. Tell the admin.', 503);
+        }
+        if (e instanceof Anthropic.BadRequestError && /pdf|document/i.test(e.message)) {
+          console.error(`[ai] ${opts.task}: document rejected: ${e.message}`);
+          throw new AiError("The AI couldn't read this document. Export it again as PDF (not scanned at very low quality), then upload.", 422);
         }
         if (e instanceof Anthropic.APIError) {
           console.error(`[ai] ${opts.task}: API error ${e.status}: ${e.message}`);

@@ -9,6 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { env } from '../env.js';
 import { pool } from '../lib/db.js';
 import { supabaseAdmin } from '../lib/supabase.js';
+import { removeSources } from '../lib/storage.js';
 import { ALL_SEED_USERS, COHORTS, type CohortKey, type SeedUser } from './data.js';
 
 export interface ResetSummary {
@@ -51,6 +52,14 @@ export async function resetDemoData(): Promise<ResetSummary> {
   if (clashes.length > 0) {
     throw new Error(`Reset stopped: these demo emails belong to real users: ${clashes.map((c) => c.email).join(', ')}`);
   }
+
+  // Uploaded source files of demo assignments (removed from Storage after the database reset).
+  // Collected first, because deleting extra demo users below cascades to their assignments.
+  const { rows: demoFiles } = await pool.query<{ path: string }>(
+    `select type_config->'source_file'->>'path' as path from public.assignments
+      where (is_demo = true or created_by in (select id from public.profiles where is_demo = true))
+        and type_config->'source_file'->>'path' is not null`,
+  );
 
   // 2. Remove demo auth users that are NOT part of the seed (e.g. created by the demo admin while exploring).
   //    Only profiles with is_demo = true are candidates. Deleting the auth user cascades to the profile.
@@ -161,6 +170,7 @@ export async function resetDemoData(): Promise<ResetSummary> {
   } finally {
     client.release();
   }
+  await removeSources(demoFiles.map((f) => f.path));
 
   return {
     usersCreated,

@@ -1,0 +1,32 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 1037 >>
+stream
+BT /F1 11 Tf 14 TL 50 800 Td (IOI Data Analytics - Assignment 4) Tj T* (SQL: Customer orders analysis) Tj T* () Tj T* (Kirana Mart is a grocery chain with stores in four regions of India. The analytics team) Tj T* (keeps customers, orders and regions in a database. Answer the questions below by writing) Tj T* (one SQL query per question. Submit only the queries.) Tj T* () Tj T* (Questions) Tj T* (Q1. List every customer from the North region with their city, sorted by customer name.) Tj T* (Q2. Show the total order amount for each region. Include regions with no orders as 0.) Tj T* (Q3. Find the three customers who spent the most in total. Show name and total spent,) Tj T* (    highest first.) Tj T* (Q4. For each month of 2025, show the number of orders and the average order amount) Tj T* (    \(rounded to 2 decimals\).) Tj T* (Q5. List customers who have placed more than two orders but never an order above) Tj T* (    Rs 5,000.) Tj T* () Tj T* (Submission: one query per question. Deadline as announced in class.) Tj T* ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000185 00000 n 
+0000000311 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1400
+%%EOF

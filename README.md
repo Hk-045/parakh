@@ -51,13 +51,21 @@ Reset touches only demo data: profiles/cohorts/assignments with `is_demo = true`
 
 All names are fictional, and `parakh.demo` is not a real domain. The seed also adds 3 non-login faculty and 55 fictional students.
 
+## Sample documents
+
+`samples/` holds two fictional documents for "Create assignment → Upload" (made by `npx tsx src/scripts/make-samples.ts` in `server/`):
+- `sql-customer-orders-assignment.pdf`: SQL questions with no tables and no rubric, so the AI creates sample data (amber note) and suggests a rubric ("AI suggested").
+- `excel-sales-dashboard-task.docx`: an Excel task with its own marking scheme.
+
+Uploaded originals go to the private Storage bucket `assignment-sources` (created by the server on first upload). The browser only ever gets a 5-minute signed link.
+
 ## Checks
 
 ```
 npm run test:auth -w server    # with the API running: every demo persona signs in and gets the right role and cohorts
 npm run test:admin -w server   # with the API running: admin cohorts, members, users, validation, reset cleanup
 # Start the API with AI_MOCK=1 first (no real AI calls), then:
-npm run test:assignments -w server   # draft rules, templates, publish scope (403), generate retry + clear errors
+npm run test:assignments -w server   # draft rules, templates, publish scope (403), generate retry + clear errors, PDF/DOCX upload
 npm run test:sql-runner -w server    # SQL runner (read-only guard, 2 s timeout, limits, errors) + self-check + expected output on publish
 ```
 

@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { AlertTriangle, ArrowLeft, Check, CircleX, Loader2, ShieldCheck, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, CircleX, ExternalLink, FileText, Loader2, ShieldCheck, Trash2 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useAuth } from '@/auth/AuthProvider'
 import {
   formatDeadline,
+  formatBytes,
   rubricTotal,
+  UPLOAD_MIME,
   LATE_POLICIES,
   type AiMeta,
   type AssignmentDetail,
@@ -23,7 +25,7 @@ import ConfirmDialog from '@/components/ConfirmDialog'
 import { PageSkeleton } from '@/components/LoadingSkeleton'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
-import SourcePanel, { type PromptInput } from './SourcePanel'
+import SourcePanel, { type PromptInput, type SourceTab, type UploadInput } from './SourcePanel'
 import DraftCard from './DraftCard'
 import PublishBar, { defaultDeadline, type PublishSettings } from './PublishBar'
 
@@ -60,10 +62,16 @@ export default function AssignmentEditorPage() {
   const [sqlCheck, setSqlCheck] = useState<SqlCheck | null>(null)
   const [checking, setChecking] = useState(false)
   const [save, setSave] = useState<SaveState>('saved')
-  const [busy, setBusy] = useState<'prompt' | string | null>(null)
+  const [busy, setBusy] = useState<'prompt' | 'upload' | string | null>(null)
   const [publishing, setPublishing] = useState(false)
   const [settings, setSettings] = useState<PublishSettings | null>(null)
-  const [confirm, setConfirm] = useState<null | { kind: 'regenerate'; input: PromptInput } | { kind: 'template'; templateId: string } | { kind: 'discard' }>(null)
+  const [confirm, setConfirm] = useState<
+    | null
+    | { kind: 'regenerate'; input: PromptInput }
+    | { kind: 'upload'; input: UploadInput }
+    | { kind: 'template'; templateId: string }
+    | { kind: 'discard' }
+  >(null)
 
   const docRef = useRef<DraftDoc | null>(null)
   const dirtyRef = useRef(false)
@@ -165,6 +173,39 @@ export default function AssignmentEditorPage() {
     }
   }
 
+  /** Convert an uploaded PDF/DOCX into a draft: a new one, or replacing this draft. */
+  async function uploadDoc(input: UploadInput) {
+    setBusy('upload')
+    try {
+      if (id) await chainRef.current
+      const ext = input.file.name.toLowerCase().endsWith('.docx') ? 'docx' : 'pdf'
+      // Some browsers leave the type empty (e.g. .docx without Office installed); name it from the extension.
+      const file = input.file.type ? input.file : new File([input.file], input.file.name, { type: UPLOAD_MIME[ext] })
+      const form = new FormData()
+      form.append('submission_type', input.submission_type)
+      form.append('total_marks', String(input.total_marks))
+      form.append('domain', input.domain)
+      if (input.instruction) form.append('instruction', input.instruction)
+      if (id) form.append('replace_id', id)
+      form.append('file', file)
+      const r = await api<{ id: string; ai: AiMeta }>('/faculty/assignments/upload', { method: 'POST', body: form })
+      toast.success(`Draft ready from ${input.file.name} in ${Math.round(r.ai.ms / 1000)}s`)
+      queryClient.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
+      if (id) {
+        // Same assignment, new content: fetch it first, then let the load effect take the fresh copy.
+        dirtyRef.current = false
+        await queryClient.refetchQueries({ queryKey: ['faculty', 'assignment', id] })
+        setLoadedId(null)
+      } else {
+        navigate(`/faculty/assignments/${r.id}`)
+      }
+    } catch (e) {
+      toast.error((e as Error).message, { duration: 10000 })
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function fromTemplate(templateId: string) {
     setBusy(templateId)
     try {
@@ -200,6 +241,8 @@ export default function AssignmentEditorPage() {
       setProblems([])
       setSave('saved')
       setSettings(null)
+      // The server drops the uploaded original when the draft is regenerated from a description.
+      queryClient.setQueryData<AssignmentDetail>(['faculty', 'assignment', id], (old) => (old ? { ...old, source_file: null } : old))
       queryClient.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
       toast.success(`New AI draft ready in ${Math.round(r.ai.ms / 1000)}s`)
     } catch (e) {
@@ -280,17 +323,17 @@ export default function AssignmentEditorPage() {
   if (!id) {
     return (
       <>
-        <PageHeader title="Create assignment" subtitle="Describe it or start from a template. You review everything before publishing." />
+        <PageHeader title="Create assignment" subtitle="Describe it, upload a document or start from a template. You review everything before publishing." />
         {back}
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(320px,380px)_1fr]">
           <SourcePanel
             initial={{ prompt: '', submission_type: 'sql', total_marks: 10, domain: defaultDomain }}
-            generateLabel="Generate draft"
             busy={busy}
             onGenerate={generateNew}
+            onUpload={uploadDoc}
             onTemplate={fromTemplate}
           />
-          {busy ? <DraftingPlaceholder template={busy !== 'prompt'} /> : (
+          {busy ? <DraftingPlaceholder mode={placeholderMode(busy)} /> : (
             <section className="flex min-h-[320px] flex-col items-center justify-center rounded-xl border border-dashed bg-card px-6 text-center">
               <h2 className="font-semibold">The draft appears here</h2>
               <p className="text-meta mt-1 max-w-sm">Title, questions, rubric and, for SQL, a sample database with a reference query for each question. Everything stays editable.</p>
@@ -334,7 +377,7 @@ export default function AssignmentEditorPage() {
 
   const subtitle = readOnly
     ? `Published · deadline ${formatDeadline(a.deadline)}${a.mine ? '' : ' · created by a colleague'}`
-    : `Draft · ${doc.origin?.source === 'template' ? 'from a template' : 'AI draft'}`
+    : `Draft · ${doc.origin?.source === 'template' ? 'from a template' : doc.origin?.source === 'upload' ? 'from an uploaded document' : 'AI draft'}`
 
   return (
     <>
@@ -356,16 +399,17 @@ export default function AssignmentEditorPage() {
             <SourcePanel
               key={a.id}
               initial={{
-                prompt: doc.origin?.prompt ?? '',
+                prompt: doc.origin?.source === 'upload' ? '' : (doc.origin?.prompt ?? ''),
                 submission_type: doc.submission_type,
                 total_marks: doc.total_marks,
                 domain: doc.domain,
               }}
-              initialTab={doc.origin?.source === 'template' ? 'template' : 'prompt'}
-              generateLabel="Regenerate draft"
+              initialTab={(doc.origin?.source ?? 'prompt') as SourceTab}
+              existing
               busy={busy}
               disabled={publishing}
               onGenerate={(input) => setConfirm({ kind: 'regenerate', input })}
+              onUpload={(input) => setConfirm({ kind: 'upload', input })}
               onTemplate={(templateId) => setConfirm({ kind: 'template', templateId })}
             />
             <ChecksPanel doc={doc} total={total} problems={problems} ai={ai} sqlCheck={sqlCheck} checking={checking} onCheckQueries={checkQueries} />
@@ -373,10 +417,11 @@ export default function AssignmentEditorPage() {
         )}
 
         {busy ? (
-          <DraftingPlaceholder template={busy !== 'prompt'} />
+          <DraftingPlaceholder mode={placeholderMode(busy)} />
         ) : (
           <DraftCard
             doc={doc}
+            sourceFile={a.source_file ? <SourceFileLink assignmentId={a.id} file={a.source_file} /> : undefined}
             onChange={change}
             readOnly={readOnly}
             checks={readOnly ? undefined : checks}
@@ -418,9 +463,13 @@ export default function AssignmentEditorPage() {
             ? 'The draft and its edits are deleted. Published assignments are not affected.'
             : confirm?.kind === 'template'
               ? 'The template replaces this draft, and your edits are lost.'
-              : 'A new AI draft replaces this one, and your edits are lost.'
+              : confirm?.kind === 'upload'
+                ? `A draft from ${confirm.input.file.name} replaces this one, and your edits are lost.`
+                : 'A new AI draft replaces this one, and your edits are lost.'
         }
-        confirmLabel={confirm?.kind === 'discard' ? 'Delete draft' : confirm?.kind === 'template' ? 'Use template' : 'Regenerate'}
+        confirmLabel={
+          confirm?.kind === 'discard' ? 'Delete draft' : confirm?.kind === 'template' ? 'Use template' : confirm?.kind === 'upload' ? 'Replace draft' : 'Regenerate'
+        }
         destructive={confirm?.kind === 'discard'}
         onConfirm={async () => {
           const c = confirm
@@ -428,6 +477,7 @@ export default function AssignmentEditorPage() {
           if (!c) return
           if (c.kind === 'discard') await discard()
           else if (c.kind === 'template') await fromTemplate(c.templateId)
+          else if (c.kind === 'upload') await uploadDoc(c.input)
           else await regenerate(c.input)
         }}
       />
@@ -447,13 +497,22 @@ function useElapsed() {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-function DraftingPlaceholder({ template }: { template: boolean }) {
+type PlaceholderMode = 'prompt' | 'upload' | 'template'
+const placeholderMode = (busy: string): PlaceholderMode => (busy === 'prompt' || busy === 'upload' ? busy : 'template')
+const PLACEHOLDER_LABEL: Record<PlaceholderMode, string> = {
+  prompt: 'Drafting…',
+  upload: 'Reading your document and drafting…',
+  template: 'Loading the template…',
+}
+
+function DraftingPlaceholder({ mode }: { mode: PlaceholderMode }) {
   const elapsed = useElapsed()
+  const template = mode === 'template'
   return (
     <section className="flex flex-col gap-4 rounded-xl border bg-card p-5">
       <div className="flex items-center gap-2 font-semibold">
         <Loader2 className="size-4 animate-spin text-link" />
-        <span aria-live="polite">{template ? 'Loading the template…' : 'Drafting…'}</span>
+        <span aria-live="polite">{PLACEHOLDER_LABEL[mode]}</span>
         {!template && (
           <span className="font-medium text-muted-foreground tabular-nums" aria-label={`${elapsed} elapsed`}>
             {elapsed}
@@ -466,6 +525,42 @@ function DraftingPlaceholder({ template }: { template: boolean }) {
       <Skeleton className="h-28 w-full" />
       <Skeleton className="h-36 w-full" />
     </section>
+  )
+}
+
+/** "Made from sales.pdf · View original": opens a short-lived signed link from the server. */
+function SourceFileLink({ assignmentId, file }: { assignmentId: string; file: NonNullable<AssignmentDetail['source_file']> }) {
+  const [opening, setOpening] = useState(false)
+  async function open() {
+    // Open the tab now (inside the click) so pop-up blockers allow it, then point it at the signed link.
+    const tab = window.open('about:blank', '_blank')
+    if (tab) tab.opener = null
+    setOpening(true)
+    try {
+      const r = await api<{ url: string }>(`/faculty/assignments/${assignmentId}/source-url`)
+      if (tab) tab.location.href = r.url
+      else window.location.href = r.url
+    } catch (e) {
+      tab?.close()
+      toast.error((e as Error).message)
+    } finally {
+      setOpening(false)
+    }
+  }
+  const meta = [file.pages ? `${file.pages} ${file.pages === 1 ? 'page' : 'pages'}` : null, formatBytes(file.size)].filter(Boolean).join(' · ')
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-background px-3 py-2 text-[13px]">
+      <FileText className="size-4 shrink-0 text-link" />
+      <span className="text-muted-foreground">Made from</span>
+      <span className="min-w-0 truncate font-medium" title={file.name}>
+        {file.name}
+      </span>
+      <span className="text-muted-foreground">{meta}</span>
+      <button type="button" onClick={open} disabled={opening} className="ml-auto inline-flex items-center gap-1 font-medium text-link hover:underline disabled:opacity-60">
+        {opening ? <Loader2 className="size-3.5 animate-spin" /> : <ExternalLink className="size-3.5" />}
+        View original
+      </button>
+    </div>
   )
 }
 

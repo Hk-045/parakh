@@ -37,6 +37,17 @@ export const aiDraftSchema = z.object({
 });
 export type AiDraft = z.infer<typeof aiDraftSchema>;
 
+/** Upload mode ("convert this document"): the same draft plus what the document did or didn't contain. */
+export const aiConvertSchema = aiDraftSchema.extend({
+  /** false when the document is not an assignment, question paper or task sheet. */
+  document_is_assignment: z.boolean(),
+  /** true when the rubric / marking scheme came from the document (scaled to the total). */
+  rubric_from_document: z.boolean(),
+  /** SQL only: true when the schema and sample data came from the document. */
+  sample_data_from_document: z.boolean(),
+});
+export type AiConvert = z.infer<typeof aiConvertSchema>;
+
 /** The editable draft stored in assignments.draft. Lenient so autosave works mid-edit. */
 export const draftDocSchema = aiDraftSchema.extend({
   title: z.string().max(200),
@@ -61,9 +72,13 @@ export const draftDocSchema = aiDraftSchema.extend({
   /** How the draft was made, shown on the editor's left panel. */
   origin: z
     .object({
-      source: z.enum(['prompt', 'template']),
+      source: z.enum(['prompt', 'template', 'upload']),
       prompt: z.string().optional(),
       template_id: z.string().optional(),
+      /** Upload only: the original file's name, and what the AI had to add because the document lacked it. */
+      file_name: z.string().optional(),
+      rubric_ai_suggested: z.boolean().optional(),
+      sample_data_ai_generated: z.boolean().optional(),
     })
     .optional(),
 });

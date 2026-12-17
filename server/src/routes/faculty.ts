@@ -1,12 +1,16 @@
-import { Router, type Request } from 'express';
+import { randomUUID } from 'node:crypto';
+import { Router, type Request, type Response } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { getVisibleCohortIds } from '../middleware/roles.js';
 import { DOMAINS, SUBMISSION_TYPES, draftDocSchema, draftProblems, rubricTotal, type DraftDoc } from '../assignments/draft.js';
 import { TEMPLATES, findTemplate } from '../assignments/templates.js';
-import { generateDraft } from '../assignments/generate.js';
+import { convertDocument, generateDraft } from '../assignments/generate.js';
 import { checkReferenceQueries, type SqlCheck } from '../assignments/sqlcheck.js';
+import { MAX_SOURCE_BYTES, SOURCE_MIME, readSourceDoc } from '../assignments/sourceDoc.js';
+import { removeSources, signedSourceUrl, uploadSource } from '../lib/storage.js';
 
 export const facultyRouter = Router();
 facultyRouter.use('/faculty', requireAuth, requireRole('faculty'));
@@ -33,6 +37,53 @@ const createInput = z.discriminatedUnion('source', [
   generateInput.extend({ source: z.literal('prompt') }),
   z.object({ source: z.literal('template'), template_id: z.string() }),
 ]);
+
+/** Form fields sent with an uploaded document (multipart, so everything arrives as text). */
+const uploadInput = z.object({
+  submission_type: z.enum(SUBMISSION_TYPES, { message: 'Pick a submission type.' }),
+  total_marks: z.coerce
+    .number({ message: 'Set the total marks.' })
+    .int('Total marks must be a whole number.')
+    .min(1, 'Set the total marks.')
+    .max(200, 'Total marks can be at most 200.'),
+  domain: z.enum(DOMAINS, { message: 'Pick a domain.' }),
+  instruction: z
+    .string()
+    .trim()
+    .max(1000, 'Keep the extra instruction under 1,000 characters.')
+    .optional()
+    .transform((v) => v || undefined),
+  /** Replace this existing draft instead of creating a new one. */
+  replace_id: z.string().uuid().optional(),
+});
+
+const receiveFile = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_SOURCE_BYTES, files: 1, fields: 10, fieldSize: 8 * 1024 },
+}).single('file');
+
+/** Runs multer and turns its errors into friendly HTTP errors. */
+function readUpload(req: Request, res: Response): Promise<void> {
+  return new Promise((resolve, reject) =>
+    receiveFile(req, res, (err: unknown) => {
+      if (!err) return resolve();
+      if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') return reject(new HttpError(413, 'The file is larger than 10 MB. Compress it or upload only the assignment pages.'));
+        if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') return reject(new HttpError(400, 'Upload one file at a time.'));
+        return reject(new HttpError(400, "Couldn't read the upload. Try again."));
+      }
+      reject(err);
+    }),
+  );
+}
+
+interface SourceFile {
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+  pages?: number;
+}
 
 const LATE_POLICIES = {
   none: { late_policy: 'allow', pct: 0 },
@@ -63,7 +114,13 @@ async function sqlCheckFor(draft: DraftDoc): Promise<SqlCheck | undefined> {
   return check;
 }
 
-async function insertDraft(req: Request, draft: DraftDoc, source: 'prompt' | 'template', aiMeta?: unknown) {
+async function insertDraft(
+  req: Request,
+  draft: DraftDoc,
+  source: 'prompt' | 'template' | 'upload',
+  aiMeta?: unknown,
+  sourceFile?: SourceFile,
+) {
   const sqlCheck = await sqlCheckFor(draft);
   const { rows } = await pool.query(
     `insert into public.assignments
@@ -78,12 +135,32 @@ async function insertDraft(req: Request, draft: DraftDoc, source: 'prompt' | 'te
       source,
       draft,
       draft.total_marks,
-      { ...(aiMeta ? { ai: aiMeta } : {}), ...(sqlCheck ? { sql_check: sqlCheck } : {}) },
+      { ...(aiMeta ? { ai: aiMeta } : {}), ...(sqlCheck ? { sql_check: sqlCheck } : {}), ...(sourceFile ? { source_file: sourceFile } : {}) },
       req.user!.is_demo,
     ],
   );
-  return rows[0].id as string;
+  return { id: rows[0].id as string, sqlCheck };
 }
+
+/** An assignment the caller may read: their own, or a published one in a cohort they teach. */
+async function loadVisible(req: Request, id: string) {
+  if (!isUuid(id)) throw new HttpError(404, 'Assignment not found.');
+  const cohortIds = await getVisibleCohortIds(req.user!);
+  const { rows } = await pool.query(
+    `select a.id, a.status, a.draft, a.updated_at, a.published_at, a.deadline, a.late_policy,
+            a.late_penalty_pct_per_day::float as late_penalty_pct_per_day, a.type_config, (a.created_by = $2) as mine,
+            coalesce((select array_agg(ac.cohort_id) from public.assignment_cohorts ac where ac.assignment_id = a.id), '{}') as cohort_ids
+       from public.assignments a
+      where a.id = $1
+        and (a.created_by = $2 or (a.status = 'published' and exists (
+              select 1 from public.assignment_cohorts ac where ac.assignment_id = a.id and ac.cohort_id = any($3))))`,
+    [id, req.user!.id, cohortIds],
+  );
+  if (rows.length === 0) throw new HttpError(404, 'Assignment not found. It may have been removed by a demo reset.');
+  return rows[0];
+}
+
+const sourcePath = (a: { type_config?: { source_file?: SourceFile } | null }) => a.type_config?.source_file?.path;
 
 // ---------------------------------------------------------------------------
 // Lookups
@@ -148,32 +225,91 @@ facultyRouter.post('/faculty/assignments/drafts', async (req, res) => {
     const t = findTemplate(body.template_id);
     if (!t) throw new HttpError(400, 'That template does not exist.');
     const draft: DraftDoc = { ...structuredClone(t.draft), origin: { source: 'template', template_id: t.id } };
-    const id = await insertDraft(req, draft, 'template');
+    const { id } = await insertDraft(req, draft, 'template');
     return res.status(201).json({ id });
   }
   const { draft, meta } = await generateDraft(body);
-  const id = await insertDraft(req, draft, 'prompt', meta);
+  const { id } = await insertDraft(req, draft, 'prompt', meta);
   res.status(201).json({ id, ai: meta });
 });
 
+/**
+ * Create a draft from an uploaded PDF or DOCX ("convert this document").
+ * Order matters: check the file, convert it with the AI, and only then store the file and the draft,
+ * so a failure at any step saves nothing.
+ */
+facultyRouter.post('/faculty/assignments/upload', async (req, res) => {
+  await readUpload(req, res);
+  if (!req.file) throw new HttpError(400, 'Choose a PDF or Word (.docx) file to upload.');
+  const body = parse(uploadInput, req.body);
+  const existing = body.replace_id ? await loadOwn(req, body.replace_id) : undefined;
+  if (existing && existing.status !== 'draft') throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
+
+  const doc = await readSourceDoc(req.file);
+  const { draft, meta } = await convertDocument({
+    doc,
+    submission_type: body.submission_type,
+    total_marks: body.total_marks,
+    domain: body.domain,
+    instruction: body.instruction,
+  });
+
+  const path = `${req.user!.id}/${randomUUID()}.${doc.kind}`;
+  try {
+    await uploadSource(path, doc.buffer, SOURCE_MIME[doc.kind]);
+  } catch (e) {
+    console.error('[upload]', (e as Error).message);
+    throw new HttpError(502, "Couldn't store the file, so nothing was saved. Try again.");
+  }
+  const sourceFile: SourceFile = { path, name: doc.name, mime: SOURCE_MIME[doc.kind], size: doc.size, ...(doc.pages ? { pages: doc.pages } : {}) };
+
+  try {
+    if (existing) {
+      const sqlCheck = await sqlCheckFor(draft);
+      const upd = await pool.query(
+        `update public.assignments
+            set draft = $2, title = $3, problem_statement = $4, domain = $5, submission_type = $6, total_marks = $7,
+                source = 'upload', type_config = $8, updated_at = now()
+          where id = $1 and status = 'draft'`,
+        [existing.id, draft, draft.title, draft.problem_statement, draft.domain, draft.submission_type, draft.total_marks,
+          { ai: meta, ...(sqlCheck ? { sql_check: sqlCheck } : {}), source_file: sourceFile }],
+      );
+      if (upd.rowCount === 0) throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
+      const old = sourcePath(existing);
+      if (old) await removeSources([old]);
+      return res.json({ id: existing.id, ai: meta, sql_check: sqlCheck ?? null });
+    }
+    const { id, sqlCheck } = await insertDraft(req, draft, 'upload', meta, sourceFile);
+    res.status(201).json({ id, ai: meta, sql_check: sqlCheck ?? null });
+  } catch (e) {
+    await removeSources([path]);
+    throw e;
+  }
+});
+
+/** "View original": a short-lived signed URL for the uploaded document. */
+facultyRouter.get('/faculty/assignments/:id/source-url', async (req, res) => {
+  const a = await loadVisible(req, req.params.id);
+  const file = a.type_config?.source_file as SourceFile | undefined;
+  if (!file) throw new HttpError(404, 'This assignment was not made from an uploaded file.');
+  try {
+    const { url, expires_in } = await signedSourceUrl(file.path);
+    res.json({ url, expires_in, name: file.name });
+  } catch (e) {
+    console.error('[upload]', (e as Error).message);
+    throw new HttpError(502, "Couldn't open the original file. Try again.");
+  }
+});
+
 facultyRouter.get('/faculty/assignments/:id', async (req, res) => {
-  const id = req.params.id;
-  if (!isUuid(id)) throw new HttpError(404, 'Assignment not found.');
-  const cohortIds = await getVisibleCohortIds(req.user!);
-  const { rows } = await pool.query(
-    `select a.id, a.status, a.draft, a.updated_at, a.published_at, a.deadline, a.late_policy,
-            a.late_penalty_pct_per_day::float as late_penalty_pct_per_day, a.type_config, (a.created_by = $2) as mine,
-            coalesce((select array_agg(ac.cohort_id) from public.assignment_cohorts ac where ac.assignment_id = a.id), '{}') as cohort_ids
-       from public.assignments a
-      where a.id = $1
-        and (a.created_by = $2 or (a.status = 'published' and exists (
-              select 1 from public.assignment_cohorts ac where ac.assignment_id = a.id and ac.cohort_id = any($3))))`,
-    [id, req.user!.id, cohortIds],
-  );
-  if (rows.length === 0) throw new HttpError(404, 'Assignment not found. It may have been removed by a demo reset.');
-  const a = rows[0];
+  const a = await loadVisible(req, req.params.id);
+  const file = a.type_config?.source_file as SourceFile | undefined;
+  const { type_config: _tc, ...rest } = a;
   res.json({
-    ...a,
+    ...rest,
+    type_config: a.type_config ? { ...a.type_config, source_file: undefined } : null,
+    // The storage path stays on the server; the browser asks /source-url for a signed link.
+    source_file: file ? { name: file.name, mime: file.mime, size: file.size, pages: file.pages ?? null } : null,
     ai: a.type_config?.ai ?? null,
     sql_check: a.type_config?.sql_check ?? null,
     problems: a.draft ? draftProblems(a.draft) : [],
@@ -210,6 +346,9 @@ facultyRouter.post('/faculty/assignments/:id/regenerate', async (req, res) => {
       where id = $1 and status = 'draft'`,
     [a.id, draft, draft.title, draft.problem_statement, draft.domain, draft.submission_type, draft.total_marks, { ai: meta, ...(sqlCheck ? { sql_check: sqlCheck } : {}) }],
   );
+  // The draft no longer comes from the uploaded file, so the file goes too.
+  const old = sourcePath(a);
+  if (old) await removeSources([old]);
   res.json({ draft, ai: meta, sql_check: sqlCheck ?? null });
 });
 
@@ -231,6 +370,8 @@ facultyRouter.delete('/faculty/assignments/:id', async (req, res) => {
   const a = await loadOwn(req, req.params.id);
   if (a.status !== 'draft') throw new HttpError(409, 'Published assignments cannot be deleted.');
   await pool.query(`delete from public.assignments where id = $1 and status = 'draft'`, [a.id]);
+  const old = sourcePath(a);
+  if (old) await removeSources([old]);
   res.status(204).end();
 });
 

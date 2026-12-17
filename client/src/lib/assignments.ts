@@ -47,7 +47,15 @@ export interface DraftDoc {
   rubric: Criterion[]
   sql_schema: string
   sql_seed: string
-  origin?: { source: 'prompt' | 'template'; prompt?: string; template_id?: string }
+  origin?: {
+    source: 'prompt' | 'template' | 'upload'
+    prompt?: string
+    template_id?: string
+    /** Upload only */
+    file_name?: string
+    rubric_ai_suggested?: boolean
+    sample_data_ai_generated?: boolean
+  }
 }
 
 export interface AiMeta {
@@ -73,6 +81,19 @@ export interface AssignmentDetail {
   ai: AiMeta | null
   sql_check: SqlCheck | null
   problems: string[]
+  /** The uploaded original (PDF/DOCX), if the draft was made from one. Open it via /source-url. */
+  source_file: { name: string; mime: string; size: number; pages: number | null } | null
+}
+
+/** Upload limits, same as the server. */
+export const MAX_UPLOAD_MB = 10
+export const UPLOAD_MIME: Record<'pdf' | 'docx', string> = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+}
+
+export function formatBytes(n: number) {
+  return n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 
 export interface AssignmentListItem {

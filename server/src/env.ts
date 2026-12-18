@@ -37,6 +37,8 @@ const schema = z.object({
   // Comma-separated list of allowed browser origins
   CLIENT_URL: z.string().default('http://localhost:5173'),
   PORT: z.coerce.number().default(4000),
+  /** Log memory (rss, heap) every N seconds; 0 = off. Render's free plan has 512 MB. */
+  MEMORY_LOG_SECONDS: z.coerce.number().int().min(0).default(0),
 });
 
 const parsed = schema.safeParse(process.env);

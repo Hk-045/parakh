@@ -153,10 +153,10 @@ export default function StudentHome() {
             to="?show=waiting"
           />
           {stats.results_released > 0 && (
-            <StatCard label="Results released" value={stats.results_released} />
+            <StatCard label="Results released" value={stats.results_released} to="/student/results" action="See results" />
           )}
           {stats.average_pct !== null && (
-            <StatCard label="Average score" value={`${stats.average_pct}%`} />
+            <StatCard label="Average score" value={`${stats.average_pct}%`} hint="Across released results" to="/student/results" />
           )}
         </div>
 
@@ -271,7 +271,7 @@ function Row({ a, now }: { a: StudentListItem; now: number }) {
   ];
   if (a.latest) meta.push(`Submitted ${formatWhen(a.latest.submitted_at)}`);
   const to =
-    state.action === "Track" && a.latest
+    (state.action === "Track" || a.result) && a.latest
       ? `/student/submissions/${a.latest.id}`
       : `/student/assignments/${a.id}`;
   return (

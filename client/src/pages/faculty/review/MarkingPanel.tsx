@@ -58,7 +58,12 @@ export interface ReviewData {
     final_result: { criteria: { criterion_id: string; marks: number; faculty_note: string }[]; note_to_student: string } | null
     reviewed_at: string | null
     reviewed_by_name: string | null
+    released_at: string | null
+    released_by_name: string | null
+    concerns_close_at: string | null
   }
+  /** An AI draft or a saved review exists, so it can be released as it is */
+  releasable: boolean
   draft: { draft: { criteria: { criterion_id: string; marks: number | null; note: string }[]; note_to_student: string }; base_version: number; updated_at: string } | null
 }
 
@@ -69,6 +74,7 @@ export interface Marking {
   noteToStudent: string
 }
 
+const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
 const toText = (n: number | null | undefined) => (n === null || n === undefined || Number.isNaN(n) ? '' : String(n))
 
 /** Start from: my unsaved draft (if it was made on the current version), else the saved review, else the AI draft, else empty (manual review). */
@@ -121,6 +127,7 @@ export default function MarkingPanel({
   saving,
   saveState,
   onSave,
+  onRelease,
   onDiscard,
   hasDraft,
 }: {
@@ -132,6 +139,8 @@ export default function MarkingPanel({
   saving: boolean
   saveState: string
   onSave: (next: boolean) => void
+  /** Saves unsaved edits first, then releases to the student */
+  onRelease: (next: boolean) => void
   onDiscard: () => void
   hasDraft: boolean
 }) {
@@ -214,7 +223,8 @@ export default function MarkingPanel({
       )}
       {data.review.reviewed_at && (
         <p className="text-meta">
-          Saved{data.review.reviewed_by_name ? ` by ${data.review.reviewed_by_name}` : ''} {new Date(data.review.reviewed_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Release comes next.
+          Saved{data.review.reviewed_by_name ? ` by ${data.review.reviewed_by_name}` : ''} {new Date(data.review.reviewed_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.
+          {!data.review.released_at && ' Release it when you are ready.'}
         </p>
       )}
 
@@ -267,23 +277,37 @@ export default function MarkingPanel({
 
       {locked ? (
         <p className="rounded-lg bg-muted px-3 py-2 text-[13px]">
-          {data.submission.status === 'released' ? 'This result is released.' : !data.submission.is_latest ? 'The student submitted again; review the latest submission.' : 'This submission is still being read or evaluated.'}
+          {data.submission.status === 'released' && data.review.released_at
+            ? `Released${data.review.released_by_name ? ` by ${data.review.released_by_name}` : ''} on ${day(data.review.released_at)}. Marks now change only through a student concern${data.review.concerns_close_at ? ` (open until ${day(data.review.concerns_close_at)})` : ''}.`
+            : data.submission.status === 'released'
+              ? 'This result is released.'
+              : !data.submission.is_latest
+                ? 'The student submitted again; review the latest submission.'
+                : 'This submission is still being read or evaluated.'}
         </p>
       ) : (
         <div className="sticky bottom-0 -mx-5 flex flex-col gap-2 border-t bg-card px-5 pt-3 pb-4">
-          {t.missing > 0 && <p className="text-meta">Give marks for {t.missing} more {t.missing === 1 ? 'criterion' : 'criteria'} to save.</p>}
+          {t.missing > 0 && <p className="text-meta">Give marks for {t.missing} more {t.missing === 1 ? 'criterion' : 'criteria'} to save or release.</p>}
           <div className="flex gap-2">
-            <Button className="flex-1" disabled={saving || t.missing > 0} onClick={() => onSave(true)}>
-              {saving && <Loader2 className="size-4 animate-spin" />} Save and next
+            <Button className="flex-1" disabled={saving || t.missing > 0} onClick={() => onRelease(true)} title="Release and open the next one (R)">
+              {saving && <Loader2 className="size-4 animate-spin" />} Release and next
             </Button>
-            <Button variant="outline" disabled={saving || t.missing > 0} onClick={() => onSave(false)}>
+            <Button variant="outline" disabled={saving || t.missing > 0} onClick={() => onRelease(false)}>
+              Release
+            </Button>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="ghost" size="sm" className="flex-1" disabled={saving || t.missing > 0} onClick={() => onSave(true)} title="Save without releasing, open the next one (Shift+S)">
+              Save and next
+            </Button>
+            <Button variant="ghost" size="sm" disabled={saving || t.missing > 0} onClick={() => onSave(false)} title="Save without releasing (S)">
               Save review
             </Button>
           </div>
           <div className="flex items-center justify-between gap-2 text-meta">
-            <span aria-live="polite">{saveState}</span>
+            <span aria-live="polite">{saveState || 'Release shows the marks to the student and starts the concern window.'}</span>
             {hasDraft && (
-              <button type="button" className="text-primary hover:underline" onClick={onDiscard}>
+              <button type="button" className="shrink-0 text-primary hover:underline" onClick={onDiscard}>
                 Discard changes
               </button>
             )}

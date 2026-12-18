@@ -326,8 +326,11 @@ async function apiChecks(m: { zip: { submissionId: string; assignmentId: string 
   check('faculty responses never carry the raw key', !all.includes(FAKE.anthropic));
   await pool.query(`update public.submissions set status = 'released' where id = $1`, [m.zip.submissionId]);
   await pool.query(`update public.evaluations set final_result = ai_result, total_final = total_ai, released_at = now() where submission_id = $1`, [m.zip.submissionId]);
-  const after = await get(s2, `/submissions/${m.zip.submissionId}/events`);
-  check('after release: the student sees the security finding (masked)', /Anthropic API key: config\.js:2 → sk-ant-\*\*\*\*2222/.test(after.text) && !after.text.includes('FAKE_EXAMPLE_KEY'));
+  const after = await get(s2, `/student/submissions/${m.zip.submissionId}`);
+  const sec = JSON.parse(after.text).result?.security ?? [];
+  check('after release: the student sees the security finding on the result (masked)', sec.some((x: { at: string; masked: string; advice: string }) => x.at === 'config.js:2' && x.masked === 'sk-ant-****2222' && /Rotate it/.test(x.advice)) && !after.text.includes('FAKE_EXAMPLE_KEY'));
+  const afterEv = await get(s2, `/submissions/${m.zip.submissionId}/events`);
+  check('after release: detection details stay out of the student pipeline', !/safety_detail|config\.js:2 →/.test(afterEv.text) && !afterEv.text.includes('FAKE_EXAMPLE_KEY'));
   const sample = await fetch(`${API}/api/student/assignments/${m.zip.assignmentId}/samples/mistakes`, { headers: { Authorization: `Bearer ${s2}` } });
   check('"Use sample answer" serves the secrets zip', sample.status === 200 && /llm-summariser-with-secrets\.zip/.test(sample.headers.get('content-disposition') ?? ''), sample.headers.get('content-disposition') ?? String(sample.status));
 }

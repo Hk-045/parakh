@@ -299,7 +299,11 @@ async function apiChecks(mistakes: { submissionId: string; assignmentId: string 
   const fev = await get(fa, `/submissions/${id}/events`);
   check('faculty sees the cross-check events', /KPI 'Total revenue 2024' read as ₹86,26,150/.test(fev.text));
   await pool.query(`update public.submissions set status = 'released' where id = $1`, [id]);
-  check('student after release: cross-check lines visible', /KPI 'Total revenue 2024'/.test((await get(s1, `/submissions/${id}/events`)).text));
+  check('student after release, before the deadline: cross-check lines (they name the expected value) stay hidden', !/KPI 'Total revenue 2024'/.test((await get(s1, `/submissions/${id}/events`)).text));
+  const dl = (await pool.query(`select deadline from public.assignments where id = $1`, [mistakes.assignmentId])).rows[0].deadline;
+  await pool.query(`update public.assignments set deadline = now() - interval '1 hour' where id = $1`, [mistakes.assignmentId]);
+  check('student after release and the deadline: cross-check lines visible', /KPI 'Total revenue 2024'/.test((await get(s1, `/submissions/${id}/events`)).text));
+  await pool.query(`update public.assignments set deadline = $2 where id = $1`, [mistakes.assignmentId, dl]);
 
   // Template extras: dataset, the three sample answers, insights with the file samples.
   const a = JSON.parse(seen[3].text);

@@ -100,6 +100,84 @@ export interface Receipt {
   late_penalty_pct_per_day: number
   total_marks: number
   can_resubmit: boolean
+  /** Only once the result is released; null before that (nothing of the AI draft or review leaks). */
+  result: StudentResult | null
+}
+
+export interface ResultEvidence {
+  file?: string
+  line_start?: number
+  line_end?: number
+  question?: string
+  sheet?: string
+  cell?: string
+  page?: number
+  visual?: string
+  sample?: number
+  check?: string
+  quote?: string
+}
+export interface ResultCheck {
+  label: string
+  status: 'pass' | 'warn' | 'fail' | string
+  detail: string
+}
+export interface StudentSqlResult {
+  label: string
+  status: 'match' | 'mismatch' | 'error' | 'dialect_error' | 'empty'
+  chip: string
+  summary: string
+  got_rows: number | null
+  got_preview: { columns: string[]; rows: unknown[][] } | null
+  error: string | null
+  /** Expected output: null until the deadline has passed */
+  expected_rows: number | null
+  expected_preview: { columns: string[]; rows: unknown[][] } | null
+}
+export interface StudentResult {
+  total: number
+  max_total: number
+  penalty_pct: number
+  penalty_applied: number
+  total_after_penalty: number
+  badge: 'verified' | 'ai_read'
+  badge_label: string
+  released_at: string
+  released_by_name: string | null
+  /** A faculty member saved a review (otherwise the AI draft was released as it was) */
+  reviewed: boolean
+  concerns_close_at: string | null
+  criteria: {
+    criterion_id: string
+    name: string
+    marks: number
+    max_marks: number
+    reason: string
+    evidence: ResultEvidence[]
+    adjusted: boolean
+    faculty_note: string | null
+  }[]
+  strengths: string[]
+  improvements: string[]
+  note_to_student: string | null
+  /** Only when at least 5 results in the cohort are released */
+  cohort_average: number | null
+  sql: { total: number; matched: number; expected_visible: boolean; results: StudentSqlResult[] } | null
+  checks: ResultCheck[] | null
+  checks_title: string | null
+  security: { label: string; at: string; masked: string; advice: string }[]
+}
+
+export interface ResultListItem {
+  submission_id: string
+  assignment_id: string
+  title: string
+  submission_type: SubmissionType
+  cohort_name: string | null
+  total: number
+  max_total: number
+  penalty_applied: number
+  released_at: string
 }
 
 export interface SamplePair {

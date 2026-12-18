@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ArrowLeft, Download, ExternalLink, Loader2, TriangleAlert } from 'lucide-react'
@@ -14,6 +14,7 @@ import EmptyState from '@/components/EmptyState'
 import { PageSkeleton } from '@/components/LoadingSkeleton'
 import { Button } from '@/components/ui/button'
 import QuickChecks from './submit/QuickChecks'
+import ResultView from './ResultView'
 
 /**
  * Live pipeline for one submission (design/Pipeline), also its receipt. /student/submissions/:id
@@ -21,8 +22,14 @@ import QuickChecks from './submit/QuickChecks'
  */
 export default function SubmissionReceiptPage() {
   const { id } = useParams()
+  const [params, setParams] = useSearchParams()
   const q = useQuery({ queryKey: ['student', 'submission', id], queryFn: () => api<Receipt>(`/student/submissions/${id}`) })
   const live = useSubmissionEvents(id)
+  // The pipeline polls until release; then reload once so the result appears without a refresh.
+  const liveStatus = live.data?.status
+  useEffect(() => {
+    if (liveStatus === 'released' && q.data && !q.data.result) void q.refetch()
+  }, [liveStatus, q])
   const back = (
     <Link to="/student" className="text-meta mb-4 inline-flex items-center gap-1 font-medium hover:text-foreground">
       <ArrowLeft className="size-4" /> My assignments
@@ -43,11 +50,38 @@ export default function SubmissionReceiptPage() {
   const reason = live.data?.manual_review_reason ?? s.manual_review_reason
   const pipeline = buildPipeline(s.type, status, live.data?.events ?? [])
   const meta = [s.cohort_name, TYPE_LABEL[s.type], `${s.total_marks} marks`].filter(Boolean).join(' · ')
+  const showTimeline = params.get('view') === 'timeline'
+
+  // Released: the result is the page; the pipeline stays one click away.
+  if (s.result && !showTimeline) {
+    return (
+      <>
+        <PageHeader title={s.title} subtitle={[s.cohort_name, TYPE_LABEL[s.type]].filter(Boolean).join(' · ')} />
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <Link to="/student/results" className="text-meta inline-flex items-center gap-1 font-medium hover:text-foreground">
+            <ArrowLeft className="size-4" /> Results
+          </Link>
+          <button type="button" className="text-[13px] font-medium text-link hover:underline" onClick={() => setParams({ view: 'timeline' })}>
+            Timeline and receipt #{s.receipt_code}
+          </button>
+        </div>
+        <div className="max-w-[1100px]">
+          <ResultView s={s} r={s.result} />
+        </div>
+      </>
+    )
+  }
 
   return (
     <>
       <PageHeader title={s.title} subtitle={`Receipt #${s.receipt_code} · submitted ${formatWhen(s.submitted_at)}`} />
-      {back}
+      {s.result ? (
+        <button type="button" className="text-meta mb-4 inline-flex items-center gap-1 font-medium hover:text-foreground" onClick={() => setParams({})}>
+          <ArrowLeft className="size-4" /> Back to your result
+        </button>
+      ) : (
+        back
+      )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <StatusBadge label={meta} tone="neutral" />
         {s.is_late ? <StatusBadge status="late" label={`Late · −${s.late_penalty_pct}% at release`} /> : <StatusBadge status="on_time" />}

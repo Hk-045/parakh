@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
@@ -23,6 +24,8 @@ const REVIEWABLE = ['ai_draft_ready', 'under_review', 'reviewed', 'needs_manual_
 const TO_REVIEW = ['ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review'];
 /** Shown in the queue (finished ones stay, at the bottom). */
 const IN_QUEUE = [...TO_REVIEW, 'reviewed', 'released'];
+/** Statuses a result can be released from (a manual review becomes 'reviewed' once marked). */
+const RELEASABLE = ['ai_draft_ready', 'under_review', 'reviewed'];
 
 const CONFIDENCE_RANK: Record<string, number> = { low: 1, medium: 2, high: 3 };
 
@@ -60,7 +63,8 @@ async function submissionForReview(req: Request, id: string) {
   const { rows } = await pool.query(
     `select s.id, s.assignment_id, s.student_id, s.cohort_id, s.type, s.status, s.is_latest, s.is_late,
             s.late_penalty_pct::float as late_penalty_pct, s.submitted_at, s.manual_review_reason, s.sql_answers,
-            p.name as student_name, c.name as cohort_name, a.title as assignment_title, a.total_marks::float as total_marks
+            p.name as student_name, c.name as cohort_name, a.title as assignment_title, a.total_marks::float as total_marks,
+            a.concern_window_days
        from public.submissions s
        join public.profiles p on p.id = s.student_id
        join public.assignments a on a.id = s.assignment_id
@@ -90,7 +94,7 @@ reviewRouter.get('/faculty/review/assignments/:id/queue', async (req, res) => {
   const { rows } = await pool.query(
     `select s.id, s.status, s.submitted_at, s.is_late, s.late_penalty_pct::float as late_penalty_pct, s.manual_review_reason,
             p.name as student_name, c.name as cohort_name,
-            e.confidence, e.flags, e.total_ai::float as total_ai, e.total_final::float as total_final, e.reviewed_at,
+            e.confidence, e.flags, e.total_ai::float as total_ai, e.total_final::float as total_final, e.reviewed_at, e.released_at,
             (e.ai_result is not null) as has_ai,
             (select json_build_object('at', i->>'at', 'snippet', i->>'snippet')
                from jsonb_array_elements(coalesce(b.checks->'safety'->'injection', '[]'::jsonb)) i limit 1) as injection
@@ -167,10 +171,12 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
   const rubric = await rubricOf(s.assignment_id);
   const { rows } = await pool.query(
     `select e.id, e.ai_result, e.final_result, e.review_version, e.reviewed_at, rp.name as reviewed_by_name,
+            e.released_at, e.concerns_close_at, lp.name as released_by_name,
             b.bundle, b.type as bundle_type
        from public.submissions s
        left join public.evaluations e on e.submission_id = s.id
        left join public.profiles rp on rp.id = e.reviewed_by
+       left join public.profiles lp on lp.id = e.released_by
        left join public.evidence_bundles b on b.submission_id = s.id
       where s.id = $1`,
     [s.id],
@@ -186,8 +192,19 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
     max_total: rubric.reduce((t, c) => t + c.max_marks, 0),
     reviewable: REVIEWABLE.includes(s.status) && s.is_latest,
     review: r.id
-      ? { evaluation_id: r.id, version: r.review_version, ai_result: r.ai_result, final_result: r.final_result, reviewed_at: r.reviewed_at, reviewed_by_name: r.reviewed_by_name }
-      : { evaluation_id: null, version: 0, ai_result: null, final_result: null, reviewed_at: null, reviewed_by_name: null },
+      ? {
+          evaluation_id: r.id,
+          version: r.review_version,
+          ai_result: r.ai_result,
+          final_result: r.final_result,
+          reviewed_at: r.reviewed_at,
+          reviewed_by_name: r.reviewed_by_name,
+          released_at: r.released_at,
+          released_by_name: r.released_by_name,
+          concerns_close_at: r.concerns_close_at,
+        }
+      : { evaluation_id: null, version: 0, ai_result: null, final_result: null, reviewed_at: null, reviewed_by_name: null, released_at: null, released_by_name: null, concerns_close_at: null },
+    releasable: s.is_latest && RELEASABLE.includes(s.status) && !!(r.final_result || r.ai_result),
     draft: draft ?? null,
     viewer: viewerOf(s.type, r.bundle, s),
   });
@@ -242,6 +259,63 @@ interface AiCriterion {
   evidence: unknown[];
   confidence?: string;
 }
+interface AiResult {
+  criteria?: AiCriterion[];
+  strengths?: string[];
+  improvements?: string[];
+}
+type Rubric = Awaited<ReturnType<typeof rubricOf>>;
+
+/**
+ * The result a student will see: rubric order, marks clamped, total and late penalty computed here.
+ * `given` is the faculty's marks and why-note per criterion (for a release without a review: the AI's marks).
+ */
+export function buildFinal(o: {
+  rubric: Rubric;
+  ai: AiResult | null;
+  given: (criterionId: string) => { marks: number; note: string };
+  noteToStudent: string;
+  sub: { is_late: boolean; late_penalty_pct: number | null };
+  reviewerId: string | null;
+}) {
+  const aiBy = new Map((o.ai?.criteria ?? []).map((c) => [c.criterion_id, c]));
+  const criteria = o.rubric.map((r) => {
+    const g = o.given(r.id);
+    const marks = clampMarks(g.marks, r.max_marks);
+    const a = aiBy.get(r.id);
+    return {
+      criterion_id: r.id,
+      name: r.name,
+      marks,
+      max_marks: r.max_marks,
+      ai_marks: a ? a.marks : null,
+      edited: a ? marks !== a.marks : false,
+      reason: a?.reason ?? '',
+      evidence: a?.evidence ?? [],
+      faculty_note: g.note,
+    };
+  });
+  const total = round2(criteria.reduce((t, c) => t + c.marks, 0));
+  const maxTotal = round2(o.rubric.reduce((t, c) => t + c.max_marks, 0));
+  const pct = o.sub.is_late ? Number(o.sub.late_penalty_pct ?? 0) : 0;
+  const penalty = round2((total * pct) / 100);
+  const after = round2(total - penalty);
+  const finalResult = {
+    source: o.ai ? 'ai_draft' : 'manual',
+    criteria,
+    total,
+    max_total: maxTotal,
+    penalty_pct: pct,
+    penalty_applied: penalty,
+    total_after_penalty: after,
+    note_to_student: o.noteToStudent,
+    strengths: o.ai?.strengths ?? [],
+    improvements: o.ai?.improvements ?? [],
+    reviewed_by: o.reviewerId,
+    reviewed_at: o.reviewerId ? new Date().toISOString() : null,
+  };
+  return { finalResult, criteria, total, penalty, after };
+}
 
 reviewRouter.put('/faculty/review/:id', async (req, res) => {
   const s = await submissionForReview(req, String(req.params.id));
@@ -278,46 +352,16 @@ reviewRouter.put('/faculty/review/:id', async (req, res) => {
       throw new HttpError(409, 'Someone else saved a review of this submission a moment ago. Reload to see their marks, then make your changes again.');
     }
 
-    const ai = ev.ai_result as { criteria?: AiCriterion[]; strengths?: string[]; improvements?: string[] } | null;
-    const aiBy = new Map((ai?.criteria ?? []).map((c) => [c.criterion_id, c]));
+    const ai = ev.ai_result as AiResult | null;
     const prevBy = new Map(((ev.final_result?.criteria ?? []) as { criterion_id: string; marks: number }[]).map((c) => [c.criterion_id, c.marks]));
-
-    const criteria = rubric.map((r) => {
-      const g = given.get(r.id)!;
-      const marks = clampMarks(g.marks, r.max_marks);
-      const a = aiBy.get(r.id);
-      return {
-        criterion_id: r.id,
-        name: r.name,
-        marks,
-        max_marks: r.max_marks,
-        ai_marks: a ? a.marks : null,
-        edited: a ? marks !== a.marks : false,
-        reason: a?.reason ?? '',
-        evidence: a?.evidence ?? [],
-        faculty_note: g.note,
-      };
+    const { finalResult, criteria, penalty, after } = buildFinal({
+      rubric,
+      ai,
+      given: (id) => given.get(id)!,
+      noteToStudent: body.note_to_student,
+      sub: s,
+      reviewerId: req.user!.id,
     });
-    const total = round2(criteria.reduce((t, c) => t + c.marks, 0));
-    const maxTotal = round2(rubric.reduce((t, c) => t + c.max_marks, 0));
-    const pct = s.is_late ? Number(s.late_penalty_pct ?? 0) : 0;
-    const penalty = round2((total * pct) / 100);
-    const after = round2(total - penalty);
-    const now = new Date().toISOString();
-    const finalResult = {
-      source: ai ? 'ai_draft' : 'manual',
-      criteria,
-      total,
-      max_total: maxTotal,
-      penalty_pct: pct,
-      penalty_applied: penalty,
-      total_after_penalty: after,
-      note_to_student: body.note_to_student,
-      strengths: ai?.strengths ?? [],
-      improvements: ai?.improvements ?? [],
-      reviewed_by: req.user!.id,
-      reviewed_at: now,
-    };
 
     // Audit log: one row per criterion whose marks moved (from the AI draft, or from the last saved review).
     let overrides = 0;
@@ -352,4 +396,160 @@ reviewRouter.put('/faculty/review/:id', async (req, res) => {
   } finally {
     db.release();
   }
+});
+
+// ---------------------------------------------------------------------------
+// Release (Step 21): one submission, or many at once from the queue
+// ---------------------------------------------------------------------------
+type ReviewSub = Awaited<ReturnType<typeof submissionForReview>>;
+
+/**
+ * Releases one result inside the caller's transaction: the reviewed result, or the AI draft as it is when
+ * nobody edited it. Starts the concern window, writes the "released" event and the student's notification.
+ * After this, marks change only through concerns (Step 23).
+ */
+async function releaseOne(db: PoolClient, s: ReviewSub, facultyId: string, expectVersion?: number) {
+  if (!s.is_latest) throw new HttpError(409, 'The student has submitted again. Open the latest submission instead.');
+  const ev = (
+    await db.query(`select id, ai_result, final_result, review_version, released_at from public.evaluations where submission_id = $1 for update`, [s.id])
+  ).rows[0];
+  if (ev?.released_at || s.status === 'released') throw new HttpError(409, 'This result is already released.');
+  if (!RELEASABLE.includes(s.status) || !ev || (!ev.final_result && !ev.ai_result)) {
+    throw new HttpError(409, 'Mark this submission before releasing it: there is no AI draft or saved review yet.');
+  }
+  if (expectVersion !== undefined && ev.review_version !== expectVersion) {
+    throw new HttpError(409, 'Someone else saved a review of this submission a moment ago. Reload to see their marks before releasing.');
+  }
+  let final = ev.final_result;
+  if (!final) {
+    const rubric = await rubricOf(s.assignment_id);
+    const ai = ev.ai_result as AiResult;
+    const aiBy = new Map((ai.criteria ?? []).map((c) => [c.criterion_id, c]));
+    const unmarked = rubric.filter((r) => !aiBy.has(r.id));
+    if (unmarked.length) throw new HttpError(409, `The AI draft has no marks for ${unmarked.map((r) => r.name).join(', ')}. Review it before releasing.`);
+    final = buildFinal({ rubric, ai, given: (id) => ({ marks: aiBy.get(id)!.marks, note: '' }), noteToStudent: '', sub: s, reviewerId: null }).finalResult;
+  }
+  const { rows } = await db.query(
+    `update public.evaluations
+        set final_result = $2, total_final = $3, penalty_applied = $4, released_at = now(), released_by = $5,
+            concerns_close_at = now() + make_interval(days => $6), updated_at = now()
+      where id = $1 and released_at is null
+      returning released_at, concerns_close_at`,
+    [ev.id, JSON.stringify(final), final.total_after_penalty, final.penalty_applied, facultyId, Number(s.concern_window_days ?? 7)],
+  );
+  if (!rows.length) throw new HttpError(409, 'This result is already released.');
+  await db.query(`update public.submissions set status = 'released' where id = $1`, [s.id]);
+  await db.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'released', $2, 'success')`, [
+    s.id,
+    'Result released. Open it to see your marks and feedback.',
+  ]);
+  await db.query(`insert into public.notifications (user_id, type, title, link) values ($1, 'result_released', $2, $3)`, [
+    s.student_id,
+    `Result released: ${s.assignment_title}`,
+    `/student/submissions/${s.id}`,
+  ]);
+  await db.query(`delete from public.review_drafts where submission_id = $1`, [s.id]);
+  return { released_at: rows[0].released_at, concerns_close_at: rows[0].concerns_close_at, total_final: final.total_after_penalty };
+}
+
+async function inTransaction<T>(fn: (db: PoolClient) => Promise<T>): Promise<T> {
+  const db = await pool.connect();
+  try {
+    await db.query('begin');
+    const out = await fn(db);
+    await db.query('commit');
+    return out;
+  } catch (e) {
+    await db.query('rollback');
+    throw e;
+  } finally {
+    db.release();
+  }
+}
+
+const releaseInput = z.object({ version: z.number().int().min(0) });
+
+reviewRouter.post('/faculty/review/:id/release', async (req, res) => {
+  const s = await submissionForReview(req, String(req.params.id));
+  const body = releaseInput.safeParse(req.body ?? {});
+  if (!body.success) throw new HttpError(400, 'Reload the page and try again.');
+  const out = await inTransaction((db) => releaseOne(db, s, req.user!.id, body.data.version));
+  res.json({ status: 'released', ...out });
+});
+
+/** Why a submission is left out of a bulk release. */
+export type SkipReason = 'flagged' | 'low' | 'medium' | 'not_reviewed' | 'manual' | 'not_ready';
+export type BulkMode = 'high_confidence' | 'reviewed';
+
+/**
+ * Bulk release rules. High confidence: an AI draft (reviewed or not) with high confidence and no flags;
+ * flagged, low and medium are never released in bulk. Reviewed: every result a faculty member saved.
+ */
+export function bulkDecision(
+  r: { status: string; confidence: string | null; flags: unknown[] | null; has_ai: boolean },
+  mode: BulkMode,
+): 'ok' | SkipReason | null {
+  if (r.status === 'released') return null;
+  if (mode === 'reviewed') {
+    if (r.status === 'reviewed') return 'ok';
+    return TO_REVIEW.includes(r.status) ? 'not_reviewed' : 'not_ready';
+  }
+  if (r.status === 'needs_manual_review' || r.status === 'manual_review') return 'manual';
+  if (!RELEASABLE.includes(r.status)) return 'not_ready';
+  if (!r.has_ai) return 'manual';
+  if ((r.flags ?? []).length) return 'flagged';
+  if (r.confidence !== 'high') return r.confidence === 'medium' ? 'medium' : 'low';
+  return 'ok';
+}
+
+async function bulkPlan(req: Request, assignmentId: string, mode: BulkMode) {
+  const { a, cohortIds } = await assignmentForReview(req, assignmentId);
+  const { rows } = await pool.query(
+    `select s.id, s.status, e.confidence, e.flags, (e.ai_result is not null) as has_ai
+       from public.submissions s
+       left join public.evaluations e on e.submission_id = s.id
+      where s.assignment_id = $1 and s.is_latest and s.cohort_id = any($2)`,
+    [a.id, cohortIds],
+  );
+  const ids: string[] = [];
+  const skipped: Record<SkipReason, number> = { flagged: 0, low: 0, medium: 0, not_reviewed: 0, manual: 0, not_ready: 0 };
+  for (const r of rows) {
+    const d = bulkDecision(r, mode);
+    if (d === 'ok') ids.push(r.id);
+    else if (d) skipped[d]++;
+  }
+  return { a, ids, skipped };
+}
+
+const modeInput = z.enum(['high_confidence', 'reviewed']);
+
+reviewRouter.get('/faculty/review/assignments/:id/release', async (req, res) => {
+  const mode = modeInput.safeParse(req.query.mode);
+  if (!mode.success) throw new HttpError(400, 'Choose what to release.');
+  const { ids, skipped } = await bulkPlan(req, String(req.params.id), mode.data);
+  res.json({ mode: mode.data, count: ids.length, ids, skipped });
+});
+
+const bulkInput = z.object({ mode: modeInput, ids: z.array(z.string().uuid()).max(2000) });
+
+reviewRouter.post('/faculty/review/assignments/:id/release', async (req, res) => {
+  const body = bulkInput.safeParse(req.body ?? {});
+  if (!body.success) throw new HttpError(400, 'Reload the page and try again.');
+  // Only what the faculty member confirmed AND is still eligible now (a resubmission or a new flag drops out).
+  const { ids, skipped } = await bulkPlan(req, String(req.params.id), body.data.mode);
+  const confirmed = new Set(body.data.ids);
+  const todo = ids.filter((id) => confirmed.has(id));
+  let released = 0;
+  const failed: string[] = [];
+  for (const id of todo) {
+    try {
+      const s = await submissionForReview(req, id);
+      await inTransaction((db) => releaseOne(db, s, req.user!.id));
+      released++;
+    } catch (e) {
+      console.warn(`[release] ${id}: ${(e as Error).message}`);
+      failed.push(id);
+    }
+  }
+  res.json({ released, failed: failed.length, changed_since_preview: body.data.ids.length - todo.length, skipped });
 });

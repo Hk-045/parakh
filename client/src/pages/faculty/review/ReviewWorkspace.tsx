@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Keyboard, Laptop } from 'lucide-react'
+import { Keyboard, Laptop, Send } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import { formatWhen } from '@/lib/student'
 import { TYPE_LABEL, type SubmissionType } from '@/lib/assignments'
@@ -12,6 +12,7 @@ import EmptyState from '@/components/EmptyState'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import ConfirmDialog from '@/components/ConfirmDialog'
 import { cn } from '@/lib/utils'
 import { fmt, type Detail, type Evidence } from '../SubmissionPanel'
 import EvidenceViewer, { type Focus, type Viewer } from './EvidenceViewer'
@@ -126,9 +127,12 @@ export default function ReviewWorkspace() {
         title={a ? `${a.title} · ${TYPE_LABEL[a.submission_type]}` : 'Review'}
         subtitle={queue.data ? `${a!.cohorts.map((c) => c.name).join(', ')} · ${queue.data.left} of ${queue.data.total} left` : 'Loading the queue…'}
         actions={
-          <Button variant="outline" size="sm" onClick={() => setHelp(true)} className="hidden md:inline-flex">
-            <Keyboard className="size-4" /> Shortcuts
-          </Button>
+          <div className="hidden items-center gap-2 md:flex">
+            <BulkRelease assignmentId={assignmentId} />
+            <Button variant="outline" size="sm" onClick={() => setHelp(true)}>
+              <Keyboard className="size-4" /> Shortcuts
+            </Button>
+          </div>
         }
       />
       <ShortcutsDialog open={help} onOpenChange={setHelp} />
@@ -353,24 +357,31 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
     return () => window.removeEventListener('beforeunload', h)
   }, [dirty])
 
+  /** Validates the marks and saves the review. Returns the new version, or null when marks are missing. */
+  const putReview = useCallback(async () => {
+    if (!data || !marking) return null
+    const missing = data.rubric.filter((r) => !marking.marks[r.id]?.trim() || Number.isNaN(Number(marking.marks[r.id])))
+    if (missing.length) {
+      toast.error(`Give marks for ${missing.map((r) => r.name).join(', ')}.`)
+      return null
+    }
+    const r = await api<{ version: number }>(`/faculty/review/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        version: data.review.version,
+        criteria: data.rubric.map((c) => ({ criterion_id: c.id, marks: Number(marking.marks[c.id]), note: marking.notes[c.id] ?? '' })),
+        note_to_student: marking.noteToStudent,
+      }),
+    })
+    return r.version
+  }, [data, marking, id])
+
   const save = useCallback(
     async (next: boolean) => {
       if (!data || !marking || saving || !data.reviewable) return
-      const missing = data.rubric.filter((r) => !marking.marks[r.id]?.trim() || Number.isNaN(Number(marking.marks[r.id])))
-      if (missing.length) {
-        toast.error(`Give marks for ${missing.map((r) => r.name).join(', ')}.`)
-        return
-      }
       setSaving(true)
       try {
-        await api(`/faculty/review/${id}`, {
-          method: 'PUT',
-          body: JSON.stringify({
-            version: data.review.version,
-            criteria: data.rubric.map((r) => ({ criterion_id: r.id, marks: Number(marking.marks[r.id]), note: marking.notes[r.id] ?? '' })),
-            note_to_student: marking.noteToStudent,
-          }),
-        })
+        if ((await putReview()) === null) return
         setDirty(false)
         setHasDraft(false)
         toast.success('Review saved')
@@ -387,7 +398,39 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
         setSaving(false)
       }
     },
-    [data, marking, saving, id, qc, review, onSaved],
+    [data, marking, saving, qc, review, onSaved, putReview],
+  )
+
+  /** Release: unsaved edits (or a manual review never saved) are saved first, then the result goes to the student. */
+  const release = useCallback(
+    async (next: boolean) => {
+      if (!data || !marking || saving || !data.reviewable) return
+      setSaving(true)
+      try {
+        let version = data.review.version
+        if (dirty || !data.releasable) {
+          const v = await putReview()
+          if (v === null) return
+          version = v
+          setDirty(false)
+          setHasDraft(false)
+        }
+        await api(`/faculty/review/${id}/release`, { method: 'POST', body: JSON.stringify({ version }) })
+        toast.success(`Result released to ${data.submission.student_name}`)
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ['review', 'queue'] }),
+          qc.invalidateQueries({ queryKey: ['faculty', 'assignments'] }),
+          next ? Promise.resolve() : review.refetch(),
+        ])
+        onSaved(next)
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) setConflict(e.message)
+        else toast.error(e instanceof Error ? e.message : "Couldn't release the result. Try again.")
+      } finally {
+        setSaving(false)
+      }
+    },
+    [data, marking, saving, dirty, putReview, id, qc, review, onSaved],
   )
 
   const discard = useCallback(async () => {
@@ -405,11 +448,14 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
       if (e.key === 's' || e.key === 'S') {
         e.preventDefault()
         void save(e.shiftKey)
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault()
+        void release(true)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [save])
+  }, [save, release])
 
   const openEvidence = (e: Evidence) => setFocus({ ...e, n: ++nonce.current })
 
@@ -433,7 +479,7 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
       <Dialog open={!!conflict} onOpenChange={(o) => !o && setConflict(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Someone else saved this review</DialogTitle>
+            <DialogTitle>This submission changed</DialogTitle>
             <DialogDescription>{conflict}</DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2">
@@ -481,6 +527,7 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
           saving={saving}
           saveState={saveState}
           onSave={(next) => void save(next)}
+          onRelease={(next) => void release(next)}
           onDiscard={() => void discard()}
           hasDraft={hasDraft || dirty}
         />
@@ -493,7 +540,8 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   const rows: [string, string][] = [
     ['J', 'Next submission'],
     ['K', 'Previous submission'],
-    ['S', 'Save review'],
+    ['R', 'Release and open the next one waiting'],
+    ['S', 'Save review (without releasing)'],
     ['Shift + S', 'Save and open the next one waiting'],
     ['?', 'Show these shortcuts'],
   ]
@@ -516,5 +564,88 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
         </dl>
       </DialogContent>
     </Dialog>
+  )
+}
+
+// ---- Bulk release ----------------------------------------------------------------------------------------
+
+type BulkMode = 'high_confidence' | 'reviewed'
+interface BulkPreview {
+  mode: BulkMode
+  count: number
+  ids: string[]
+  skipped: Record<'flagged' | 'low' | 'medium' | 'not_reviewed' | 'manual' | 'not_ready', number>
+}
+const SKIP_TEXT: Record<keyof BulkPreview['skipped'], (n: number) => string> = {
+  flagged: (n) => `${n} flagged`,
+  low: (n) => `${n} low confidence`,
+  medium: (n) => `${n} medium confidence`,
+  manual: (n) => `${n} needing manual review`,
+  not_reviewed: (n) => `${n} not reviewed yet`,
+  not_ready: (n) => `${n} still being evaluated`,
+}
+
+/** "Release all high-confidence (N)" and "Release all reviewed (N)", each behind a confirm dialog with what is skipped. */
+function BulkRelease({ assignmentId }: { assignmentId: string }) {
+  const qc = useQueryClient()
+  const [open, setOpen] = useState<BulkMode | null>(null)
+  const preview = (mode: BulkMode) => ({
+    queryKey: ['review', 'queue', assignmentId, 'bulk', mode],
+    queryFn: () => api<BulkPreview>(`/faculty/review/assignments/${assignmentId}/release?mode=${mode}`),
+  })
+  const high = useQuery(preview('high_confidence'))
+  const reviewed = useQuery(preview('reviewed'))
+  const sel = open === 'high_confidence' ? high.data : open === 'reviewed' ? reviewed.data : undefined
+  const skipped = sel ? (Object.keys(SKIP_TEXT) as (keyof BulkPreview['skipped'])[]).filter((k) => sel.skipped[k] > 0).map((k) => SKIP_TEXT[k](sel.skipped[k])) : []
+
+  async function run() {
+    if (!sel) return
+    try {
+      const r = await api<{ released: number; failed: number; changed_since_preview: number }>(`/faculty/review/assignments/${assignmentId}/release`, {
+        method: 'POST',
+        body: JSON.stringify({ mode: sel.mode, ids: sel.ids }),
+      })
+      const extra = r.failed + r.changed_since_preview
+      toast.success(`${r.released} ${r.released === 1 ? 'result' : 'results'} released${extra ? `. ${extra} changed in the meantime and stayed in the queue.` : ''}`)
+      await Promise.all([qc.invalidateQueries({ queryKey: ['review'] }), qc.invalidateQueries({ queryKey: ['faculty', 'assignments'] })])
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't release the results. Try again.")
+      throw e
+    }
+  }
+
+  return (
+    <>
+      {!!high.data?.count && (
+        <Button size="sm" onClick={() => setOpen('high_confidence')}>
+          <Send className="size-4" /> Release all high-confidence ({high.data.count})
+        </Button>
+      )}
+      {!!reviewed.data?.count && (
+        <Button size="sm" variant="outline" onClick={() => setOpen('reviewed')}>
+          Release all reviewed ({reviewed.data.count})
+        </Button>
+      )}
+      <ConfirmDialog
+        open={!!open && !!sel}
+        onOpenChange={(o) => !o && setOpen(null)}
+        title={sel ? `Release ${sel.count} ${sel.count === 1 ? 'result' : 'results'}?` : 'Release'}
+        description={
+          sel && (
+            <span className="flex flex-col gap-2">
+              <span>
+                {open === 'high_confidence'
+                  ? 'Only AI drafts with high confidence and no flags. Each student gets their marks and feedback now, with a notification, and the concern window starts.'
+                  : 'Every result a faculty member saved a review for. Each student gets their marks and feedback now, with a notification, and the concern window starts.'}
+              </span>
+              {skipped.length > 0 && <span>Not included: {skipped.join(', ')}. Review those one by one.</span>}
+              <span>After release, marks change only through a student concern.</span>
+            </span>
+          )
+        }
+        confirmLabel={sel ? `Release ${sel.count}` : 'Release'}
+        onConfirm={run}
+      />
+    </>
   )
 }

@@ -19,6 +19,7 @@ async function loadAccessible(req: Request, id: string) {
   const user = req.user!;
   const { rows } = await pool.query(
     `select s.id, s.student_id, s.status, s.is_latest, s.manual_review_reason,
+            (select a.deadline from public.assignments a where a.id = s.assignment_id) as deadline,
             exists (select 1 from public.assignment_cohorts ac
                       join public.cohort_faculty cf on cf.cohort_id = ac.cohort_id
                      where ac.assignment_id = s.assignment_id and cf.faculty_id = $2) as teaches
@@ -28,7 +29,7 @@ async function loadAccessible(req: Request, id: string) {
   const s = rows[0];
   const allowed = s && ((user.role === 'student' && s.student_id === user.id) || (user.role === 'faculty' && s.teaches));
   if (!allowed) throw new HttpError(404, 'Submission not found.');
-  return s as { id: string; status: string; is_latest: boolean; manual_review_reason: string | null };
+  return s as { id: string; status: string; is_latest: boolean; manual_review_reason: string | null; deadline: string };
 }
 
 /** Looks like an internal error (stack frame, errno, SQL/driver text): never shown to students. */
@@ -52,8 +53,12 @@ submissionLiveRouter.get('/submissions/:id/events', requireAuth, async (req, res
   const student = req.user!.role === 'student';
   // Per-question check results (Q1 ✓ / Q4 ×) stay with faculty until release: resubmitting is
   // allowed, and the ticks would let a student guess the expected answer.
+  // After release: still no prompt-injection details (security findings are on the result page), and KPI
+  // cross-check lines name the expected value, so those wait for the deadline.
   const HIDDEN = ['verify_detail', 'crosscheck_detail', 'static_detail', 'safety_detail'];
-  const visible = student && s.status !== 'released' ? rows.filter((e) => !HIDDEN.includes(e.stage)) : rows;
+  const hiddenNow =
+    s.status !== 'released' ? HIDDEN : Date.now() > new Date(s.deadline).getTime() ? ['safety_detail'] : ['safety_detail', 'crosscheck_detail'];
+  const visible = student ? rows.filter((e) => !hiddenNow.includes(e.stage)) : rows;
   res.json({
     status: s.status,
     is_latest: s.is_latest,

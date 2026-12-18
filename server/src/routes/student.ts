@@ -412,13 +412,13 @@ studentRouter.post('/student/assignments/:id/submissions', async (req, res) => {
   }
 });
 
-/** Receipt: one of my submissions (latest or history). */
+/** Receipt: one of my submissions (latest or history), with the result once it is released. */
 studentRouter.get('/student/submissions/:id', async (req, res) => {
   if (!isUuid(req.params.id)) throw new HttpError(404, 'Submission not found.');
   const { rows } = await pool.query(
     `select s.id, s.receipt_code, s.submitted_at, s.is_late, s.late_penalty_pct::float as late_penalty_pct, s.status, s.is_latest,
             s.type, s.github_url, s.deployed_url, s.commit_sha, s.file_paths, s.sql_answers, s.insights_text, s.text_answer, s.checks,
-            s.manual_review_reason, s.sample_outputs,
+            s.manual_review_reason, s.sample_outputs, s.cohort_id,
             a.id as assignment_id, a.title, a.deadline, a.late_policy, a.late_penalty_pct_per_day::float as late_penalty_pct_per_day,
             a.total_marks::float as total_marks, a.domain,
             (select c.name from public.cohorts c where c.id = s.cohort_id) as cohort_name
@@ -428,11 +428,146 @@ studentRouter.get('/student/submissions/:id', async (req, res) => {
   );
   if (rows.length === 0) throw new HttpError(404, 'Submission not found. It may have been removed by a demo reset.');
   const s = rows[0];
-  const { file_paths, ...rest } = s;
+  const { file_paths, cohort_id, ...rest } = s;
   res.json({
     ...rest,
     manual_review_reason: s.manual_review_reason && studentSafe(s.manual_review_reason),
     files: (file_paths as { name: string; size: number; mime: string }[]).map((f, index) => ({ index, name: f.name, size: f.size, mime: f.mime })),
     can_resubmit: !isClosed(s) && (s.late_policy !== 'hard' || Date.now() <= new Date(s.deadline).getTime()),
+    // Nothing of the evaluation (AI draft or a saved review) before release.
+    result: s.status === 'released' ? await releasedResult(s.id, s.assignment_id, cohort_id, s.deadline, s.type) : null,
   });
+});
+
+/** Fewer released results than this in the cohort: no average (it would point at individual marks). */
+export const COHORT_AVERAGE_MIN = 5;
+
+type Check = { label: string; status: string; detail: string };
+
+/** The released result as the student sees it. Expected SQL rows and KPI values only after the deadline. */
+async function releasedResult(submissionId: string, assignmentId: string, cohortId: string | null, deadline: string, type: string) {
+  const { rows } = await pool.query(
+    `select e.final_result, e.ai_result, e.badge, e.released_at, e.concerns_close_at, e.total_final::float as total_final,
+            e.reviewed_at, rp.name as reviewed_by_name, lp.name as released_by_name, b.checks
+       from public.evaluations e
+       left join public.profiles rp on rp.id = e.reviewed_by
+       left join public.profiles lp on lp.id = e.released_by
+       left join public.evidence_bundles b on b.submission_id = e.submission_id
+      where e.submission_id = $1 and e.released_at is not null`,
+    [submissionId],
+  );
+  const e = rows[0];
+  if (!e?.final_result) return null;
+  const f = e.final_result;
+  const ai = e.ai_result ?? {};
+  const afterDeadline = Date.now() > new Date(deadline).getTime();
+
+  const avg = (
+    await pool.query(
+      `select count(*)::int as n, avg(e.total_final)::float as avg
+         from public.submissions s join public.evaluations e on e.submission_id = s.id
+        where s.assignment_id = $1 and s.is_latest and s.cohort_id is not distinct from $2 and e.released_at is not null`,
+      [assignmentId, cohortId],
+    )
+  ).rows[0];
+
+  const checks = e.checks ?? {};
+  // SQL: ✓/✗ per question and the student's own output; the expected rows only once the deadline has passed.
+  const sql = checks.sql
+    ? {
+        total: checks.sql.total,
+        matched: checks.sql.matched,
+        expected_visible: afterDeadline,
+        results: (checks.sql.results as any[]).map((r) => ({
+          label: r.label,
+          status: r.status,
+          chip: r.chip,
+          summary: afterDeadline || r.status === 'error' || r.status === 'dialect_error' || r.status === 'empty' || r.status === 'match'
+            ? r.summary
+            : `your output doesn't match the expected output (you returned ${r.got_rows ?? 0} ${r.got_rows === 1 ? 'row' : 'rows'}). The expected rows open after the deadline.`,
+          got_rows: r.got_rows,
+          got_preview: r.got_preview,
+          error: r.error ?? null,
+          expected_rows: afterDeadline ? r.expected_rows : null,
+          expected_preview: afterDeadline ? r.expected_preview : null,
+        })),
+      }
+    : null;
+  const excel: Check[] | null = checks.excel
+    ? (checks.excel.checks as any[]).filter((c) => c.status !== 'skipped').map((c) => ({ label: c.label, status: c.status, detail: c.detail }))
+    : null;
+  const stat: Check[] | null = checks.static
+    ? (checks.static.checks as any[]).filter((c) => c.status !== 'na' && c.status !== 'info').map((c) => ({ label: c.label, status: c.status, detail: c.detail }))
+    : null;
+  const cross = ai.cross_check
+    ? (ai.cross_check.results as any[]).map((r) => ({
+        label: r.label,
+        status: r.status === 'match' ? 'pass' : r.status === 'mismatch' ? 'fail' : 'warn',
+        detail: afterDeadline ? r.line : r.status === 'not_shown' ? 'not shown on the dashboard' : `read as ${r.shown}${r.page ? ` on page ${r.page}` : ''}${r.status === 'match' ? ' ✓' : ' ✗'}`,
+      }))
+    : null;
+
+  const badge =
+    e.badge === 'verified'
+      ? type === 'sql' && checks.sql
+        ? `Verified · ${checks.sql.total} ${checks.sql.total === 1 ? 'query' : 'queries'} run`
+        : checks.excel
+          ? `Verified · ${checks.excel.total} checks`
+          : 'Verified'
+      : ai.cross_check
+        ? 'AI-read · cross-checked'
+        : checks.static
+          ? `AI-read · ${checks.static.total} static checks`
+          : 'AI-read';
+
+  return {
+    total: f.total,
+    max_total: f.max_total,
+    penalty_pct: f.penalty_pct ?? 0,
+    penalty_applied: f.penalty_applied ?? 0,
+    total_after_penalty: f.total_after_penalty ?? e.total_final,
+    badge: e.badge,
+    badge_label: badge,
+    released_at: e.released_at,
+    released_by_name: e.released_by_name,
+    // Honest wording: "Reviewed and released" only when a person saved a review.
+    reviewed: !!e.reviewed_at,
+    concerns_close_at: e.concerns_close_at,
+    criteria: (f.criteria as any[]).map((c) => ({
+      criterion_id: c.criterion_id,
+      name: c.name,
+      marks: c.marks,
+      max_marks: c.max_marks,
+      reason: c.reason,
+      evidence: c.evidence ?? [],
+      adjusted: !!c.edited,
+      faculty_note: c.faculty_note || null,
+    })),
+    strengths: f.strengths ?? [],
+    improvements: f.improvements ?? [],
+    note_to_student: f.note_to_student || null,
+    cohort_average: avg.n >= COHORT_AVERAGE_MIN ? Math.round(avg.avg * 10) / 10 : null,
+    sql,
+    checks: excel ?? cross ?? stat,
+    checks_title: excel ? 'Checked with code' : cross ? 'KPI cross-check' : stat ? 'Static checks' : null,
+    // Security findings (values masked at ingestion). Prompt-injection details stay with faculty.
+    security: ((checks.safety?.secrets ?? []) as any[]).map((x) => ({ label: x.label, at: x.at, masked: x.masked, advice: x.advice })),
+  };
+}
+
+/** My released results, newest first (the Results page). */
+studentRouter.get('/student/results', async (req, res) => {
+  const { rows } = await pool.query(
+    `select s.id as submission_id, a.id as assignment_id, a.title, a.submission_type, c.name as cohort_name,
+            e.total_final::float as total, coalesce((e.final_result->>'max_total')::float, a.total_marks::float) as max_total,
+            e.penalty_applied::float as penalty_applied, e.released_at
+       from public.submissions s
+       join public.assignments a on a.id = s.assignment_id
+       join public.evaluations e on e.submission_id = s.id
+       left join public.cohorts c on c.id = s.cohort_id
+      where s.student_id = $1 and s.status = 'released' and e.released_at is not null
+      order by e.released_at desc`,
+    [req.user!.id],
+  );
+  res.json({ results: rows });
 });

@@ -54,6 +54,21 @@ process.on('uncaughtException', (err) => {
 process.on('exit', (code) => {
   if (code !== 0) console.error(`Server exiting with code ${code}`);
 });
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGBREAK', 'SIGHUP'] as const) {
+  process.on(sig, () => {
+    console.error(`Received ${sig}, shutting down`);
+    process.exit(0);
+  });
+}
+
+// Memory log (MEMORY_LOG_SECONDS): one line per interval, to catch leaks before Render's 512 MB limit does.
+const mb = (n: number) => Math.round(n / 1048576);
+if (env.MEMORY_LOG_SECONDS > 0) {
+  setInterval(() => {
+    const m = process.memoryUsage();
+    console.log(`[memory] rss ${mb(m.rss)} MB · heap ${mb(m.heapUsed)}/${mb(m.heapTotal)} MB · external ${mb(m.external)} MB · arrayBuffers ${mb(m.arrayBuffers)} MB`);
+  }, env.MEMORY_LOG_SECONDS * 1000).unref();
+}
 
 app.listen(env.PORT, () => {
   console.log(`Parakh API listening on http://localhost:${env.PORT}`);

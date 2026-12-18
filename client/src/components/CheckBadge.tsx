@@ -28,9 +28,12 @@ export default function CheckBadge({
   className,
   crossChecked,
   staticChecks,
+  label,
 }: {
   kind: keyof typeof INFO
   className?: string
+  /** Text override, e.g. "Verified · 5 queries run" (the tooltip still explains the kind) */
+  label?: string
   crossChecked?: boolean
   /** Repos, code, notebooks: how many static checks ran */
   staticChecks?: number
@@ -42,6 +45,7 @@ export default function CheckBadge({
     : stat
       ? { ...INFO.ai_read, label: `AI-read · ${staticChecks} static checks`, tip: STATIC_TIP }
       : INFO[kind]
+  const text = label ?? info.label
   const Icon = info.icon
   return (
     <Tooltip>
@@ -51,7 +55,7 @@ export default function CheckBadge({
           className={cn('inline-flex h-[22px] items-center gap-1 rounded-full px-2.5 text-xs font-medium', info.className, className)}
         >
           <Icon className="size-3.5" strokeWidth={2} />
-          {info.label}
+          {text}
         </span>
       </TooltipTrigger>
       <TooltipContent className="max-w-64">{info.tip}</TooltipContent>

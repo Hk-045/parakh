@@ -51,6 +51,13 @@ export const ASSIGNMENT_PLAN: AssignmentPlan[] = [
     variants: { strong: ['dash-good'], mid: ['dash-good', 'dash-mistakes'], weak: ['dash-mistakes'] },
   },
   {
+    // A short SQL check-in released a few days ago (concern window still open), so the SQL result page,
+    // with its verified ✓/✗ per question, is part of the demo. Same recorded answers as the open practice.
+    key: 'sqlq', template: 'sql-joins-groupby', title: 'SQL check-in: sales by region and customer', faculty: FA, cohorts: ['ioi_da'],
+    publishedDaysAgo: 10, dueInDays: -5, phase: 'released', releaseDaysAgo: 2.5, submitRate: 0.9,
+    variants: { strong: ['sql-good', 'sql-good', 'sql-no2024'], mid: ['sql-no2024', 'sql-wrong-join', 'sql-good'], weak: ['sql-syntax', 'sql-wrong-join'] },
+  },
+  {
     key: 'fsd', template: 'github-fsd-crud', faculty: FB, cohorts: ['skills_fsd', 'skills_genai'],
     publishedDaysAgo: 18, dueInDays: -5, phase: 'reviewing', releaseDaysAgo: 2, submitRate: 0.92,
     variants: { strong: ['fsd-good', 'fsd-good', 'fsd-weak'], mid: ['fsd-weak', 'fsd-good'], weak: ['fsd-weak'] },
@@ -84,14 +91,18 @@ export interface StudentStory {
   late?: Record<string, number>;
   /** assignment key → submitted this many days after publishing (puts them first among equals in the review queue) */
   early?: Record<string, number>;
-  /** never late, never missing, never flagged */
+  /** never late, never missing, never flagged; no random faculty edits on their results */
   positive?: boolean;
+  /** assignment keys whose draft stays waiting for faculty review (never released by the seed) */
+  hold?: string[];
 }
 
 export const STORIES: Record<string, StudentStory> = {
-  // Main demo student (DA + DS): three released results around 8/10, one "Improve next" point,
-  // and the SQL practice left open for the judge to submit live.
-  'Harish Kumar': { positive: true, answers: { excel: 'excel-typed', dash: 'dash-good', nb: 'nb-good', sql: 'none' } },
+  // Main demo student (DA + DS): three released results, none at 100%. SQL check-in 6.5/10 (Q4 ✗, missing 2024 filter)
+  // and the dashboard screenshot 8.5/10, both released 2-3 days ago (concern window open); Excel 9/10 with the
+  // typed-number point, released weeks ago (concerns closed). The notebook draft waits in Neha's queue, and the
+  // SQL practice is left open for the judge to submit live.
+  'Harish Kumar': { positive: true, answers: { excel: 'excel-typed', dash: 'dash-png', sqlq: 'sql-no2024', nb: 'nb-good', sql: 'none' }, hold: ['nb'] },
   // FSD + GenAI demo student: released results above average; the RAG chatbot is left open.
   Arman: { positive: true, answers: { code: 'code-good', fsd: 'fsd-good', rag: 'none' } },
   // Riya (student3, DA): a mid student; the SQL practice is open for her too.

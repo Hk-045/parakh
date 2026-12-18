@@ -72,6 +72,7 @@ export const VARIANTS: Variant[] = [
   // Dashboard (read by AI vision, KPIs cross-checked with code values)
   { key: 'dash-good', template: 'dashboard-sales-powerbi', label: 'Four clear visuals, KPIs match the data', file: { sample: 'dashboard-sales-good.pdf', name: 'sales-dashboard.pdf', mime: 'application/pdf' }, insights_text: dash.samples!.good.insights_text },
   { key: 'dash-mistakes', template: 'dashboard-sales-powerbi', label: 'Wrong revenue KPI, untitled chart, 12-slice pie', file: { sample: 'dashboard-sales-mistakes.pdf', name: 'sales-dashboard.pdf', mime: 'application/pdf' }, insights_text: dash.samples!.mistakes.insights_text },
+  { key: 'dash-png', template: 'dashboard-sales-powerbi', label: 'One-page screenshot, insights without numbers', file: { sample: 'dashboard-sales-screenshot.png', name: 'sales-dashboard.png', mime: 'image/png' }, insights_text: dash.samples!.screenshot!.insights_text },
 
   // Notebook (static checks: run state, leakage, tracebacks, metrics)
   { key: 'nb-good', template: 'notebook-churn', label: 'Split before scaling, cross-validation, metrics explained', file: ipynb('notebook-churn-good.ipynb') },

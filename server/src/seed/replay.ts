@@ -209,6 +209,7 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
       const reviewedRelease = !story?.answers?.[plan.key] && lvl !== 'weak' && rand() < 0.75;
       const isReleased =
         !!ai &&
+        !story?.hold?.includes(plan.key) &&
         (plan.phase === 'released' ||
           (plan.phase === 'reviewing' && (((lvl === 'strong' || story?.positive === true) && clean) || reviewedRelease)));
       const releasedAt = isReleased ? releaseTime(plan, now, submittedAt, rand) : null;
@@ -252,7 +253,7 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
             let marks = c.marks;
             let note = '';
             // Only where the AI already took marks off (so the note never contradicts a full-marks reason), at most 2 per result.
-            if (c.marks < c.max_marks && edits < 2 && rand() < 0.4) {
+            if (!story?.positive && c.marks < c.max_marks && edits < 2 && rand() < 0.4) {
               const step = c.max_marks - c.marks >= 1 && rand() < 0.4 ? 1 : 0.5;
               const up = c.marks < step || rand() < 0.5;
               const next = up ? c.marks + step : c.marks - step;
@@ -485,7 +486,7 @@ export function resetStoryState() {
 
 /**
  * Problems with real colleagues' names in the demo data: flagged, late, missing, at risk, lowest score,
- * a rejected concern, or a released result below 70%. The seed throws (and rolls back) if any is found.
+ * a rejected concern, or a released result below 65% (about 6.5/10). The seed throws (and rolls back) if any is found.
  */
 export async function positiveOnlyProblems(db: Pick<PoolClient, 'query'>, now = new Date()): Promise<string[]> {
   const { rows } = await db.query<{ problem: string }>(
@@ -497,8 +498,8 @@ export async function positiveOnlyProblems(db: Pick<PoolClient, 'query'>, now = 
          left join public.evaluations e on e.submission_id = s.id)
      select name || ': flagged on ' || title as problem from mine where jsonb_array_length(coalesce(flags, '[]'::jsonb)) > 0
      union all select name || ': late on ' || title from mine where is_late
-     union all select name || ': released result below 70% on ' || title from mine
-       where status = 'released' and total_final is not null and total_final < 0.7 * total_marks
+     union all select name || ': released result below 65% on ' || title from mine
+       where status = 'released' and total_final is not null and total_final < 0.65 * total_marks
      union all select m.name || ': lowest score on ' || m.title from mine m
        where m.status = 'released' and m.total_final <= (
          select min(e2.total_final) from public.submissions s2 join public.evaluations e2 on e2.submission_id = s2.id

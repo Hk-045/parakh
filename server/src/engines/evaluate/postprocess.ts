@@ -21,7 +21,7 @@ export interface EvidenceIndex {
 
 export interface PostprocessInput {
   ai: AiEvaluation;
-  rubric: { id: string; name: string; max_marks: number }[];
+  rubric: { id: string; name: string; max_marks: number; description?: string }[];
   index: EvidenceIndex;
   latePenaltyPct: number;
   /** A code-check engine (SQL runner, Excel inspector, notebook checks...) produced verified facts */
@@ -45,6 +45,41 @@ export interface PostprocessInput {
    * the dataset and all of them match.
    */
   vision?: { crossChecked: number; allMatch: boolean };
+  /**
+   * Static checks (repos, code, notebooks) that found something missing. Heuristics: full marks on a related
+   * criterion lowers that criterion to medium confidence (no flag; the AI may be right).
+   */
+  staticMissing?: { label: string; detail: string; topics: string[]; refs: { file?: string; line_start?: number; line_end?: number; cell?: number }[]; check?: string }[];
+}
+
+/** Notebook cell citations: {cell: "7"} (no sheet) → {file: "cell 7"}, so every check reads one shape. */
+export function normalizeEvidence(e: Evidence): Evidence {
+  if (e.sheet === undefined && e.cell !== undefined) {
+    const m = String(e.cell).match(/^\s*(?:cell\s*)?(\d+)\s*$/i);
+    if (m) {
+      const { cell: _cell, ...rest } = e;
+      return { ...rest, file: `cell ${m[1]}` };
+    }
+  }
+  return e;
+}
+
+/** Does a missing static check concern this criterion? Its topic words in the name/description, or a shared citation. */
+function relatedMissing(r: { name: string; description?: string }, evidence: Evidence[], missing: NonNullable<PostprocessInput['staticMissing']>) {
+  const text = `${r.name} ${r.description ?? ''}`.toLowerCase();
+  return missing.filter(
+    (m) =>
+      m.topics.some((t) => text.includes(t)) ||
+      evidence.some((e) =>
+        m.refs.some((x) => {
+          if (x.cell !== undefined) return e.file === `cell ${x.cell}`;
+          if (!x.file || x.file !== e.file) return false;
+          if (x.line_start === undefined || e.line_start === undefined) return true;
+          // Overlapping lines only: a citation elsewhere in the same file is about something else.
+          return e.line_start <= (x.line_end ?? x.line_start) && (e.line_end ?? e.line_start) >= x.line_start;
+        }),
+      ) || (m.check !== undefined && evidence.some((e) => e.check !== undefined && normCheck(e.check) === m.check!.toLowerCase())),
+  );
 }
 
 /** An AI flag that is only about a missing / unreachable deployed URL. */
@@ -127,6 +162,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
   const flags: Flag[] = [...aiFlags.map((f) => ({ type: f.type, detail: f.detail, source: 'ai' as const })), ...(input.codeFlags ?? [])];
   const confidenceReasons: string[] = [];
   const qs = input.questionStatus ?? {};
+  const staticDoubts: string[] = [];
 
   const criteria: FinalCriterion[] = rubric.map((r) => {
     const got = ai.criteria.find((c) => c.criterion_id === r.id);
@@ -141,7 +177,8 @@ export function postprocess(input: PostprocessInput): StoredResult {
     marks = round2(clamped);
     const kept: Evidence[] = [];
     const removed: string[] = [];
-    for (const e of got.evidence) {
+    for (const raw of got.evidence) {
+      const e = normalizeEvidence(raw);
       const problem = evidenceProblem(e, index);
       if (problem) removed.push(problem);
       else kept.push(e);
@@ -163,6 +200,15 @@ export function postprocess(input: PostprocessInput): StoredResult {
       confidence = 'low';
       const why = [...new Set(wrong.map((w) => w.why))].join('; ');
       flags.push({ type: 'ai_code_disagree', detail: `AI and code check disagree: "${r.name}" got full marks, but ${list}: ${why}.`, source: 'code' });
+    }
+    // Full marks where a static check says something is missing: heuristic, so only medium confidence (no flag).
+    if (marks === r.max_marks && input.staticMissing?.length) {
+      const rel = relatedMissing(r, kept, input.staticMissing);
+      if (rel.length) {
+        notes.push(`full marks, but static checks found: ${rel.map((m) => `${m.label} (${m.detail})`).join('; ')}`.slice(0, 400));
+        confidence = lower(confidence, 'medium');
+        staticDoubts.push(r.name);
+      }
     }
     return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason: got.reason, evidence: kept, confidence, notes };
   });
@@ -202,6 +248,10 @@ export function postprocess(input: PostprocessInput): StoredResult {
         !crossChecked ? 'read by AI vision; no code check confirms the numbers' : 'read by AI vision; not every KPI matches the values computed from the dataset',
       );
     }
+  }
+  if (staticDoubts.length && confidence === 'high') {
+    confidence = 'medium';
+    confidenceReasons.push(`full marks on ${staticDoubts.map((n) => `"${n}"`).join(', ')} although a static check found something missing`);
   }
   const lowCriteria = criteria.filter((c) => c.confidence === 'low').length;
   if (lowCriteria) {

@@ -301,7 +301,7 @@ export const TEMPLATES: Template[] = [
     },
     samples: {
       good: { file: 'notebook-churn-good.ipynb' },
-      mistakes: { file: 'notebook-churn-with-error.ipynb' },
+      mistakes: { file: 'notebook-churn-mistakes.ipynb' },
     },
   },
   {

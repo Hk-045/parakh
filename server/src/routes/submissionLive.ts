@@ -52,7 +52,7 @@ submissionLiveRouter.get('/submissions/:id/events', requireAuth, async (req, res
   const student = req.user!.role === 'student';
   // Per-question check results (Q1 ✓ / Q4 ×) stay with faculty until release: resubmitting is
   // allowed, and the ticks would let a student guess the expected answer.
-  const HIDDEN = ['verify_detail', 'crosscheck_detail'];
+  const HIDDEN = ['verify_detail', 'crosscheck_detail', 'static_detail'];
   const visible = student && s.status !== 'released' ? rows.filter((e) => !HIDDEN.includes(e.stage)) : rows;
   res.json({
     status: s.status,
@@ -104,5 +104,24 @@ submissionLiveRouter.get('/faculty/submissions/:id', requireAuth, requireRole('f
     ),
     sql_check: checks?.sql ?? null,
     excel_check: checks?.excel ?? null,
+    static_check: checks?.static ?? null,
+    // Notebooks: the cell list for the faculty panel (first lines only; cells flagged by static checks are highlighted there).
+    notebook_cells:
+      bundle_type === 'notebook'
+        ? ((bundle?.cells ?? []) as { index: number; type: string; execution_count: number | null; source: string; outputs: unknown[]; error: unknown }[])
+            .filter((c) => c.type === 'code' || c.type === 'markdown')
+            .map((c) => ({
+              cell: c.index,
+              type: c.type,
+              execution_count: c.execution_count,
+              preview: (c.type === 'code' ? c.source.split('\n').map((l) => l.replace(/^\s*\d+\| ?/, '')) : c.source.split('\n'))
+                .filter((l) => l.trim())
+                .slice(0, 2)
+                .join('\n')
+                .slice(0, 200),
+              outputs: (c.outputs ?? []).length,
+              error: !!c.error,
+            }))
+        : null,
   });
 });

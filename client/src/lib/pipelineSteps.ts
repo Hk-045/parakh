@@ -39,6 +39,7 @@ export interface EventsResponse {
 
 const AFTER_REVIEW = ['ai_draft_ready', 'under_review', 'released']
 const VERIFIED_TYPES: SubmissionType[] = ['sql', 'excel']
+const STATIC_TYPES: SubmissionType[] = ['github', 'notebook', 'code']
 
 export function buildPipeline(type: SubmissionType, status: string, events: PipelineEvent[]): Pipeline {
   const first = (stage: string) => events.find((e) => e.stage === stage)
@@ -99,6 +100,24 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
       items: all('verify_detail').map((e) => e.message),
       hint: aiFinished ? 'Not run for this type yet' : 'Up next: your answers are compared with the expected results',
       runningText: type === 'sql' ? 'Running each query and comparing it with the expected result' : 'Checking formulas, typed numbers and charts',
+    })
+  }
+  if (STATIC_TYPES.includes(type)) {
+    // Static checks: code reads the work, never runs it. Ticked only from its own events, and labelled honestly.
+    const staticDone = first('static_done')
+    const readLine = type === 'notebook' ? "We read your notebook; we don't run it." : "We read your code; we don't run it."
+    defs.push({
+      key: 'verified',
+      label: 'Checked with code',
+      done: !!staticDone,
+      started: !!first('static_started'),
+      optional: true,
+      at: staticDone?.created_at,
+      detail: staticDone ? `${staticDone.message.replace(/^Checked with code · /, '')} · ${readLine}` : undefined,
+      // Each check's result reaches students only after release: the API holds static_detail back.
+      items: all('static_detail').map((e) => e.message),
+      hint: aiFinished ? 'Not run for this submission' : `Up next: static checks. ${readLine}`,
+      runningText: `Running static checks. ${readLine}`,
     })
   }
   if (type === 'dashboard') {

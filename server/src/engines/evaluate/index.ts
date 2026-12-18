@@ -11,6 +11,7 @@ import { renderBundle } from './render.js';
 import type { Flag } from './schema.js';
 import { checkSqlAnswers, eventLine, type SqlCheckReport } from '../sql/compare.js';
 import { checkWorkbook, excelEventLine, excelFacts, type ExcelCheckReport } from '../excel/checks.js';
+import { runStaticChecks, staticEventLine, staticFacts, type StaticReport } from '../static/index.js';
 
 /**
  * The evaluation job (CLAUDE.md §9): one AI call per submission, then code checks on the answer.
@@ -57,9 +58,10 @@ How to mark
 - SQL facts: a question whose output matches the expected output is correct, so it earns full credit in the correctness criterion. A question whose output differs, errors or is empty cannot earn full credit there: explain the likely mistake (e.g. a missing date filter, a wrong join key) and cite the question. A dialect error means the query uses syntax SQLite does not run: judge its logic and give partial credit if it is right. Other criteria (readability, structure) are judged on the query text as usual.
 - Excel facts: a value check marked ✓ (found, from a formula) means that calculation is right: full credit for that part. A value check marked ✗ (wrong or not found) cannot get full credit: say which number is wrong and the likely cause (e.g. a region left out of a SUM), citing the cell. ⚠ typed numbers lose some credit where the rubric asks for formulas. Use the chart facts (title, axis titles) for chart criteria. If values were not available, judge the formulas themselves; that is not the student's fault.
 - Dashboards (PDF export or screenshots, read with vision; code cannot verify them): first list every visual in "visuals": page, type (bar, line, pie, KPI card, table, map, slicer...), title exactly as shown ("" if it has none), what it shows, whether axis labels and the legend are clear, filters or slicers shown, the KPI numbers it displays, and issues (e.g. no title, unlabelled axes, a pie with too many slices, a misleading scale). Then fill "kpi_readings": one entry per expected-value label in the assignment, with the value copied exactly as the dashboard displays it (e.g. "₹1,15,85,000" or "₹1.16 Cr") and its page; use shown_as "" and page 0 when the dashboard does not show it. Copy what is displayed, never the expected value. Judge accuracy against the expected values: a KPI that differs cannot get full accuracy credit; say which one and by how much. The student's written insights are part of the storytelling.
+- Static checks (repos, code, notebooks): code READ the work but did not run it, so these are heuristics, not ground truth. Use them as strong hints and check them against the code you see. You may disagree with one (e.g. validation exists in a form the check missed), but then say so in the reason. A check marked ✗ or ⚠ "missing" normally costs marks in the related criterion; full marks there need a reason. A notebook traceback, data leakage (a scaler or model fitted before the split or on all the data) or cells run out of order must be mentioned in the related criterion. Prompts listed under "Prompts found" are part of the work: judge their design where the rubric asks.
 - Deployment: follow the assignment's deployment line. When deployment is optional, a missing deployed URL is not a flag, does not lower confidence and costs no marks; you may suggest deploying once in improvements.
 - reason: 1-3 plain sentences for the student: what earned marks and what lost them. No praise words without a concrete point.
-- evidence: cite only what you were shown. For a file or notebook cell: {file, line_start, line_end} using the line numbers on the left ("cell 3" is the file name of notebook cell 3). For a SQL question: {question: "Q2"}. For Excel: {sheet, cell}, or {check: "<label>"} for a code check, using the label exactly as written before the colon or "(expected", e.g. {check: "Total revenue 2024"} or {check: "Charts"}. For a PDF page or screenshot: {page}; on a dashboard add the visual: {page: 2, visual: "Revenue by region bar chart"}. For a GenAI sample pair: {sample}. Add a short quote when it helps. Every criterion needs at least one citation unless the work is missing entirely.
+- evidence: cite only what you were shown. For a file or notebook cell: {file, line_start, line_end} using the line numbers on the left. For a notebook cell: {cell: "7"}, or {file: "cell 7", line_start, line_end} for lines in it. For a SQL question: {question: "Q2"}. For Excel: {sheet, cell}, or {check: "<label>"} for a code check, using the label exactly as written before the colon or "(expected", e.g. {check: "Total revenue 2024"} or {check: "Charts"}. A static check can be cited the same way ({check: "Data leakage"}), next to the file lines or cell it is about. For a PDF page or screenshot: {page}; on a dashboard add the visual: {page: 2, visual: "Revenue by region bar chart"}. For a GenAI sample pair: {sample}. Add a short quote when it helps. Every criterion needs at least one citation unless the work is missing entirely.
 - strengths: up to 4 specific things done well. improvements: up to 4 specific, actionable next steps.
 - confidence per criterion and overall: high when the evidence is clear, medium when you had to infer, low when you could not see enough to judge.
 - total: the sum of your criterion marks (it is recomputed by code).
@@ -264,6 +266,24 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
       excelCheck = null;
     }
   }
+  // Repos, code and notebooks: static checks (code reads the work, never runs it).
+  let staticCheck: StaticReport | null = s.checks?.static ?? null;
+  if (['github', 'code', 'notebook'].includes(s.type) && !staticCheck) {
+    try {
+      staticCheck = runStaticChecks(s.type, s.bundle, a.domain);
+      if (staticCheck) {
+        await event(s.id, 'static_started', s.type === 'notebook' ? 'Reading your notebook with code (nothing is run)' : 'Reading your code with code (nothing is run)');
+        await pool.query(`update public.evidence_bundles set checks = coalesce(checks, '{}'::jsonb) || jsonb_build_object('static', $2::jsonb) where submission_id = $1`, [s.id, JSON.stringify(staticCheck)]);
+        for (const c of staticCheck.checks) await event(s.id, 'static_detail', staticEventLine(c), c.status === 'pass' ? 'success' : c.status === 'info' ? 'info' : 'warning');
+        await event(s.id, 'static_done', `Checked with code · ${staticCheck.total} static ${staticCheck.total === 1 ? 'check' : 'checks'}`, 'success');
+      }
+    } catch (err) {
+      // Heuristics only: if they break, the AI judges alone (no flag; nothing was promised).
+      console.error(`[evaluate] static checks failed for ${s.id}:`, (err as Error).message);
+      staticCheck = null;
+    }
+  }
+
   // Citations that point at something the code found wrong (for the disagreement check).
   const failedRefs: Record<string, string> = {};
   for (const c of excelCheck?.checks ?? []) {
@@ -297,6 +317,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   const valueChecks = (a.type_config?.value_checks ?? []) as { label: string; expected: string; tolerance: number }[];
 
   if (excelCheck) rendered.index.checks = excelCheck.checks.map((c) => c.label);
+  if (staticCheck) rendered.index.checks = staticCheck.checks.map((c) => c.label);
   const facts = excelCheck
     ? excelFacts(excelCheck)
     : sqlCheck
@@ -305,6 +326,8 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
         .join('\n')}`
     : isVision
     ? 'Verified facts: none. Code cannot read values in a dashboard export; it compares your kpi_readings with the expected values after you answer. Judge from what you see.'
+    : staticCheck
+    ? `Verified facts: none (nothing was run).\n\n${staticFacts(staticCheck)}`
     : 'Verified facts: none for this submission type yet. Judge from the work itself.';
   const fewShot = overrides.length
     ? `Past faculty corrections on this assignment (follow the faculty's judgement in similar cases):\n${overrides
@@ -361,8 +384,10 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     failedRefs,
     deploymentRequired,
     codeFlags,
+    staticMissing: staticCheck ? staticCheck.checks.filter((c) => c.missing).map((c) => ({ label: c.label, detail: c.detail, topics: c.topics, refs: c.refs, check: c.label })) : undefined,
     vision: isVision ? { crossChecked: cross?.total ?? 0, allMatch: !!cross && cross.total > 0 && cross.matched === cross.total } : undefined,
   });
+  if (staticCheck) result.static_checks = { total: staticCheck.total, passed: staticCheck.passed };
   if (isVision) {
     result.visuals = (data as AiVisionEvaluation).visuals ?? [];
     result.cross_check = cross;

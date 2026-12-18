@@ -35,6 +35,9 @@ interface Detail {
   evaluation: Evaluation | null
   sql_check: SqlCheck | null
   excel_check: ExcelCheckReport | null
+  /** Repos, code, notebooks: static checks (code read the work, nothing was run) */
+  static_check: StaticReport | null
+  notebook_cells: NotebookCell[] | null
   /** Dashboards: pictures of the pages the AI read (5-minute links) */
   pages: PagePicture[]
 }
@@ -93,6 +96,7 @@ interface Evaluation {
     visuals?: Visual[]
     cross_check?: CrossCheck | null
     vision?: { pages_total: number; pages_sent: number }
+    static_checks?: { total: number; passed: number }
   } | null
   model: string | null
   cost_usd: number | null
@@ -219,6 +223,8 @@ function PanelBody({ id }: { id: string }) {
 
             {d.sql_check && <SqlChecks check={d.sql_check} />}
             {d.excel_check && <ExcelChecks report={d.excel_check} />}
+            {d.static_check && <StaticChecks report={d.static_check} />}
+            {d.notebook_cells && d.notebook_cells.length > 0 && <NotebookCells cells={d.notebook_cells} report={d.static_check} />}
             {d.pages.length > 0 && <PageStrip pages={d.pages} onOpen={setOpenPage} />}
             {d.evaluation?.ai_result?.cross_check && <CrossChecks check={d.evaluation.ai_result.cross_check} onOpen={setOpenPage} />}
 
@@ -280,7 +286,7 @@ function AiDraft({ ev, onOpenPage }: { ev: Evaluation; onOpenPage?: (page: numbe
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[13px] font-semibold">AI draft</h3>
         <div className="flex flex-wrap items-center gap-1.5">
-          <CheckBadge kind={r.badge} crossChecked={!!r.cross_check?.total} />
+          <CheckBadge kind={r.badge} crossChecked={!!r.cross_check?.total} staticChecks={r.static_checks?.total} />
           <StatusBadge status={`${r.confidence}_confidence`} />
         </div>
       </div>
@@ -671,5 +677,163 @@ function MiniTable({ title, data }: { title: string; data: { columns: string[]; 
         </table>
       </div>
     </div>
+  )
+}
+
+// ---- Static checks (repos, code, notebooks): read by code, never run -------------------------------
+
+type StaticStatus = 'pass' | 'warn' | 'fail' | 'info'
+interface StaticRef {
+  file?: string
+  line_start?: number
+  line_end?: number
+  cell?: number
+}
+interface StaticReport {
+  kind: 'repo' | 'notebook' | 'code'
+  total: number
+  passed: number
+  checks: { id: string; group: string; label: string; status: StaticStatus; detail: string; refs: StaticRef[] }[]
+  prompts: { path: string; line_start: number; line_end: number; text: string }[]
+  cells: { cell: number; kind: 'error' | 'leakage' | 'out_of_order' | 'not_run'; detail: string }[]
+  metrics: { cell: number; text: string }[]
+}
+interface NotebookCell {
+  cell: number
+  type: 'code' | 'markdown'
+  execution_count: number | null
+  preview: string
+  outputs: number
+  error: boolean
+}
+
+const STATIC_MARK: Record<StaticStatus, { mark: string; tone: 'success' | 'warning' | 'neutral'; label: string }> = {
+  pass: { mark: '✓', tone: 'success', label: 'Found' },
+  warn: { mark: '⚠', tone: 'warning', label: 'Check' },
+  fail: { mark: '✗', tone: 'warning', label: 'Problem' },
+  info: { mark: '·', tone: 'neutral', label: 'Info' },
+}
+const STATIC_GROUP: Record<string, string> = {
+  structure: 'Structure',
+  api: 'API',
+  auth: 'Auth',
+  quality: 'Code quality',
+  security: 'Security',
+  genai: 'GenAI',
+  ds: 'Data science',
+}
+const refLabel = (r: StaticRef) =>
+  r.cell !== undefined ? `cell ${r.cell}` : `${r.file}${r.line_start ? `:${r.line_start}${r.line_end && r.line_end !== r.line_start ? `-${r.line_end}` : ''}` : ''}`
+
+function StaticChecks({ report }: { report: StaticReport }) {
+  const groups = [...new Set(report.checks.map((c) => c.group))]
+  return (
+    <section className="flex flex-col gap-2" aria-label="Checked with code">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[13px] font-semibold">Checked with code</h3>
+        <span className="text-meta tabular-nums">
+          {report.passed} of {report.total} static checks found
+        </span>
+      </div>
+      <p className="text-meta">Code read the {report.kind === 'notebook' ? 'notebook' : 'files'} without running anything. These are hints for you and the AI, not proof.</p>
+      {groups.map((g) => (
+        <div key={g} className="flex flex-col gap-1">
+          <span className="text-meta">{STATIC_GROUP[g] ?? g}</span>
+          <ul className="rounded-lg border">
+            {report.checks
+              .filter((c) => c.group === g)
+              .map((c) => (
+                <li key={c.id} className="flex items-start gap-2 border-t px-3 py-2 first:border-t-0">
+                  <StatusBadge label={`${STATIC_MARK[c.status].mark} ${STATIC_MARK[c.status].label}`} tone={STATIC_MARK[c.status].tone} className="mt-0.5 shrink-0" />
+                  <div className="min-w-0 text-sm">
+                    <span className="font-medium">{c.label}</span>
+                    <p className="text-meta break-words">{c.detail}</p>
+                    {c.refs.length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {c.refs.slice(0, 6).map((r, i) => (
+                          <span key={i} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+                            {refLabel(r)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </li>
+              ))}
+          </ul>
+        </div>
+      ))}
+      {report.prompts.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span className="text-meta">Prompts ({report.prompts.length}) · prompt design is part of the marks</span>
+          <ul className="flex flex-col gap-2">
+            {report.prompts.map((p, i) => (
+              <li key={i} className="rounded-lg border">
+                <div className="border-b px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
+                  {p.path}:{p.line_start}
+                  {p.line_end !== p.line_start ? `-${p.line_end}` : ''}
+                </div>
+                <pre className="max-h-48 overflow-auto px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">{p.text}</pre>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}
+
+const CELL_FLAG: Record<StaticReport['cells'][number]['kind'], string> = {
+  error: 'Traceback',
+  leakage: 'Leakage',
+  out_of_order: 'Out of order',
+  not_run: 'Not run',
+}
+
+/** Notebooks: every cell, with errors, leakage and out-of-order cells highlighted, then the printed metrics. */
+function NotebookCells({ cells, report }: { cells: NotebookCell[]; report: StaticReport | null }) {
+  const flags = report?.cells ?? []
+  return (
+    <section className="flex flex-col gap-2" aria-label="Notebook cells">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[13px] font-semibold">Notebook cells</h3>
+        <span className="text-meta tabular-nums">
+          {cells.filter((c) => c.type === 'code').length} code · {cells.filter((c) => c.type === 'markdown').length} markdown
+        </span>
+      </div>
+      <ol className="max-h-80 overflow-y-auto rounded-lg border text-sm">
+        {cells.map((c) => {
+          const mine = flags.filter((f) => f.cell === c.cell)
+          return (
+            <li key={c.cell} className={cn('flex gap-2 border-t px-3 py-1.5 first:border-t-0', mine.length > 0 && 'bg-status-warning-bg/60')}>
+              <span className="w-14 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                {c.cell}
+                {c.type === 'code' ? ` [${c.execution_count ?? ' '}]` : ' md'}
+              </span>
+              <div className="min-w-0 flex-1">
+                <pre className={cn('truncate font-mono text-xs', c.type === 'markdown' && 'font-sans text-muted-foreground')}>{c.preview || '(empty)'}</pre>
+                {mine.map((f, i) => (
+                  <p key={i} className="text-[12px] text-status-warning-fg">
+                    <span className="font-semibold">{CELL_FLAG[f.kind]}:</span> {f.detail}
+                  </p>
+                ))}
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+      {report && report.metrics.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span className="text-meta">Metrics printed in the outputs</span>
+          <ul className="flex flex-wrap gap-1.5">
+            {report.metrics.map((m, i) => (
+              <li key={i} className="rounded bg-muted px-2 py-0.5 font-mono text-xs tabular-nums">
+                {m.text} <span className="text-muted-foreground">· cell {m.cell}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   )
 }

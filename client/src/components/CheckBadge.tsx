@@ -7,7 +7,7 @@ const INFO = {
     label: 'Verified',
     icon: ShieldCheck,
     className: 'bg-status-success-bg text-status-success-fg',
-    tip: 'Code checked the facts before the AI marked it: SQL was run against the reference output, Excel formulas or notebook outputs were inspected.',
+    tip: 'Code checked the facts before the AI marked it: SQL was run against the reference output, or Excel values and formulas were checked.',
   },
   ai_read: {
     label: 'AI-read',
@@ -20,9 +20,28 @@ const INFO = {
 const CROSS_TIP =
   'Read by the AI from the dashboard export. Code then compared the KPI numbers the AI read with the values computed from the dataset. The dashboard itself is not verified by code.'
 
-export default function CheckBadge({ kind, className, crossChecked }: { kind: keyof typeof INFO; className?: string; crossChecked?: boolean }) {
+const STATIC_TIP =
+  'The AI read the work. Before that, code read the files (without running them) for routes, auth, validation, leakage, notebook errors and similar signs. These static checks are hints, not proof, so the badge stays AI-read.'
+
+export default function CheckBadge({
+  kind,
+  className,
+  crossChecked,
+  staticChecks,
+}: {
+  kind: keyof typeof INFO
+  className?: string
+  crossChecked?: boolean
+  /** Repos, code, notebooks: how many static checks ran */
+  staticChecks?: number
+}) {
   const cross = kind === 'ai_read' && crossChecked
-  const info = cross ? { ...INFO.ai_read, label: 'AI-read · cross-checked', tip: CROSS_TIP } : INFO[kind]
+  const stat = kind === 'ai_read' && !cross && !!staticChecks
+  const info = cross
+    ? { ...INFO.ai_read, label: 'AI-read · cross-checked', tip: CROSS_TIP }
+    : stat
+      ? { ...INFO.ai_read, label: `AI-read · ${staticChecks} static checks`, tip: STATIC_TIP }
+      : INFO[kind]
   const Icon = info.icon
   return (
     <Tooltip>

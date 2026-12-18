@@ -114,4 +114,6 @@ export interface StoredResult {
   visuals?: Visual[];
   cross_check?: import('../vision/crosscheck.js').CrossCheckReport | null;
   vision?: { pages_total: number; pages_sent: number };
+  /** Repos, code, notebooks: how many static checks ran (read, not run). Badge stays ai_read. */
+  static_checks?: { total: number; passed: number };
 }

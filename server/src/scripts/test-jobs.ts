@@ -198,7 +198,7 @@ async function ingesterChecks() {
   check('excel: formulas and charts listed', goodX.sheets.some((s) => s.formulas.length > 0) && goodX.charts.length >= 1 && goodX.charts[0].series.length >= 1, goodX.summary);
 
   // Notebook
-  const nbBad = ingestNotebook(readFileSync(new URL('notebook-churn-with-error.ipynb', SAMPLES)));
+  const nbBad = ingestNotebook(readFileSync(new URL('notebook-churn-mistakes.ipynb', SAMPLES)));
   const nbGood = ingestNotebook(readFileSync(new URL('notebook-churn-good.ipynb', SAMPLES)));
   check('notebook: error cell found', nbBad.errors.length >= 1, nbBad.summary);
   check('notebook: good notebook has no errors, outputs kept', nbGood.errors.length === 0 && nbGood.cells.some((c) => c.outputs.length > 0), nbGood.summary);

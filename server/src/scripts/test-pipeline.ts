@@ -69,7 +69,7 @@ async function waitFor(token: string, id: string, statuses: string[]) {
 }
 
 // The step builder lives in the client (pure TS, no React). Loaded at run time so the server build's rootDir stays src/.
-type Step = { key: string; state: string; detail?: string; items?: string[] };
+type Step = { key: string; label: string; state: string; detail?: string; items?: string[] };
 type Pipe = { steps: Step[]; phase: string };
 let buildPipeline: (type: string, status: string, events: unknown[]) => Pipe;
 let isSettled: (status: string, isLatest?: boolean) => boolean;
@@ -84,7 +84,14 @@ async function stepChecks() {
   check('steps: queued → Submitted + Validated done, Reading running', doneKeys(queued).join() === 'submitted,validated' && queued.steps[2].state === 'running' && queued.phase === 'running');
   const sqlSteps = buildPipeline('sql', 'submitted', base).steps.map((s) => s.key).join();
   const nbSteps = buildPipeline('notebook', 'submitted', base).steps.map((s) => s.key).join();
-  check('steps: "Verified with code" only for SQL and Excel; no safety step yet', sqlSteps.includes('verified') && !nbSteps.includes('verified') && !sqlSteps.includes('safety'), `${sqlSteps} | ${nbSteps}`);
+  const label = (type: Parameters<typeof buildPipeline>[0]) => buildPipeline(type, 'submitted', base).steps.find((s) => s.key === 'verified')?.label
+  check(
+    'steps: "Verified with code" only for SQL and Excel; "Checked with code" (static) for notebook, repo and code; no safety step yet',
+    label('sql') === 'Verified with code' && label('excel') === 'Verified with code' && label('notebook') === 'Checked with code' && label('github') === 'Checked with code' && label('code') === 'Checked with code' && !sqlSteps.includes('safety'),
+    `${sqlSteps} | ${nbSteps}`,
+  );
+  const nbDone = buildPipeline('notebook', 'evaluating', [...base, ev(3, 'ingest_started'), ev(4, 'ingest_done'), ev(5, 'static_started'), ev(6, 'static_done', 'Checked with code · 10 static checks'), ev(7, 'ai_started')]).steps.find((s) => s.key === 'verified')!
+  check('steps: notebook static step done from its own events: "10 static checks · We read your notebook; we don\'t run it."', nbDone.state === 'done' && nbDone.detail === "10 static checks · We read your notebook; we don't run it.", nbDone.detail)
   const ready = buildPipeline('sql', 'ready_for_evaluation', [...base, ev(3, 'ingest_started'), ev(4, 'ingest_detail', '5 of 5 queries parsed'), ev(5, 'ingest_done')]);
   const after = ready.steps.slice(3);
   check('steps: ready for evaluation stops after Reading; nothing later is done', doneKeys(ready).join() === 'submitted,validated,reading' && ready.phase === 'waiting');
@@ -93,8 +100,10 @@ async function stepChecks() {
   check('steps: ingest details are shown on Reading', ready.steps[2].items?.[0] === '5 of 5 queries parsed');
   const failed = buildPipeline('excel', 'needs_manual_review', [...base, ev(3, 'ingest_started'), ev(4, 'ingest_failed', 'x')]);
   check('steps: manual review stops on Reading, later steps upcoming', failed.phase === 'stopped' && failed.steps[2].state === 'stopped' && failed.steps.slice(3).every((s) => s.state === 'upcoming'));
-  const released = buildPipeline('notebook', 'released', base);
+  const released = buildPipeline('notebook', 'released', [...base, ev(3, 'static_started'), ev(4, 'static_done', 'Checked with code · 10 static checks')]);
   check('steps: released → all done', released.phase === 'done' && released.steps.every((s) => s.state === 'done'));
+  const releasedNoChecks = buildPipeline('notebook', 'released', base);
+  check('steps: released without static-check events → that step is never ticked', releasedNoChecks.phase === 'done' && releasedNoChecks.steps.find((s) => s.key === 'verified')?.state !== 'done');
 
   // "Verified with code" never shows a false tick (no code-check engine has run yet).
   const read = [...base, ev(3, 'ingest_started'), ev(4, 'ingest_done')];

@@ -1,0 +1,656 @@
+{
+ "key": "sqlc-nofilter",
+ "template": "sql-sales-checkin",
+ "label": "Q2 misses the 2024 filter; Q4 hard to read",
+ "recorded_at": "2026-12-18T08:49:52.603Z",
+ "submission": {
+  "type": "sql",
+  "github_url": null,
+  "deployed_url": null,
+  "commit_sha": null,
+  "file_paths": [],
+  "text_answer": null,
+  "sql_answers": [
+   {
+    "label": "Q1",
+    "query": "SELECT strftime('%Y-%m', order_date) AS month, COUNT(*) AS order_count\nFROM orders\nWHERE order_date BETWEEN '2024-01-01' AND '2024-12-31'\nGROUP BY month\nORDER BY month;"
+   },
+   {
+    "label": "Q2",
+    "query": "SELECT c.customer_name, SUM(o.amount) AS total_spend\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nGROUP BY c.customer_id, c.customer_name\nORDER BY total_spend DESC\nLIMIT 3;"
+   },
+   {
+    "label": "Q3",
+    "query": "SELECT r.region_name\nFROM regions r\nLEFT JOIN customers c ON c.region_id = r.region_id\nLEFT JOIN orders o ON o.customer_id = c.customer_id\nGROUP BY r.region_id, r.region_name\nHAVING COUNT(o.order_id) = 0;"
+   },
+   {
+    "label": "Q4",
+    "query": "select customer_name, min(order_date) as first_order_date from customers c join orders o on o.customer_id = c.customer_id group by c.customer_id;"
+   },
+   {
+    "label": "Q5",
+    "query": "SELECT r.region_name,\n       ROUND(100.0 * SUM(o.amount) / (SELECT SUM(amount) FROM orders), 1) AS revenue_share_pct\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name\nORDER BY revenue_share_pct DESC;"
+   }
+  ],
+  "insights_text": null,
+  "sample_outputs": null,
+  "checks": [
+   {
+    "text": "5 of 5 queries run on the sample data",
+    "level": "ok"
+   }
+  ],
+  "status": "ai_draft_ready",
+  "manual_review_reason": null
+ },
+ "bundle": {
+  "type": "sql",
+  "bundle": {
+   "kind": "sql",
+   "answers": [
+    {
+     "label": "Q1",
+     "lines": 5,
+     "query": "SELECT strftime('%Y-%m', order_date) AS month, COUNT(*) AS order_count\nFROM orders\nWHERE order_date BETWEEN '2024-01-01' AND '2024-12-31'\nGROUP BY month\nORDER BY month;",
+     "parsed": true,
+     "prompt": "Number of orders per month in 2024, oldest month first. Return month (YYYY-MM) and order_count.",
+     "tables": [
+      "orders"
+     ],
+     "problem": null
+    },
+    {
+     "label": "Q2",
+     "lines": 6,
+     "query": "SELECT c.customer_name, SUM(o.amount) AS total_spend\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nGROUP BY c.customer_id, c.customer_name\nORDER BY total_spend DESC\nLIMIT 3;",
+     "parsed": true,
+     "prompt": "The top 3 customers by total spend in 2024. Return customer_name and total_spend, highest first.",
+     "tables": [
+      "orders",
+      "customers"
+     ],
+     "problem": null
+    },
+    {
+     "label": "Q3",
+     "lines": 6,
+     "query": "SELECT r.region_name\nFROM regions r\nLEFT JOIN customers c ON c.region_id = r.region_id\nLEFT JOIN orders o ON o.customer_id = c.customer_id\nGROUP BY r.region_id, r.region_name\nHAVING COUNT(o.order_id) = 0;",
+     "parsed": true,
+     "prompt": "Regions that have no orders at all. Return region_name.",
+     "tables": [
+      "regions",
+      "customers",
+      "orders"
+     ],
+     "problem": null
+    },
+    {
+     "label": "Q4",
+     "lines": 1,
+     "query": "select customer_name, min(order_date) as first_order_date from customers c join orders o on o.customer_id = c.customer_id group by c.customer_id;",
+     "parsed": true,
+     "prompt": "Each customer's first order date, for customers who have ordered. Return customer_name and first_order_date.",
+     "tables": [
+      "customers",
+      "orders"
+     ],
+     "problem": null
+    },
+    {
+     "label": "Q5",
+     "lines": 7,
+     "query": "SELECT r.region_name,\n       ROUND(100.0 * SUM(o.amount) / (SELECT SUM(amount) FROM orders), 1) AS revenue_share_pct\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name\nORDER BY revenue_share_pct DESC;",
+     "parsed": true,
+     "prompt": "Each region's share of total revenue as a percentage rounded to 1 decimal, highest first. Return region_name and revenue_share_pct.",
+     "tables": [
+      "orders",
+      "customers",
+      "regions"
+     ],
+     "problem": null
+    }
+   ],
+   "summary": "5 of 5 queries parsed"
+  },
+  "size_bytes": 2106,
+  "ms": 381,
+  "checks": {
+   "sql": {
+    "total": 5,
+    "matched": 4,
+    "results": [
+     {
+      "chip": "✓",
+      "label": "Q1",
+      "status": "match",
+      "summary": "matches the expected output (9 rows, in order).",
+      "got_rows": 9,
+      "got_preview": {
+       "rows": [
+        [
+         "2024-01",
+         2
+        ],
+        [
+         "2024-02",
+         2
+        ],
+        [
+         "2024-03",
+         3
+        ],
+        [
+         "2024-04",
+         2
+        ],
+        [
+         "2024-05",
+         2
+        ]
+       ],
+       "columns": [
+        "month",
+        "order_count"
+       ]
+      },
+      "expected_rows": 9,
+      "order_matters": true,
+      "expected_preview": {
+       "rows": [
+        [
+         "2024-01",
+         2
+        ],
+        [
+         "2024-02",
+         2
+        ],
+        [
+         "2024-03",
+         3
+        ],
+        [
+         "2024-04",
+         2
+        ],
+        [
+         "2024-05",
+         2
+        ]
+       ],
+       "columns": [
+        "month",
+        "order_count"
+       ]
+      }
+     },
+     {
+      "chip": "× output differs",
+      "extra": [
+       [
+        "Chetan Stores",
+        5350
+       ]
+      ],
+      "label": "Q2",
+      "status": "mismatch",
+      "missing": [
+       [
+        "Chetan Stores",
+        3540
+       ]
+      ],
+      "summary": "output differs: expected 3 rows, got 3; values in total_spend differ in 1 of 3 rows. First difference: expected ('Chetan Stores', 3540), got ('Chetan Stores', 5350).",
+      "got_rows": 3,
+      "first_diff": {
+       "got": [
+        "Chetan Stores",
+        5350
+       ],
+       "index": 1,
+       "expected": [
+        "Chetan Stores",
+        3540
+       ]
+      },
+      "got_preview": {
+       "rows": [
+        [
+         "Chetan Stores",
+         5350
+        ],
+        [
+         "Bharat Foods",
+         3556.5
+        ],
+        [
+         "Anaya Traders",
+         3180
+        ]
+       ],
+       "columns": [
+        "customer_name",
+        "total_spend"
+       ]
+      },
+      "expected_rows": 3,
+      "order_matters": true,
+      "expected_preview": {
+       "rows": [
+        [
+         "Bharat Foods",
+         3556.5
+        ],
+        [
+         "Chetan Stores",
+         3540
+        ],
+        [
+         "Anaya Traders",
+         3180
+        ]
+       ],
+       "columns": [
+        "customer_name",
+        "total_spend"
+       ]
+      }
+     },
+     {
+      "chip": "✓",
+      "label": "Q3",
+      "status": "match",
+      "summary": "matches the expected output (1 row).",
+      "got_rows": 1,
+      "got_preview": {
+       "rows": [
+        [
+         "Central"
+        ]
+       ],
+       "columns": [
+        "region_name"
+       ]
+      },
+      "expected_rows": 1,
+      "order_matters": false,
+      "expected_preview": {
+       "rows": [
+        [
+         "Central"
+        ]
+       ],
+       "columns": [
+        "region_name"
+       ]
+      }
+     },
+     {
+      "chip": "✓",
+      "label": "Q4",
+      "status": "match",
+      "summary": "matches the expected output (8 rows).",
+      "got_rows": 8,
+      "got_preview": {
+       "rows": [
+        [
+         "Anaya Traders",
+         "2024-01-05"
+        ],
+        [
+         "Bharat Foods",
+         "2024-01-12"
+        ],
+        [
+         "Chetan Stores",
+         "2024-02-14"
+        ],
+        [
+         "Deccan Supplies",
+         "2024-03-01"
+        ],
+        [
+         "Eastern Mart",
+         "2024-03-22"
+        ]
+       ],
+       "columns": [
+        "customer_name",
+        "first_order_date"
+       ]
+      },
+      "expected_rows": 8,
+      "order_matters": false,
+      "expected_preview": {
+       "rows": [
+        [
+         "Anaya Traders",
+         "2024-01-05"
+        ],
+        [
+         "Bharat Foods",
+         "2024-01-12"
+        ],
+        [
+         "Chetan Stores",
+         "2024-02-14"
+        ],
+        [
+         "Deccan Supplies",
+         "2024-03-01"
+        ],
+        [
+         "Eastern Mart",
+         "2024-03-22"
+        ]
+       ],
+       "columns": [
+        "customer_name",
+        "first_order_date"
+       ]
+      }
+     },
+     {
+      "chip": "✓",
+      "label": "Q5",
+      "status": "match",
+      "summary": "matches the expected output (4 rows, in order).",
+      "got_rows": 4,
+      "got_preview": {
+       "rows": [
+        [
+         "East",
+         31.4
+        ],
+        [
+         "West",
+         24.9
+        ],
+        [
+         "North",
+         22.5
+        ],
+        [
+         "South",
+         21.2
+        ]
+       ],
+       "columns": [
+        "region_name",
+        "revenue_share_pct"
+       ]
+      },
+      "expected_rows": 4,
+      "order_matters": true,
+      "expected_preview": {
+       "rows": [
+        [
+         "East",
+         31.4
+        ],
+        [
+         "West",
+         24.9
+        ],
+        [
+         "North",
+         22.5
+        ],
+        [
+         "South",
+         21.2
+        ]
+       ],
+       "columns": [
+        "region_name",
+        "revenue_share_pct"
+       ]
+      }
+     }
+    ],
+    "checked_at": "2026-12-18T08:49:32.971Z"
+   },
+   "safety": {
+    "secrets": [],
+    "injection": [],
+    "checked_at": "2026-12-18T08:49:31.906Z",
+    "texts_scanned": 5,
+    "zero_width_removed": 0
+   }
+  }
+ },
+ "evaluation": {
+  "ai_result": {
+   "badge": "verified",
+   "flags": [],
+   "total": 6.5,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 2,
+     "notes": [],
+     "reason": "Q1, Q3, Q4 and Q5 match the expected output, so 4 of 5 are correct and this falls in the Partial band. Q2 differs: Chetan Stores shows 5350 instead of 3540 because the query sums orders from all years, not just 2024.",
+     "evidence": [
+      {
+       "quote": "expected ('Chetan Stores', 3540), got ('Chetan Stores', 5350)",
+       "question": "Q2"
+      },
+      {
+       "question": "Q1"
+      },
+      {
+       "question": "Q5"
+      }
+     ],
+     "max_marks": 4,
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:0}}"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 1,
+     "notes": [],
+     "reason": "Q3 correctly uses LEFT JOINs to keep regions with no orders, and Q1 has the right 2024 date filter. Q2 is missing the 2024 date filter (WHERE o.order_date BETWEEN '2024-01-01' AND '2024-12-31'), which is one wrong filter.",
+     "evidence": [
+      {
+       "quote": "FROM orders o JOIN customers c ON c.customer_id = o.customer_id GROUP BY ...",
+       "question": "Q2"
+      },
+      {
+       "quote": "LEFT JOIN orders o ON o.customer_id = c.customer_id",
+       "question": "Q3"
+      }
+     ],
+     "max_marks": 2,
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:1}}"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 2,
+     "notes": [],
+     "reason": "The aggregations are all right: GROUP BY with HAVING COUNT(o.order_id) = 0 in Q3, MIN(order_date) in Q4, and 100.0 * SUM / total with ROUND(…, 1) in Q5. The Q2 error comes from the missing filter, not from the SUM/GROUP BY logic.",
+     "evidence": [
+      {
+       "quote": "HAVING COUNT(o.order_id) = 0",
+       "question": "Q3"
+      },
+      {
+       "quote": "min(order_date) as first_order_date",
+       "question": "Q4"
+      },
+      {
+       "quote": "ROUND(100.0 * SUM(o.amount) / (SELECT SUM(amount) FROM orders), 1)",
+       "question": "Q5"
+      }
+     ],
+     "max_marks": 2,
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:2}}"
+    },
+    {
+     "name": "Readability",
+     "marks": 1.5,
+     "notes": [],
+     "reason": "Q1, Q2, Q3 and Q5 use clear aliases and one clause per line. Q4 is written in lowercase on a single line and uses an unqualified customer_name, which breaks the consistency. There are no comments in any query.",
+     "evidence": [
+      {
+       "quote": "select customer_name, min(order_date) as first_order_date from customers c join orders o ...",
+       "question": "Q4"
+      },
+      {
+       "question": "Q5"
+      }
+     ],
+     "max_marks": 2,
+     "confidence": "medium",
+     "criterion_id": "{{CRITERION:3}}"
+    }
+   ],
+   "relevant": true,
+   "max_total": 10,
+   "strengths": [
+    "Q3 uses LEFT JOINs with HAVING COUNT(o.order_id) = 0, which correctly finds regions with no orders.",
+    "Q5 uses 100.0 in the percentage calculation to avoid integer division and rounds to 1 decimal.",
+    "Q1 filters 2024 with a clear BETWEEN range and groups by strftime('%Y-%m').",
+    "Most queries use consistent table aliases (o, c, r) and qualified column names."
+   ],
+   "confidence": "high",
+   "penalty_pct": 0,
+   "improvements": [
+    "Add WHERE o.order_date BETWEEN '2024-01-01' AND '2024-12-31' to Q2 so total_spend counts only 2024 orders.",
+    "Format Q4 like the other queries: uppercase keywords, one clause per line, and a qualified c.customer_name.",
+    "Add a short comment above each query explaining its logic, e.g. why LEFT JOIN is needed in Q3.",
+    "Re-read each question for its time scope (\"in 2024\") before finalising a query."
+   ],
+   "ai_confidence": "high",
+   "relevance_note": "The submission answers all five SQL questions on the regions/customers/orders database as asked.",
+   "auto_release_ok": true,
+   "penalty_applied": 0,
+   "ai_total_reported": 6.5,
+   "confidence_reasons": [],
+   "total_after_penalty": 6.5
+  },
+  "total_ai": 6.5,
+  "confidence": "high",
+  "badge": "verified",
+  "flags": [],
+  "ingestion_report": {
+   "dropped": [],
+   "cut_ratio": 0,
+   "truncated": [],
+   "attachments": 0,
+   "sent_tokens": 471,
+   "budget_tokens": 60000,
+   "overrides_used": 0
+  },
+  "model": "claude-opus-5-5",
+  "input_tokens": 985,
+  "output_tokens": 1392,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 5405,
+  "cost_usd": 0.0588,
+  "seconds": 13.77,
+  "fallback_used": false,
+  "offset_ms": 18123
+ },
+ "events": [
+  {
+   "stage": "submitted",
+   "message": "Submitted on time",
+   "level": "success",
+   "offset_ms": 725
+  },
+  {
+   "stage": "validated",
+   "message": "Checks passed: 5 of 5 queries run on the sample data",
+   "level": "success",
+   "offset_ms": 745
+  },
+  {
+   "stage": "ingest_started",
+   "message": "Reading your work",
+   "level": "info",
+   "offset_ms": 3958
+  },
+  {
+   "stage": "ingest_detail",
+   "message": "5 of 5 queries parsed",
+   "level": "success",
+   "offset_ms": 4031
+  },
+  {
+   "stage": "safety_started",
+   "message": "Running safety checks",
+   "level": "info",
+   "offset_ms": 4053
+  },
+  {
+   "stage": "safety_done",
+   "message": "Safety checks done · nothing found",
+   "level": "success",
+   "offset_ms": 4075
+  },
+  {
+   "stage": "ingest_done",
+   "message": "Your work was read. Ready for evaluation.",
+   "level": "success",
+   "offset_ms": 4119
+  },
+  {
+   "stage": "verify_started",
+   "message": "Running your queries on the sample database",
+   "level": "info",
+   "offset_ms": 4524
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q1 ✓",
+   "level": "success",
+   "offset_ms": 5103
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q2 × total_spend differs",
+   "level": "warning",
+   "offset_ms": 5132
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q3 ✓",
+   "level": "success",
+   "offset_ms": 5155
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q4 ✓",
+   "level": "success",
+   "offset_ms": 5179
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q5 ✓",
+   "level": "success",
+   "offset_ms": 5204
+  },
+  {
+   "stage": "verify_done",
+   "message": "Verified with code · 5 queries checked",
+   "level": "success",
+   "offset_ms": 5225
+  },
+  {
+   "stage": "ai_started",
+   "message": "AI evaluation started · scoring 4 criteria",
+   "level": "info",
+   "offset_ms": 5251
+  },
+  {
+   "stage": "ai_done",
+   "message": "AI draft ready",
+   "level": "success",
+   "offset_ms": 18185
+  }
+ ],
+ "files": []
+}

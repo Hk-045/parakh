@@ -1,4 +1,4 @@
-import { findTemplate } from '../assignments/templates.js';
+import { CHECKIN_GOOD as cg, CHECKIN_MISTAKES, findTemplate } from '../assignments/templates.js';
 
 /**
  * Student answer variants for the demo seed (CLAUDE.md §11). Each one is run ONCE through the real
@@ -61,6 +61,34 @@ export const VARIANTS: Variant[] = [
       "SELECT strftime('%Y-%m', order_date) AS month, ROUND(AVG(amount), 2) AS avg_order_value\nFROM orders\nWHERE order_date >= '2024-01-01' AND order_date < '2025-01-01'\nGROUP month;",
       good[3],
       'SELECT customer_name, SUM(amount) AS lifetime_revenue\nFROM orders\nGROUP BY customer_id\nORDER BY lifetime_revenue DESC\nLIMIT 3;',
+    ],
+  },
+
+  // SQL check-in (different questions on the same sales database, so a released check-in never leaks the open practice)
+  { key: 'sqlc-good', template: 'sql-sales-checkin', label: 'All five queries right', sql_answers: cg },
+  { key: 'sqlc-nofilter', template: 'sql-sales-checkin', label: 'Q2 misses the 2024 filter; Q4 hard to read', sql_answers: CHECKIN_MISTAKES },
+  {
+    key: 'sqlc-wrong-join',
+    template: 'sql-sales-checkin',
+    label: 'Q3 uses INNER JOIN (finds no region); Q4 keeps customers with no orders',
+    sql_answers: [
+      cg[0],
+      cg[1],
+      'SELECT r.region_name\nFROM regions r\nJOIN customers c ON c.region_id = r.region_id\nJOIN orders o ON o.customer_id = c.customer_id\nGROUP BY r.region_name\nHAVING COUNT(o.order_id) = 0;',
+      'SELECT c.customer_name, MIN(o.order_date) AS first_order_date\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.customer_id\nGROUP BY c.customer_id, c.customer_name;',
+      cg[4],
+    ],
+  },
+  {
+    key: 'sqlc-syntax',
+    template: 'sql-sales-checkin',
+    label: 'Q1 has a syntax error; Q5 returns region ids instead of names',
+    sql_answers: [
+      "SELECT strftime('%Y-%m', order_date) AS month, COUNT(*) AS order_count\nFROM orders\nWHERE order_date BETWEEN '2024-01-01' AND '2024-12-31'\nGROUP month\nORDER BY month;",
+      cg[1],
+      cg[2],
+      cg[3],
+      'SELECT c.region_id, ROUND(100.0 * SUM(o.amount) / (SELECT SUM(amount) FROM orders), 1) AS revenue_share_pct\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nGROUP BY c.region_id\nORDER BY revenue_share_pct DESC;',
     ],
   },
 

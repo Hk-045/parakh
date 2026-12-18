@@ -52,9 +52,9 @@ async function counts() {
 }
 
 function units() {
-  check('data source: all demo cohorts â†’ "demo" (badge shown)', dataSource([true, true]) === 'demo');
-  check('data source: real cohorts â†’ "real" (no badge)', dataSource([false, false]) === 'real');
-  check('data source: both â†’ "mixed"; none â†’ "none"', dataSource([true, false]) === 'mixed' && dataSource([]) === 'none');
+  check('data source: all demo cohorts → "demo" (badge shown)', dataSource([true, true]) === 'demo');
+  check('data source: real cohorts → "real" (no badge)', dataSource([false, false]) === 'real');
+  check('data source: both → "mixed"; none → "none"', dataSource([true, false]) === 'mixed' && dataSource([]) === 'none');
 }
 
 async function main() {
@@ -81,7 +81,7 @@ async function main() {
     check('reset makes 0 AI calls (two resets)', aiCalls === before, `${aiCalls - before} calls`);
     check('no jobs queued for the replayed submissions (nothing re-runs the pipeline)', c2.jobs === 0, `${c2.jobs}`);
     const diff = Object.keys(c1).filter((k) => (c1 as any)[k] !== (c2 as any)[k]);
-    check('seed is idempotent: the same counts after a second reset', diff.length === 0, diff.length ? diff.map((k) => `${k} ${(c1 as any)[k]}â†’${(c2 as any)[k]}`).join(', ') : JSON.stringify(c2));
+    check('seed is idempotent: the same counts after a second reset', diff.length === 0, diff.length ? diff.map((k) => `${k} ${(c1 as any)[k]}→${(c2 as any)[k]}`).join(', ') : JSON.stringify(c2));
     check('reset finishes within 30 seconds', r1.ms < 30_000 && r2.ms < 30_000, `${r1.ms} ms, ${r2.ms} ms`);
     check('seed volume: 4 cohorts, 8 assignments, 100+ submissions, releases, overrides, 3 concerns',
       c2.cohorts === 4 && c2.assignments === 8 && c2.submissions >= 100 && c2.released >= 60 && c2.overrides >= 20 && c2.concerns === 3, JSON.stringify(c2));
@@ -154,7 +154,7 @@ async function evidenceChecks() {
           const q = ((r.sql_answers ?? []) as { label: string; query: string }[]).find((a) => a.label === ev.question)?.query ?? '';
           const result = JSON.stringify(((r.checks?.sql?.results ?? []) as { label: string }[]).find((x) => x.label === ev.question) ?? {});
           const norm = (x: string) => x.replace(/\\n/g, ' ').replace(/[\s"'()\[\],]+/g, ' ').trim().toLowerCase();
-          const quote = norm(String(ev.quote).replace(/(\.\.\.|â€¦)\s*$/, ''));
+          const quote = norm(String(ev.quote).replace(/(\.\.\.|…)\s*$/, ''));
           if (!norm(q).includes(quote) && !norm(result).includes(quote) && !quoteParts(quote).every((p) => norm(result).includes(p))) {
             bad.push(`sql quote not in ${ev.question}: ${ev.quote}`);
           }
@@ -204,7 +204,7 @@ async function screenChecks() {
   const t = Object.fromEntries(await Promise.all(accounts.map(async (a) => [a, await token(`${a}@parakh.demo`)] as const)));
   const get = async (who: string, path: string) => {
     const r = await fetch(`${API}/api${path}`, { headers: { Authorization: `Bearer ${t[who]}` } });
-    if (r.status !== 200) throw new Error(`${who} GET ${path} â†’ ${r.status}`);
+    if (r.status !== 200) throw new Error(`${who} GET ${path} → ${r.status}`);
     return (await r.json()) as any;
   };
 
@@ -231,7 +231,7 @@ async function screenChecks() {
   const glance = await get('faculty.a', '/faculty/cohorts-glance');
   const da = (glance.items ?? []).find((c: any) => /Analytics/.test(c.name));
   const progress = await get('faculty.a', `/cohorts/${da?.id ?? cohorts.find((c: any) => c.domain === 'DA' && c.is_demo).id}/progress`);
-  check('Neha Rao: cohort progress grid is filled (students Ã— assignments with scores)', progress.students?.length >= 10 && progress.assignments?.length >= 3,
+  check('Neha Rao: cohort progress grid is filled (students × assignments with scores)', progress.students?.length >= 10 && progress.assignments?.length >= 3,
     `${progress.students?.length} students, ${progress.assignments?.length} assignments`);
 
   // Faculty B (Adfar Rasheed): Kabir Sethi's flagged submission first in the FSD queue.
@@ -242,7 +242,7 @@ async function screenChecks() {
     q2.items[0]?.student_name === 'Kabir Sethi' && q2.items[0].flags.some((f: any) => f.type === 'prompt_injection'), q2.items[0]?.student_name);
 
   // Harish Kumar: 3 released results (65-90%, none at 100%), two with the concern window open, one closed;
-  // the SQL result with Q4 âœ—; the SQL practice open and not submitted.
+  // the SQL result with one question ✗ (its own questions, not the practice's); the SQL practice open and not submitted.
   const s1 = await get('student1', '/student/assignments');
   const joins = s1.assignments.find((a: any) => a.title === 'Joins and GROUP BY practice');
   check('Harish Kumar: "Joins and GROUP BY practice" is open and not submitted', !!joins && !joins.latest && !joins.closed);
@@ -254,10 +254,16 @@ async function screenChecks() {
   const openWindows = details1.filter((d: any) => d.result?.concerns_open).length;
   check('Harish Kumar: 2 results with the concern window open, 1 closed', openWindows === 2 && details1.length - openWindows === 1, `${openWindows} open`);
   const sqlRes = details1.find((d: any) => d.result?.sql);
-  const q4 = sqlRes?.result.sql.results.find((r: any) => r.label === 'Q4');
-  check('Harish Kumar: SQL result about 6.5-8/10 with Q4 âœ— and "Improve next"',
-    !!sqlRes && q4?.status === 'mismatch' && sqlRes.result.total / sqlRes.result.max_total >= 0.65 && sqlRes.result.total / sqlRes.result.max_total <= 0.8 && sqlRes.result.improvements.length > 0,
-    sqlRes ? `${sqlRes.result.total}/${sqlRes.result.max_total}, Q4 ${q4?.status}` : 'no SQL result');
+  const failed = (sqlRes?.result.sql.results ?? []).filter((r: any) => r.status !== 'match').map((r: any) => r.label);
+  check('Harish Kumar: SQL result about 6.5-8/10 with one question ✗ and "Improve next"',
+    !!sqlRes && failed.length === 1 && sqlRes.result.total / sqlRes.result.max_total >= 0.65 && sqlRes.result.total / sqlRes.result.max_total <= 0.8 && sqlRes.result.improvements.length > 0,
+    sqlRes ? `${sqlRes.result.total}/${sqlRes.result.max_total}, ✗ ${failed.join(', ')}` : 'no SQL result');
+  // The released check-in must not hand out the open practice's answers (expected rows show after its deadline).
+  const sqlAssignmentQs = async (id: string) => ((await get('student1', `/student/assignments/${id}`)).questions ?? []).map((q: any) => q.prompt);
+  const checkinQs = await sqlAssignmentQs(sqlRes?.assignment_id ?? sqlRes?.submission?.assignment_id ?? res1.results.find((r: any) => r.submission_type === 'sql')?.assignment_id);
+  const practiceQs = await sqlAssignmentQs(joins.id);
+  check('SQL check-in asks different questions from the open practice (no answer leak)',
+    checkinQs.length === 5 && practiceQs.length === 5 && checkinQs.every((q: string) => !practiceQs.includes(q)), `${checkinQs.length} vs ${practiceQs.length}`);
   check('Harish Kumar: the Excel result keeps the typed-number point',
     details1.some((d: any) => (d.result?.checks ?? []).some((c: any) => /typed/i.test(`${c.label} ${c.detail}`) && c.status !== 'pass')));
   check('Harish Kumar: no random faculty edits on his results', details1.every((d: any) => d.result.criteria.every((c: any) => !c.adjusted)));

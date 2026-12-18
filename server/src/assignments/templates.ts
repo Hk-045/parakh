@@ -99,6 +99,34 @@ INSERT INTO orders (order_id, customer_id, order_date, amount) VALUES
   (119, 6, '2024-09-25', 230.00),
   (120, 3, '2025-01-10', 1810.00);`;
 
+/** Check-in database: the practice data plus a region and a customer with no orders (for the LEFT JOIN question). */
+const CHECKIN_SEED = `${SQL_SEED}
+
+INSERT INTO regions (region_id, region_name) VALUES
+  (5, 'Central');
+
+INSERT INTO customers (customer_id, customer_name, region_id, signup_date) VALUES
+  (9, 'Zenith Traders', 5, '2024-11-20');
+`;
+
+export const CHECKIN_GOOD = [
+  "SELECT strftime('%Y-%m', order_date) AS month, COUNT(*) AS order_count\nFROM orders\nWHERE order_date BETWEEN '2024-01-01' AND '2024-12-31'\nGROUP BY month\nORDER BY month;",
+  "SELECT c.customer_name, SUM(o.amount) AS total_spend\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.order_date BETWEEN '2024-01-01' AND '2024-12-31'\nGROUP BY c.customer_id, c.customer_name\nORDER BY total_spend DESC\nLIMIT 3;",
+  'SELECT r.region_name\nFROM regions r\nLEFT JOIN customers c ON c.region_id = r.region_id\nLEFT JOIN orders o ON o.customer_id = c.customer_id\nGROUP BY r.region_id, r.region_name\nHAVING COUNT(o.order_id) = 0;',
+  'SELECT c.customer_name, MIN(o.order_date) AS first_order_date\nFROM customers c\nJOIN orders o ON o.customer_id = c.customer_id\nGROUP BY c.customer_id, c.customer_name;',
+  'SELECT r.region_name,\n       ROUND(100.0 * SUM(o.amount) / (SELECT SUM(amount) FROM orders), 1) AS revenue_share_pct\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name\nORDER BY revenue_share_pct DESC;',
+];
+
+/** "Use sample answer" with a mistake: Q2 misses the 2024 filter (a 2025 order changes the top 3); Q4 is hard to read. */
+export const CHECKIN_MISTAKES = [
+  CHECKIN_GOOD[0],
+  // Mistake: no 2024 filter, so the January 2025 order is counted too.
+  'SELECT c.customer_name, SUM(o.amount) AS total_spend\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nGROUP BY c.customer_id, c.customer_name\nORDER BY total_spend DESC\nLIMIT 3;',
+  CHECKIN_GOOD[2],
+  'select customer_name, min(order_date) as first_order_date from customers c join orders o on o.customer_id = c.customer_id group by c.customer_id;',
+  CHECKIN_GOOD[4],
+];
+
 export const TEMPLATES: Template[] = [
   {
     id: 'sql-joins-groupby',
@@ -174,6 +202,62 @@ export const TEMPLATES: Template[] = [
           'SELECT c.customer_name, SUM(o.amount) AS lifetime_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nGROUP BY c.customer_id, c.customer_name\nORDER BY lifetime_revenue DESC\nLIMIT 3;',
         ],
       },
+    },
+  },
+  {
+    // A second SQL assignment on the same sales database (plus one region and one customer with no orders), with
+    // different questions, so a released check-in never shows the answers to the open joins practice.
+    id: 'sql-sales-checkin',
+    name: 'SQL: sales check-in',
+    summary: 'DA · SQL · 5 questions on a sales database · 10 marks',
+    draft: {
+      title: 'SQL check-in: sales by region and customer',
+      domain: 'DA',
+      submission_type: 'sql',
+      total_marks: 10,
+      problem_statement:
+        'Your manager wants a quick check on the sales database before the quarterly review. The database has three tables: regions, customers and orders. ' +
+        'Write one query for each question. Each query must run on its own and return exactly the columns asked for. Write queries in SQLite syntax.',
+      type_notes: 'Tables: regions(region_id, region_name), customers(customer_id, customer_name, region_id, signup_date), orders(order_id, customer_id, order_date, amount). Dates are ISO text (YYYY-MM-DD). Some regions and customers may have no orders.',
+      questions: [
+        {
+          prompt: 'Number of orders per month in 2024, oldest month first. Return month (YYYY-MM) and order_count.',
+          reference_query: CHECKIN_GOOD[0],
+          order_matters: true,
+        },
+        {
+          prompt: 'The top 3 customers by total spend in 2024. Return customer_name and total_spend, highest first.',
+          reference_query: CHECKIN_GOOD[1],
+          order_matters: true,
+        },
+        {
+          prompt: 'Regions that have no orders at all. Return region_name.',
+          reference_query: CHECKIN_GOOD[2],
+          order_matters: false,
+        },
+        {
+          prompt: "Each customer's first order date, for customers who have ordered. Return customer_name and first_order_date.",
+          reference_query: CHECKIN_GOOD[3],
+          order_matters: false,
+        },
+        {
+          prompt: 'Each region\'s share of total revenue as a percentage rounded to 1 decimal, highest first. Return region_name and revenue_share_pct.',
+          reference_query: CHECKIN_GOOD[4],
+          order_matters: true,
+        },
+      ],
+      rubric: [
+        { name: 'Query correctness', category: 'correctness', description: 'All outputs match the reference.', max_marks: 4, levels: lv(4, 2, 'All 5 outputs match.', '3 or 4 outputs match.') },
+        { name: 'Joins and filters', category: 'correctness', description: 'Right join type (LEFT JOIN where rows may be missing) and date filters.', max_marks: 2, levels: lv(2, 1, 'Every join and filter is right.', 'One join or filter is wrong.') },
+        { name: 'Aggregation logic', category: 'correctness', description: 'Right GROUP BY, HAVING, MIN and percentage maths.', max_marks: 2, levels: lv(2, 1, 'Every aggregation is right.', 'One aggregation is wrong.') },
+        { name: 'Readability', category: 'code_quality', description: 'Clear aliases, formatting and comments.', max_marks: 2, levels: lv(2, 1, 'Consistent aliases and layout.', 'Works but hard to read.') },
+      ],
+      sql_schema: SQL_SCHEMA,
+      sql_seed: CHECKIN_SEED,
+    },
+    samples: {
+      good: { sql_answers: CHECKIN_GOOD },
+      mistakes: { sql_answers: CHECKIN_MISTAKES },
     },
   },
   {

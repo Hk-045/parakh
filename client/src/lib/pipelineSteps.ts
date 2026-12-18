@@ -86,6 +86,22 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
     },
   ]
   const aiFinished = !!aiDone || draftReady
+  // Safety checks (prompt injection + secrets): ticked only from its own events. Students see only that
+  // their faculty will take a closer look; what was found stays with faculty until release.
+  const safetyDone = first('safety_done')
+  const safetyFlag = first('safety_flag')
+  defs.push({
+    key: 'safety',
+    label: 'Safety checks',
+    done: !!safetyDone,
+    started: !!first('safety_started'),
+    optional: true,
+    at: safetyDone?.created_at,
+    detail: safetyFlag ? safetyFlag.message : safetyDone ? 'Done' : undefined,
+    items: all('safety_detail').map((e) => e.message),
+    hint: aiFinished ? 'Not run for this submission' : 'Up next: a check for hidden instructions and committed keys',
+    runningText: 'Checking for hidden instructions and committed keys',
+  })
   if (VERIFIED_TYPES.includes(type)) {
     // Ticked only when the code check really ran (its own events). Until then it stays grey: never a false tick.
     defs.push({

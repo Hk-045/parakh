@@ -37,6 +37,8 @@ interface Detail {
   excel_check: ExcelCheckReport | null
   /** Repos, code, notebooks: static checks (code read the work, nothing was run) */
   static_check: StaticReport | null
+  /** Safety stage: possible prompt injection and committed secrets (masked) */
+  safety_check: SafetyReport | null
   notebook_cells: NotebookCell[] | null
   /** Dashboards: pictures of the pages the AI read (5-minute links) */
   pages: PagePicture[]
@@ -221,6 +223,7 @@ function PanelBody({ id }: { id: string }) {
               </div>
             )}
 
+            {d.safety_check && <SafetyFindings report={d.safety_check} />}
             {d.sql_check && <SqlChecks check={d.sql_check} />}
             {d.excel_check && <ExcelChecks report={d.excel_check} />}
             {d.static_check && <StaticChecks report={d.static_check} />}
@@ -832,6 +835,56 @@ function NotebookCells({ cells, report }: { cells: NotebookCell[]; report: Stati
               </li>
             ))}
           </ul>
+        </div>
+      )}
+    </section>
+  )
+}
+
+// ---- Safety stage: prompt injection + secrets ---------------------------------------------------------
+
+interface SafetyReport {
+  injection: { kind: 'phrase' | 'html_comment' | 'zero_width' | 'base64'; at: string; snippet: string }[]
+  secrets: { label: string; at: string; masked: string; advice: string }[]
+  zero_width_removed: number
+}
+
+/** Shown first: a possible prompt injection (with where and what) and any committed keys, masked. */
+function SafetyFindings({ report }: { report: SafetyReport }) {
+  const inj = report.injection
+  if (!inj.length && !report.secrets.length) return null
+  return (
+    <section className="flex flex-col gap-2" aria-label="Safety checks">
+      {inj.length > 0 && (
+        <div role="alert" className="flex flex-col gap-1.5 rounded-lg border border-status-warning-fg/30 bg-status-warning-bg px-3 py-2.5 text-sm text-status-warning-fg">
+          <span className="font-semibold">
+            Possible prompt injection: {inj[0].at}
+            {inj.length > 1 && ` and ${inj.length - 1} more`}
+          </span>
+          <ul className="flex flex-col gap-1">
+            {inj.slice(0, 5).map((i, k) => (
+              <li key={k} className="text-[13px] break-words">
+                <span className="font-medium">{i.at}:</span> <span className="font-mono text-xs">{i.snippet}</span>
+              </li>
+            ))}
+          </ul>
+          <span className="text-[13px]">The AI was told to ignore it and marked the work on its merits. No marks were changed: check the work and decide.</span>
+        </div>
+      )}
+      {report.secrets.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h3 className="text-[13px] font-semibold">Security findings</h3>
+          <ul className="rounded-lg border text-sm">
+            {report.secrets.map((x, k) => (
+              <li key={k} className="flex flex-col gap-0.5 border-t px-3 py-2 first:border-t-0">
+                <span>
+                  <span className="font-medium">{x.label}</span> <span className="text-meta">· {x.at}</span>
+                </span>
+                <span className="font-mono text-xs">{x.masked}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-meta">Values are masked before anything is stored or sent to the AI. The student sees the advice with the feedback after release.</p>
         </div>
       )}
     </section>

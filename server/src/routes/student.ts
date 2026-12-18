@@ -225,7 +225,7 @@ studentRouter.get('/student/assignments/:id/samples/:kind', async (req, res) => 
     const ext = sample.file.split('.').pop()!;
     const buf = await readFile(new URL(sample.file, SAMPLES_DIR));
     res.setHeader('Content-Type', KINDS[ext]?.mimes[0] ?? 'application/octet-stream');
-    res.setHeader('Content-Disposition', `attachment; filename="${sample.file}"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${sample.file.split('/').pop()}"`);
     return res.send(buf);
   }
   res.json({

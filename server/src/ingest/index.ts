@@ -8,6 +8,10 @@ import { ingestNotebook } from './notebook.js';
 import { ingestRepo, repoEventLines, type SampleOutput } from './repo.js';
 import { ingestSql } from './sql.js';
 import { addEvent, downloadSubmissionFile, IngestError } from './util.js';
+import { maskDeep, runSafety, safetyEventLines } from '../safety/index.js';
+
+/** What a student sees when the safety stage found something (the details are for faculty). */
+export const CLOSER_LOOK = 'Your faculty will take a closer look at this submission.';
 
 interface StoredFile {
   path: string;
@@ -97,15 +101,35 @@ export async function runIngest(submissionId: string): Promise<{ type: string; s
       throw new IngestError(`Unknown submission type "${s.type}".`, true);
   }
 
+  // Safety stage: scan for prompt injection and secrets, then mask, BEFORE anything is stored or sent.
+  const safety = runSafety(s.type, bundle, { sampleOutputs: s.sample_outputs ?? undefined, insights: s.type === 'dashboard' ? null : s.insights_text });
+  bundle = safety.bundle;
   const json = JSON.stringify(bundle);
   const size = Buffer.byteLength(json, 'utf8');
   const ms = Date.now() - started;
   await pool.query(
-    `insert into public.evidence_bundles (submission_id, type, bundle, size_bytes, ms) values ($1, $2, $3, $4, $5)
-     on conflict (submission_id) do update set type = excluded.type, bundle = excluded.bundle, size_bytes = excluded.size_bytes, ms = excluded.ms, created_at = now()`,
-    [s.id, s.type, json, size, ms],
+    `insert into public.evidence_bundles (submission_id, type, bundle, size_bytes, ms, checks) values ($1, $2, $3, $4, $5, jsonb_build_object('safety', $6::jsonb))
+     on conflict (submission_id) do update set type = excluded.type, bundle = excluded.bundle, size_bytes = excluded.size_bytes, ms = excluded.ms, created_at = now(),
+       checks = coalesce(public.evidence_bundles.checks, '{}'::jsonb) || jsonb_build_object('safety', $6::jsonb)`,
+    [s.id, s.type, json, size, ms, JSON.stringify(safety.report)],
   );
-  for (const l of lines) await addEvent(s.id, 'ingest_detail', l.text, l.level);
+  // The student's own text fields on the submission row are masked too (the raw secret is stored nowhere we control).
+  const maskedRow = maskDeep({ text_answer: s.text_answer, insights_text: s.insights_text, sql_answers: s.sql_answers, sample_outputs: s.sample_outputs });
+  if (JSON.stringify(maskedRow) !== JSON.stringify({ text_answer: s.text_answer, insights_text: s.insights_text, sql_answers: s.sql_answers, sample_outputs: s.sample_outputs })) {
+    await pool.query(`update public.submissions set text_answer = $2, insights_text = $3, sql_answers = $4, sample_outputs = $5 where id = $1`, [
+      s.id,
+      maskedRow.text_answer,
+      maskedRow.insights_text,
+      maskedRow.sql_answers === null ? null : JSON.stringify(maskedRow.sql_answers),
+      maskedRow.sample_outputs === null ? null : JSON.stringify(maskedRow.sample_outputs),
+    ]);
+  }
+  for (const l of lines) await addEvent(s.id, 'ingest_detail', maskDeep(l.text), l.level);
+  await addEvent(s.id, 'safety_started', 'Running safety checks');
+  for (const l of safetyEventLines(safety.report)) await addEvent(s.id, 'safety_detail', l, 'warning');
+  const found = safety.report.injection.length + safety.report.secrets.length;
+  if (found) await addEvent(s.id, 'safety_flag', CLOSER_LOOK, 'warning');
+  await addEvent(s.id, 'safety_done', found ? 'Safety checks done' : 'Safety checks done · nothing found', 'success');
   // The event and the status change land together, so a poll never sees one without the other.
   const db = await pool.connect();
   try {

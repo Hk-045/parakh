@@ -12,6 +12,7 @@ import type { Flag } from './schema.js';
 import { checkSqlAnswers, eventLine, type SqlCheckReport } from '../sql/compare.js';
 import { checkWorkbook, excelEventLine, excelFacts, type ExcelCheckReport } from '../excel/checks.js';
 import { runStaticChecks, staticEventLine, staticFacts, type StaticReport } from '../static/index.js';
+import { safetyFacts, type SafetyReport } from '../../safety/index.js';
 
 /**
  * The evaluation job (CLAUDE.md §9): one AI call per submission, then code checks on the answer.
@@ -284,6 +285,18 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     }
   }
 
+  // Safety stage results (from ingestion): injection is a flag for faculty, secrets are facts + feedback.
+  const safety: SafetyReport | null = s.checks?.safety ?? null;
+  if (safety?.injection.length) {
+    const first = safety.injection[0];
+    const more = safety.injection.length - 1;
+    codeFlags.push({
+      type: 'prompt_injection',
+      detail: `Possible prompt injection: ${first.at} (${first.snippet})${more ? ` and ${more} more` : ''}. The AI was told to ignore it; no marks were changed. Check the work yourself.`,
+      source: 'code',
+    });
+  }
+
   // Citations that point at something the code found wrong (for the disagreement check).
   const failedRefs: Record<string, string> = {};
   for (const c of excelCheck?.checks ?? []) {
@@ -329,13 +342,15 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     : staticCheck
     ? `Verified facts: none (nothing was run).\n\n${staticFacts(staticCheck)}`
     : 'Verified facts: none for this submission type yet. Judge from the work itself.';
+  const safetyBlock = safety ? safetyFacts(safety) : '';
+  const allFacts = safetyBlock ? `${safetyBlock}\n\n${facts}` : facts;
   const fewShot = overrides.length
     ? `Past faculty corrections on this assignment (follow the faculty's judgement in similar cases):\n${overrides
         .map((o: any) => `- ${o.name ?? 'criterion'}: AI gave ${o.ai_marks}/${o.max_marks}, faculty changed it to ${o.final_marks}. AI reason: "${o.ai_reason ?? ''}". Faculty note: "${o.faculty_note ?? ''}"`)
         .join('\n')}`
     : '';
   const user: Anthropic.Beta.BetaContentBlockParam[] = [
-    { type: 'text', text: facts },
+    { type: 'text', text: allFacts },
     ...attached,
     { type: 'text', text: `<submission>\n${rendered.text}\n</submission>` },
     ...(fewShot ? [{ type: 'text' as const, text: fewShot }] : []),
@@ -359,7 +374,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
       if (dupes.length) problems.push(`criteria marked twice: ${[...new Set(dupes)].join(', ')}`);
       return problems;
     },
-    mock: (attempt) => (mockOverride ? mockOverride({ rubric, index: rendered.index, attempt, facts, system: assignmentBlock(a, rubric, questions) }) : defaultMock(rubric, rendered.index, isVision)),
+    mock: (attempt) => (mockOverride ? mockOverride({ rubric, index: rendered.index, attempt, facts: allFacts, system: assignmentBlock(a, rubric, questions) }) : defaultMock(rubric, rendered.index, isVision)),
   });
 
   // Dashboards: code compares the KPI values the AI read with the expected values (not shown to students before release).
@@ -372,6 +387,8 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     }
   }
 
+  // Code already flagged the injection with file:line; the AI's own copy of the same flag would be a duplicate.
+  if (safety?.injection.length) data.flags = data.flags.filter((f) => f.type !== 'prompt_injection');
   const result = postprocess({
     ai: data,
     rubric,
@@ -387,6 +404,12 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     staticMissing: staticCheck ? staticCheck.checks.filter((c) => c.missing).map((c) => ({ label: c.label, detail: c.detail, topics: c.topics, refs: c.refs, check: c.label })) : undefined,
     vision: isVision ? { crossChecked: cross?.total ?? 0, allMatch: !!cross && cross.total > 0 && cross.matched === cross.total } : undefined,
   });
+  if (safety?.secrets.length) {
+    // Security findings reach the student with the feedback (after release); marks are not changed by code.
+    result.security = safety.secrets.map((x) => ({ label: x.label, at: x.at, masked: x.masked, advice: x.advice }));
+    const advice = [...new Set(safety.secrets.map((x) => x.advice))].slice(0, 2);
+    result.improvements = [...advice, ...result.improvements.filter((i) => !advice.includes(i))];
+  }
   if (staticCheck) result.static_checks = { total: staticCheck.total, passed: staticCheck.passed };
   if (isVision) {
     result.visuals = (data as AiVisionEvaluation).visuals ?? [];

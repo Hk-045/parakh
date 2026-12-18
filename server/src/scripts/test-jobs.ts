@@ -275,7 +275,7 @@ async function repoChecks() {
     'node_modules/x/index.js': 'nope',
     'package-lock.json': '{}',
     'public/logo.png': 'PNG',
-    '.env': 'OPENAI_API_KEY=sk-fake',
+    '.env': 'OPENAI_API_KEY=fake-but-long-value-1234',
     'server/routes/api.js': 'router.get("/")',
   };
   const tree = Object.entries(blobs).map(([path, text], i) => ({ path, type: 'blob', size: Buffer.byteLength(text), sha: `blob${i}` }));
@@ -291,7 +291,12 @@ async function repoChecks() {
   const paths = ev.files.map((f) => f.path);
   check('repo: reads only the locked commit (tree by SHA, blobs by SHA)', requested[0].includes(SHA) && requested.slice(1).every((p) => /\/git\/blobs\/blob\d+$/.test(p)) && !requested.some((p) => /main|master|HEAD/.test(p)));
   check('repo: README first, then manifests and entry files', paths[0] === 'README.md' && paths[1] === 'package.json' && paths.indexOf('src/index.js') < paths.indexOf('src/big.js'), paths.join(', '));
-  check('repo: node_modules, lock files, images and .env never read', !requested.some((p) => /blob(4|5|6|7)$/.test(p)) && ev.facts.env_files_committed.includes('.env'), JSON.stringify(ev.skipped.counts));
+  check('repo: node_modules, lock files and images never read', !requested.some((p) => /blob(4|5|6)$/.test(p)) && ev.facts.env_files_committed.includes('.env'), JSON.stringify(ev.skipped.counts));
+  check(
+    'repo: .env is read only to find secrets: never in the files, only the masked value is kept',
+    !paths.includes('.env') && ev.env_secrets?.[0]?.key === 'OPENAI_API_KEY' && ev.env_secrets[0].masked === '****1234' && !JSON.stringify(ev).includes('fake-but-long-value'),
+    JSON.stringify(ev.env_secrets),
+  );
   const bigFile = ev.files.find((f) => f.path === 'src/big.js')!;
   check('repo: a 156 KB file is cut at ~100 KB with line numbers', bigFile.truncated && Buffer.byteLength(bigFile.numbered) <= 102_400 + 12 * 9000 && bigFile.lines === 12_000, `${Buffer.byteLength(bigFile.numbered)} bytes`);
   check('repo: GenAI signals found (library + prompt line)', ev.genai.libraries.includes('openai') && ev.genai.prompt_snippets.some((p) => p.path === 'src/index.js' && p.line === 2), JSON.stringify(ev.genai));

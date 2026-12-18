@@ -116,4 +116,6 @@ export interface StoredResult {
   vision?: { pages_total: number; pages_sent: number };
   /** Repos, code, notebooks: how many static checks ran (read, not run). Badge stays ai_read. */
   static_checks?: { total: number; passed: number };
+  /** Secrets found by code (masked), with advice for the student */
+  security?: { label: string; at: string; masked: string; advice: string }[];
 }

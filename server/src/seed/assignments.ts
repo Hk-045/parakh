@@ -14,6 +14,7 @@ const DEMO_ASSIGNMENTS: { template: string; faculty: string; cohorts: CohortKey[
   { template: 'dashboard-sales-powerbi', faculty: 'faculty.a@parakh.demo', cohorts: ['ioi_da'], dueInDays: 4 },
   { template: 'notebook-churn', faculty: 'faculty.a@parakh.demo', cohorts: ['ioi_ds'], dueInDays: 5 },
   { template: 'github-fsd-crud', faculty: 'faculty.b@parakh.demo', cohorts: ['skills_fsd'], dueInDays: 6 },
+  { template: 'code-llm-summariser', faculty: 'faculty.b@parakh.demo', cohorts: ['skills_genai'], dueInDays: 7 },
 ];
 
 export async function seedDemoAssignments(db: PoolClient, idByEmail: Map<string, string>, cohortIds: Record<CohortKey, string>) {

@@ -1,6 +1,6 @@
 import { gh, type RepoRef } from '../submissions/github.js';
 import { checkDeployedUrl, type DeployedCheck } from './deployed.js';
-import { collectFiles, genAiSignals, IngestError, type EvidenceFile, type GenAiSignals, type SkipReason } from './util.js';
+import { collectFiles, genAiSignals, IngestError, readEnvSecrets, type EnvSecret, type EvidenceFile, type GenAiSignals, type SkipReason } from './util.js';
 
 /**
  * Repo ingestion (CLAUDE.md §8): read ONLY the commit locked at submit time, through the GitHub
@@ -32,6 +32,8 @@ export interface RepoEvidence {
   genai: GenAiSignals;
   deployed: DeployedCheck | null;
   sample_outputs: SampleOutput[];
+  /** Secret-looking values in committed .env files, masked (the files are never read into the bundle) */
+  env_secrets: EnvSecret[];
   summary: string;
 }
 
@@ -101,6 +103,7 @@ export async function ingestRepo(
     genai: genAiSignals(texts),
     deployed,
     sample_outputs: opts.sampleOutputs ?? [],
+    env_secrets: await readEnvSecrets(skipped, read),
     summary: '',
   };
   const ignored = skipped.length;

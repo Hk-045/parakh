@@ -52,7 +52,7 @@ submissionLiveRouter.get('/submissions/:id/events', requireAuth, async (req, res
   const student = req.user!.role === 'student';
   // Per-question check results (Q1 ✓ / Q4 ×) stay with faculty until release: resubmitting is
   // allowed, and the ticks would let a student guess the expected answer.
-  const HIDDEN = ['verify_detail', 'crosscheck_detail', 'static_detail'];
+  const HIDDEN = ['verify_detail', 'crosscheck_detail', 'static_detail', 'safety_detail'];
   const visible = student && s.status !== 'released' ? rows.filter((e) => !HIDDEN.includes(e.stage)) : rows;
   res.json({
     status: s.status,
@@ -105,6 +105,8 @@ submissionLiveRouter.get('/faculty/submissions/:id', requireAuth, requireRole('f
     sql_check: checks?.sql ?? null,
     excel_check: checks?.excel ?? null,
     static_check: checks?.static ?? null,
+    // Safety stage: possible prompt injection (file:line + snippet) and secrets (masked values only).
+    safety_check: checks?.safety ?? null,
     // Notebooks: the cell list for the faculty panel (first lines only; cells flagged by static checks are highlighted there).
     notebook_cells:
       bundle_type === 'notebook'

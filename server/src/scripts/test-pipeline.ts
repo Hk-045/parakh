@@ -86,27 +86,33 @@ async function stepChecks() {
   const nbSteps = buildPipeline('notebook', 'submitted', base).steps.map((s) => s.key).join();
   const label = (type: Parameters<typeof buildPipeline>[0]) => buildPipeline(type, 'submitted', base).steps.find((s) => s.key === 'verified')?.label
   check(
-    'steps: "Verified with code" only for SQL and Excel; "Checked with code" (static) for notebook, repo and code; no safety step yet',
-    label('sql') === 'Verified with code' && label('excel') === 'Verified with code' && label('notebook') === 'Checked with code' && label('github') === 'Checked with code' && label('code') === 'Checked with code' && !sqlSteps.includes('safety'),
+    'steps: "Verified with code" only for SQL and Excel; "Checked with code" (static) for notebook, repo and code; "Safety checks" right after Reading for every type',
+    label('sql') === 'Verified with code' && label('excel') === 'Verified with code' && label('notebook') === 'Checked with code' && label('github') === 'Checked with code' && label('code') === 'Checked with code' && sqlSteps.includes('reading,safety,') && nbSteps.includes('reading,safety,'),
     `${sqlSteps} | ${nbSteps}`,
   );
   const nbDone = buildPipeline('notebook', 'evaluating', [...base, ev(3, 'ingest_started'), ev(4, 'ingest_done'), ev(5, 'static_started'), ev(6, 'static_done', 'Checked with code · 10 static checks'), ev(7, 'ai_started')]).steps.find((s) => s.key === 'verified')!
   check('steps: notebook static step done from its own events: "10 static checks · We read your notebook; we don\'t run it."', nbDone.state === 'done' && nbDone.detail === "10 static checks · We read your notebook; we don't run it.", nbDone.detail)
-  const ready = buildPipeline('sql', 'ready_for_evaluation', [...base, ev(3, 'ingest_started'), ev(4, 'ingest_detail', '5 of 5 queries parsed'), ev(5, 'ingest_done')]);
-  const after = ready.steps.slice(3);
-  check('steps: ready for evaluation stops after Reading; nothing later is done', doneKeys(ready).join() === 'submitted,validated,reading' && ready.phase === 'waiting');
+  const ready = buildPipeline('sql', 'ready_for_evaluation', [...base, ev(3, 'ingest_started'), ev(4, 'ingest_detail', '5 of 5 queries parsed'), ev(5, 'safety_started'), ev(6, 'safety_done', 'Safety checks done · nothing found'), ev(7, 'ingest_done')]);
+  const after = ready.steps.slice(4);
+  check('steps: ready for evaluation stops after Reading; nothing later is done', doneKeys(ready).join() === 'submitted,validated,reading,safety' && ready.phase === 'waiting');
   const aiStep = ready.steps.find((s) => s.key === 'ai')!;
   check('steps: AI evaluation says "Waiting for AI evaluation", the rest are upcoming (Verified grey, "Up next")', aiStep.state === 'waiting' && /Waiting for AI evaluation/.test(aiStep.detail ?? '') && after.filter((s) => s !== aiStep).every((s) => s.state === 'upcoming') && after[0].key === 'verified' && /^Up next/.test(after[0].detail ?? ''));
   check('steps: ingest details are shown on Reading', ready.steps[2].items?.[0] === '5 of 5 queries parsed');
+  check('steps: Safety checks shows "Done" when nothing was found', ready.steps.find((s) => s.key === 'safety')?.detail === 'Done', ready.steps.find((s) => s.key === 'safety')?.detail);
+  const flaggedP = buildPipeline('github', 'ai_draft_ready', [...base, ev(3, 'ingest_started'), ev(4, 'safety_started'), ev(5, 'safety_flag', 'Your faculty will take a closer look at this submission.'), ev(6, 'safety_done', 'Safety checks done'), ev(7, 'ingest_done'), ev(8, 'ai_done')]);
+  const sf = flaggedP.steps.find((s) => s.key === 'safety')!;
+  check('steps: a flagged submission shows only the closer-look line on Safety checks', sf.state === 'done' && sf.detail === 'Your faculty will take a closer look at this submission.' && !(sf.items ?? []).length, sf.detail);
+  const sp = (p: Pipe) => p.steps.map((s) => s.key);
+  check('steps: "Step X of N" counts the safety step (sql 9 steps)', sp(buildPipeline('sql', 'submitted', base)).length === 9, sp(buildPipeline('sql', 'submitted', base)).join());
   const failed = buildPipeline('excel', 'needs_manual_review', [...base, ev(3, 'ingest_started'), ev(4, 'ingest_failed', 'x')]);
   check('steps: manual review stops on Reading, later steps upcoming', failed.phase === 'stopped' && failed.steps[2].state === 'stopped' && failed.steps.slice(3).every((s) => s.state === 'upcoming'));
-  const released = buildPipeline('notebook', 'released', [...base, ev(3, 'static_started'), ev(4, 'static_done', 'Checked with code · 10 static checks')]);
+  const released = buildPipeline('notebook', 'released', [...base, ev(5, 'safety_done'), ev(3, 'static_started'), ev(4, 'static_done', 'Checked with code · 10 static checks')]);
   check('steps: released → all done', released.phase === 'done' && released.steps.every((s) => s.state === 'done'));
   const releasedNoChecks = buildPipeline('notebook', 'released', base);
   check('steps: released without static-check events → that step is never ticked', releasedNoChecks.phase === 'done' && releasedNoChecks.steps.find((s) => s.key === 'verified')?.state !== 'done');
 
   // "Verified with code" never shows a false tick (no code-check engine has run yet).
-  const read = [...base, ev(3, 'ingest_started'), ev(4, 'ingest_done')];
+  const read = [...base, ev(3, 'ingest_started'), ev(8, 'safety_started'), ev(9, 'safety_done', 'Safety checks done · nothing found'), ev(4, 'ingest_done')];
   const verified = (p: Pipe) => p.steps.find((s) => s.key === 'verified')!;
   const evaluating = buildPipeline('sql', 'evaluating', [...read, ev(5, 'ai_started', 'AI evaluation started · scoring 4 criteria')]);
   check('steps: while the AI evaluates, Verified is grey "Up next…" and AI evaluation runs', verified(evaluating).state === 'upcoming' && /^Up next: your answers are compared with the expected results/.test(verified(evaluating).detail ?? '') && evaluating.steps.find((s) => s.key === 'ai')?.state === 'running' && evaluating.phase === 'running');

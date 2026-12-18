@@ -1,4 +1,5 @@
 import { pool } from '../lib/db.js';
+import { scanEnvFile } from '../safety/secrets.js';
 import { supabaseAdmin } from '../lib/supabase.js';
 import { SUBMISSION_BUCKET } from '../lib/storage.js';
 
@@ -141,6 +142,32 @@ export function genAiSignals(files: { path: string; text: string }[]): GenAiSign
     }
   }
   return { libraries: [...libs].sort(), files_with_llm_calls: [...callers].sort(), prompt_snippets: snippets };
+}
+
+export interface EnvSecret {
+  path: string;
+  line: number;
+  key: string;
+  masked: string;
+  label: string;
+}
+
+/**
+ * Committed .env files (skipped as "secrets file"): read only to record their secret-looking values,
+ * masked. The file itself never goes into the evidence bundle or to the AI.
+ */
+export async function readEnvSecrets(skipped: { path: string; reason: SkipReason }[], read: (path: string) => Promise<Buffer>): Promise<EnvSecret[]> {
+  const out: EnvSecret[] = [];
+  for (const s of skipped.filter((x) => x.reason === 'secrets file').slice(0, 5)) {
+    try {
+      const buf = await read(s.path);
+      if (buf.length > 20_000 || buf.subarray(0, 2000).includes(0)) continue;
+      for (const f of scanEnvFile(buf.toString('utf8'))) out.push({ path: s.path, ...f });
+    } catch {
+      // unreadable: the .env is still reported as committed
+    }
+  }
+  return out.slice(0, 30);
 }
 
 /** Reads a list of candidate files under a total budget, best first (8 reads at a time). */

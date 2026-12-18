@@ -377,6 +377,41 @@ export const TEMPLATES: Template[] = [
       mistakes: { github_url: SAMPLE_REPO('genai-pdf-chat'), sample_outputs: RAG_PAIRS.slice(0, 1) },
     },
   },
+  {
+    id: 'code-llm-summariser',
+    name: 'Code: LLM summariser script',
+    summary: 'GenAI · .zip or .js upload · 30 marks',
+    draft: {
+      title: 'Command-line document summariser with an LLM',
+      domain: 'GenAI',
+      submission_type: 'code',
+      total_marks: 30,
+      problem_statement:
+        'Write a small Node.js or Python command-line tool that reads a text file and prints a three-bullet summary using an LLM API. ' +
+        'Keep the prompt in its own file, handle errors (missing file, API errors, rate limits) and never commit API keys. Upload the project as a .zip.',
+      type_notes:
+        'Expected: the API key read from an environment variable (.env.example only, .env in .gitignore), a clear system prompt that treats the document as data, ' +
+        'max_tokens set, retries or a timeout on the API call, input length capped, and a README with run steps.',
+      questions: [
+        { prompt: 'Read a text file from the command line and cap its length.', reference_query: '', order_matters: false },
+        { prompt: 'Call the LLM with a clear prompt kept in its own file; print three bullets.', reference_query: '', order_matters: false },
+        { prompt: 'Handle errors and keep keys out of the code (environment variables).', reference_query: '', order_matters: false },
+      ],
+      rubric: [
+        { name: 'Working logic', description: 'Reads the file, caps the input, calls the API and prints the summary.', max_marks: 8, levels: lv(8, 4, 'Complete and correct.', 'Partly working.') },
+        { name: 'Prompt design', description: 'Clear system prompt in its own file; the document is treated as data.', max_marks: 6, levels: lv(6, 3, 'Clear and grounded.', 'Vague or mixed into code.') },
+        { name: 'Error handling', description: 'Missing file, API errors and rate limits handled; max_tokens and retries or a timeout set.', max_marks: 6, levels: lv(6, 3, 'All handled.', 'Some failures unhandled.') },
+        { name: 'Secrets and configuration', description: 'No hardcoded secrets: keys from environment variables, .env.example only, .env in .gitignore.', max_marks: 5, levels: lv(5, 2.5, 'No secrets in the code.', 'A key or .env committed.') },
+        { name: 'README and run steps', description: 'README explains setup and how to run it.', max_marks: 5, levels: lv(5, 2.5, 'Clear run steps.', 'Incomplete.') },
+      ],
+      sql_schema: '',
+      sql_seed: '',
+    },
+    samples: {
+      good: { file: 'code/llm-summariser-good.zip' },
+      mistakes: { file: 'code/llm-summariser-with-secrets.zip' },
+    },
+  },
 ];
 
 export const findTemplate = (id: string) => TEMPLATES.find((t) => t.id === id);

@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { unsafeZipPath, zipEntryName, ZIP_MAX_BYTES, ZIP_MAX_FILES } from '../submissions/checks.js';
-import { collectFiles, genAiSignals, IngestError, numberLines, type EvidenceFile, type GenAiSignals, type SkipReason } from './util.js';
+import { collectFiles, genAiSignals, IngestError, numberLines, readEnvSecrets, type EnvSecret, type EvidenceFile, type GenAiSignals, type SkipReason } from './util.js';
 
 /**
  * Code uploads (.py/.js files, a .zip, or pasted code) become the same kind of digest as a repo.
@@ -12,6 +12,7 @@ export interface CodeEvidence {
   sources: { name: string; kind: 'file' | 'zip' | 'pasted'; entries?: number }[];
   files: EvidenceFile[];
   skipped: { counts: Partial<Record<SkipReason, number>>; sample: { path: string; reason: SkipReason }[] };
+  env_secrets: EnvSecret[];
   genai: GenAiSignals;
   summary: string;
 }
@@ -115,6 +116,7 @@ export async function ingestCode(uploads: { name: string; buffer: Buffer }[], pa
     files,
     skipped: { counts, sample: fromZip.skipped.filter((s) => s.reason !== 'ignored folder').slice(0, 30) },
     genai: genAiSignals([...direct, ...fromZip.texts]),
+    env_secrets: await readEnvSecrets(fromZip.skipped, (path) => readCapped(zipEntries.get(path)!, 20_000)),
     summary: `${files.length} of ${total} files read` + (fromZip.skipped.length ? `, ${fromZip.skipped.length} skipped` : ''),
   };
 }

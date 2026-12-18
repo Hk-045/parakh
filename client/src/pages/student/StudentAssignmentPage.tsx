@@ -53,7 +53,7 @@ export default function StudentAssignmentPage() {
 type SampleKind = 'good' | 'mistakes' | 'screenshot'
 const SAMPLE_LABEL: Record<SampleKind, string> = { good: 'Good answer', mistakes: 'Answer with mistakes', screenshot: 'Screenshot (PNG)' }
 const SAMPLE_FILE: Record<SampleKind, string> = { good: 'good-answer', mistakes: 'with-mistakes', screenshot: 'screenshot' }
-const MIME_EXT: Record<string, string> = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg' }
+const MIME_EXT: Record<string, string> = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'application/zip': 'zip' }
 
 function AssignmentView({ a, back }: { a: StudentAssignment; back: React.ReactNode }) {
   const offset = useMemo(() => new Date(a.server_time).getTime() - Date.now(), [a.server_time])

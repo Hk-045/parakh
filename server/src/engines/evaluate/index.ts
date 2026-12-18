@@ -1,4 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
+import { notifyBudgetPaused, notifyFlagged } from '../../lib/notify.js';
 import { env } from '../../env.js';
 import { pool } from '../../lib/db.js';
 import { generateStructured, spentToday, type AiMeta } from '../../lib/ai.js';
@@ -205,7 +206,10 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
       `select 1 from public.evaluation_events where submission_id = $1 and stage = 'eval_paused' and created_at > now() - interval '6 hours'`,
       [s.id],
     );
-    if (!rowCount) await event(s.id, 'eval_paused', PAUSED_MESSAGE, 'warning');
+    if (!rowCount) {
+      await event(s.id, 'eval_paused', PAUSED_MESSAGE, 'warning');
+      await notifyBudgetPaused(s.id);
+    }
     console.warn(`[evaluate] budget reached ($${spent.toFixed(2)} of $${budget}); ${s.id} waits`);
     throw new DeferJob('daily AI budget reached', BUDGET_RETRY_MS);
   }
@@ -467,6 +471,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   } finally {
     db.release();
   }
+  await notifyFlagged(s.id, result.flags.length);
   console.log(
     `[evaluate] ${s.id} ${s.type}: ${result.total}/${result.max_total} (${result.confidence}) in ${seconds}s · $${meta.usd.toFixed(4)} · cache read ${meta.cache_read_input_tokens}`,
   );

@@ -1,9 +1,12 @@
 import { createContext, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { Check, LogOut, Menu } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
 import { NAV } from '@/lib/nav'
 import PersonaSwitcher from '@/components/PersonaSwitcher'
+import NotificationBell from '@/components/NotificationBell'
+import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -30,6 +33,14 @@ function SidebarContent({ compact, onNavigate }: { compact?: boolean; onNavigate
   const { me, signOut } = useAuth()
   const navigate = useNavigate()
   const profile = me!.profile
+  // Live to-do counts for nav pills (only from the API; never a placeholder).
+  const concerns = useQuery({
+    queryKey: ['faculty', 'concerns', 'summary'],
+    queryFn: () => api<{ open_count: number }>('/faculty/concerns/summary'),
+    enabled: profile.role === 'faculty',
+    refetchInterval: 30_000,
+  })
+  const counts: Record<string, number | undefined> = { '/faculty/concerns': concerns.data?.open_count }
 
   async function onSignOut() {
     await signOut()
@@ -40,7 +51,8 @@ function SidebarContent({ compact, onNavigate }: { compact?: boolean; onNavigate
     <div className={cn('flex h-full flex-col bg-sidebar py-5', compact ? 'px-2' : 'px-3.5')}>
       <Logo compact={compact} />
       <nav aria-label="Main" className="flex flex-1 flex-col gap-1">
-        {NAV[profile.role].map(({ to, label, icon: Icon, end, count }) => {
+        {NAV[profile.role].map(({ to, label, icon: Icon, end, count: staticCount }) => {
+          const count = counts[to] ?? staticCount
           const link = (
             <NavLink
               key={to}
@@ -130,6 +142,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             <Menu className="size-5" />
           </Button>
           <div ref={setSlot} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3" />
+          <NotificationBell />
           <PersonaSwitcher />
         </header>
         <HeaderSlotContext.Provider value={slot}>

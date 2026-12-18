@@ -166,6 +166,24 @@ export interface StudentResult {
   checks: ResultCheck[] | null
   checks_title: string | null
   security: { label: string; at: string; masked: string; advice: string }[]
+  /** Inside the concern window (release + 7 days by default) */
+  concerns_open: boolean
+  concern_min_chars: number
+  concern_reply_hint: string | null
+  /** criterion_id null = an overall concern */
+  concerns: StudentConcern[]
+}
+
+export interface StudentConcern {
+  id: string
+  criterion_id: string | null
+  status: 'open' | 'in_review' | 'resolved'
+  created_at: string
+  resolved_at: string | null
+  faculty_reply: string | null
+  marks_changed: boolean
+  marks_before: number | null
+  marks_after: number | null
 }
 
 export interface ResultListItem {

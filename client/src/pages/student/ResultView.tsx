@@ -1,9 +1,15 @@
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { Loader2, Paperclip } from 'lucide-react'
+import { api } from '@/lib/api'
+import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 import { ShieldAlert } from 'lucide-react'
 import StatusBadge from '@/components/StatusBadge'
 import CheckBadge from '@/components/CheckBadge'
 import { cn } from '@/lib/utils'
-import { formatWhen, type Receipt, type ResultEvidence, type StudentResult } from '@/lib/student'
+import { formatWhen, type Receipt, type ResultEvidence, type StudentConcern, type StudentResult } from '@/lib/student'
 import { MiniTable, evidenceLabel, fmt } from '../faculty/SubmissionPanel'
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
@@ -20,6 +26,9 @@ const initials = (name: string) =>
 export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
   const late = r.penalty_pct > 0
   const by = r.released_by_name
+  const [form, setForm] = useState<string | null>(null) // criterion id, or 'overall'
+  const latest = (cid: string | null) => [...r.concerns].reverse().find((c) => c.criterion_id === cid)
+  const canRaise = (cid: string | null) => r.concerns_open && !r.concerns.some((c) => c.criterion_id === cid && c.status !== 'resolved')
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
       {/* Score */}
@@ -64,7 +73,13 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
       <section className="rounded-xl border bg-card" aria-label="Marks by criterion">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5 sm:px-6">
           <h2 className="text-[15px] font-semibold">Marks by criterion</h2>
-          <span className="text-meta">Every mark has a reason and the evidence it is based on.</span>
+          <span className="text-meta">
+            {r.concerns_close_at
+              ? r.concerns_open
+                ? `Concerns open until ${day(r.concerns_close_at)}`
+                : `Concerns closed on ${day(r.concerns_close_at)}`
+              : 'Every mark has a reason and the evidence it is based on.'}
+          </span>
         </div>
         <ol>
           {r.criteria.map((c) => (
@@ -90,8 +105,22 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
                 </p>
               )}
               {c.evidence.length > 0 && <EvidenceLine evidence={c.evidence} />}
+              <ConcernSlot
+                concern={latest(c.criterion_id)}
+                canRaise={canRaise(c.criterion_id)}
+                open={form === c.criterion_id}
+                onOpen={() => setForm(form === c.criterion_id ? null : c.criterion_id)}
+              />
+              {form === c.criterion_id && <ConcernForm submissionId={s.id} criterionId={c.criterion_id} name={c.name} r={r} onDone={() => setForm(null)} />}
             </li>
           ))}
+          <li className="flex flex-col gap-1.5 border-t px-5 py-4 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[13px] text-muted-foreground">Something else, or about the result as a whole?</span>
+            </div>
+            <ConcernSlot concern={latest(null)} canRaise={canRaise(null)} open={form === 'overall'} onOpen={() => setForm(form === 'overall' ? null : 'overall')} overall />
+            {form === 'overall' && <ConcernForm submissionId={s.id} criterionId={null} name="the overall result" r={r} onDone={() => setForm(null)} />}
+          </li>
         </ol>
       </section>
 
@@ -243,5 +272,107 @@ function ChecksList({ title, checks, deadline, kpi }: { title: string; checks: {
       </ul>
       {kpi && Date.now() < new Date(deadline).getTime() && <p className="text-meta">The expected values open after the deadline ({formatWhen(deadline)}).</p>}
     </section>
+  )
+}
+
+/** Under a criterion: the concern's status and reply, or the "Raise concern" button. */
+function ConcernSlot({ concern, canRaise, open, onOpen, overall }: { concern?: StudentConcern; canRaise: boolean; open: boolean; onOpen: () => void; overall?: boolean }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      {concern && concern.status !== 'resolved' && (
+        <p className="text-[13px] text-muted-foreground">
+          <StatusBadge label={concern.status === 'in_review' ? `Concern in review · sent ${day(concern.created_at)}` : `Concern sent · ${day(concern.created_at)}`} tone="neutral" />
+        </p>
+      )}
+      {concern && concern.status === 'resolved' && (
+        <div className="flex flex-col gap-1 rounded-lg border px-3 py-2 text-[13px]">
+          <span className="font-semibold">
+            {concern.marks_changed && concern.marks_before !== null && concern.marks_after !== null
+              ? `Marks changed ${fmt(concern.marks_before)} → ${fmt(concern.marks_after)}`
+              : 'Marks kept'}
+            <span className="font-normal text-muted-foreground"> · answered {day(concern.resolved_at!)}</span>
+          </span>
+          {concern.faculty_reply && <span className="leading-relaxed whitespace-pre-line">{concern.faculty_reply}</span>}
+        </div>
+      )}
+      {canRaise && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onOpen}
+          className={cn(
+            'self-start rounded-lg px-3 py-1.5 text-[13px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+            open ? 'border border-foreground font-semibold' : 'font-medium text-[#475249] hover:bg-muted',
+          )}
+        >
+          {overall ? 'Raise an overall concern' : 'Raise concern'} {open ? '▴' : ''}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function ConcernForm({ submissionId, criterionId, name, r, onDone }: { submissionId: string; criterionId: string | null; name: string; r: StudentResult; onDone: () => void }) {
+  const qc = useQueryClient()
+  const [message, setMessage] = useState('')
+  const [extra, setExtra] = useState(false)
+  const [link, setLink] = useState('')
+  const [file, setFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const short = message.trim().length < r.concern_min_chars
+  const id = `concern-${criterionId ?? 'overall'}`
+
+  async function send() {
+    if (busy || short) return
+    setBusy(true)
+    try {
+      const fd = new FormData()
+      if (criterionId) fd.append('criterion_id', criterionId)
+      fd.append('message', message.trim())
+      if (link.trim()) fd.append('link', link.trim())
+      if (file) fd.append('file', file)
+      await api(`/student/submissions/${submissionId}/concerns`, { method: 'POST', body: fd })
+      toast.success('Concern sent to your faculty')
+      await qc.invalidateQueries({ queryKey: ['student', 'submission', submissionId] })
+      onDone()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't send the concern. Try again.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-1 flex flex-col gap-2.5 rounded-[10px] border border-[#C9D3CB] bg-background p-4">
+      <span className="font-semibold">Raise a concern on {name}</span>
+      <label htmlFor={id} className="text-[13px] text-[#34403A]">
+        What do you think was missed?
+      </label>
+      <Textarea id={id} rows={3} value={message} maxLength={2000} onChange={(e) => setMessage(e.target.value)} className="bg-card" />
+      <span className="text-meta">{short ? `At least ${r.concern_min_chars} characters (${message.trim().length} so far). Point to the line, cell or query you mean.` : 'Your faculty sees your work and the original reason next to this.'}</span>
+      {extra && (
+        <div className="flex flex-col gap-2 text-[13px]">
+          <label className="flex flex-col gap-1">
+            Link (optional)
+            <input type="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" className="h-9 rounded-md border bg-card px-2.5 text-sm" />
+          </label>
+          <label className="flex flex-col gap-1">
+            File (optional: PDF, PNG, JPG or TXT, up to 5 MB)
+            <input type="file" accept=".pdf,.png,.jpg,.jpeg,.txt" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
+          </label>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2.5">
+        {!extra && (
+          <Button type="button" variant="outline" size="sm" onClick={() => setExtra(true)}>
+            <Paperclip className="size-3.5" /> Attach a file or link
+          </Button>
+        )}
+        <Button type="button" size="sm" onClick={send} disabled={busy || short}>
+          {busy && <Loader2 className="size-3.5 animate-spin" />} Send to faculty
+        </Button>
+        {r.concern_reply_hint && <span className="text-meta">{r.concern_reply_hint}</span>}
+      </div>
+    </div>
   )
 }

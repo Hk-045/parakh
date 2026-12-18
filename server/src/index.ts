@@ -8,6 +8,8 @@ import { studentRouter } from './routes/student.js';
 import { submissionFilesRouter } from './routes/submissionFiles.js';
 import { submissionLiveRouter } from './routes/submissionLive.js';
 import { reviewRouter } from './routes/review.js';
+import { concernsRouter } from './routes/concerns.js';
+import { notificationsRouter } from './routes/notifications.js';
 import { evaluateHandler, ingestHandler, startWorker } from './jobs/worker.js';
 
 const app = express();
@@ -26,6 +28,8 @@ app.use('/api', studentRouter);
 app.use('/api', submissionFilesRouter);
 app.use('/api', submissionLiveRouter);
 app.use('/api', reviewRouter);
+app.use('/api', concernsRouter);
+app.use('/api', notificationsRouter);
 
 // Unknown API routes
 app.use('/api', (req, res) => {

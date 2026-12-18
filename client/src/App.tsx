@@ -13,6 +13,7 @@ import StudentHome from '@/pages/student/StudentHome'
 import StudentAssignmentPage from '@/pages/student/StudentAssignmentPage'
 import SubmissionReceiptPage from '@/pages/student/SubmissionReceiptPage'
 import StudentResultsPage from '@/pages/student/StudentResultsPage'
+import ConcernsPage from '@/pages/faculty/ConcernsPage'
 import HeadHome from '@/pages/head/HeadHome'
 
 export default function App() {
@@ -31,6 +32,8 @@ export default function App() {
         <Route path="assignments/new" element={<AssignmentEditorPage />} />
         <Route path="assignments/:id" element={<AssignmentEditorPage />} />
         <Route path="review/:assignmentId" element={<ReviewWorkspace />} />
+        <Route path="concerns" element={<ConcernsPage />} />
+        <Route path="concerns/:id" element={<ConcernsPage />} />
       </Route>
       <Route path="/student" element={<RequireRole role="student" />}>
         <Route index element={<StudentHome />} />

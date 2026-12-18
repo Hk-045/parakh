@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { env } from '../env.js';
 import { studentSafe } from './submissionLive.js';
+import { concernsForResult, replyHint, MIN_CONCERN_CHARS } from './concerns.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { getVisibleCohortIds } from '../middleware/roles.js';
 import { findTemplate } from '../assignments/templates.js';
@@ -447,8 +448,8 @@ type Check = { label: string; status: string; detail: string };
 /** The released result as the student sees it. Expected SQL rows and KPI values only after the deadline. */
 async function releasedResult(submissionId: string, assignmentId: string, cohortId: string | null, deadline: string, type: string) {
   const { rows } = await pool.query(
-    `select e.final_result, e.ai_result, e.badge, e.released_at, e.concerns_close_at, e.total_final::float as total_final,
-            e.reviewed_at, rp.name as reviewed_by_name, lp.name as released_by_name, b.checks
+    `select e.id, e.final_result, e.ai_result, e.badge, e.released_at, e.concerns_close_at, e.total_final::float as total_final,
+            e.reviewed_at, e.released_by, rp.name as reviewed_by_name, lp.name as released_by_name, b.checks
        from public.evaluations e
        left join public.profiles rp on rp.id = e.reviewed_by
        left join public.profiles lp on lp.id = e.released_by
@@ -520,6 +521,8 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
           ? `AI-read · ${checks.static.total} static checks`
           : 'AI-read';
 
+  const concerns = await concernsForResult(e.id);
+  const open = !e.concerns_close_at || Date.now() <= new Date(e.concerns_close_at).getTime();
   return {
     total: f.total,
     max_total: f.max_total,
@@ -541,7 +544,22 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
       reason: c.reason,
       evidence: c.evidence ?? [],
       adjusted: !!c.edited,
-      faculty_note: c.faculty_note || null,
+      faculty_note: c.concern_note || c.faculty_note || null,
+    })),
+    concerns_open: open,
+    concern_min_chars: MIN_CONCERN_CHARS,
+    concern_reply_hint: open ? await replyHint(e.released_by, e.released_by_name) : null,
+    // criterion_id null = an overall concern. Before/after marks only when the faculty changed them.
+    concerns: concerns.map((c) => ({
+      id: c.id,
+      criterion_id: c.criterion_id,
+      status: c.status,
+      created_at: c.created_at,
+      resolved_at: c.resolved_at,
+      faculty_reply: c.status === 'resolved' ? c.faculty_reply : null,
+      marks_changed: c.marks_changed,
+      marks_before: c.marks_before,
+      marks_after: c.marks_after,
     })),
     strengths: f.strengths ?? [],
     improvements: f.improvements ?? [],

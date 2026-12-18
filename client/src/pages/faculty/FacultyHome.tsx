@@ -13,7 +13,7 @@ import { TableSkeleton } from '@/components/LoadingSkeleton'
 import { Button } from '@/components/ui/button'
 import { cohortList, firstName, greeting } from '@/lib/greeting'
 
-// Concerns / late cards, cohort "at a glance", "Coming up" and "Recent activity"
+// Late card, cohort "at a glance", "Coming up" and "Recent activity"
 // come back with their APIs. No placeholder numbers.
 export default function FacultyHome() {
   const { me } = useAuth()
@@ -82,6 +82,29 @@ function ToReview({ rows }: { rows: AssignmentListItem[] }) {
         to={first ? `/faculty/review/${first.id}` : undefined}
         action={first ? 'Start reviewing' : undefined}
       />
+      <Concerns />
     </div>
+  )
+}
+
+/** "Student concerns": open count and how old the oldest is. Hidden until the API answers. */
+function Concerns() {
+  const q = useQuery({
+    queryKey: ['faculty', 'concerns', 'summary'],
+    queryFn: () => api<{ open_count: number; oldest_open_at: string | null }>('/faculty/concerns/summary'),
+    refetchInterval: 30_000,
+  })
+  if (!q.data) return null
+  const n = q.data.open_count
+  const days = q.data.oldest_open_at ? Math.floor((Date.now() - new Date(q.data.oldest_open_at).getTime()) / 86_400_000) : 0
+  const age = days < 1 ? 'Oldest is from today' : `Oldest is ${days} ${days === 1 ? 'day' : 'days'} old`
+  return (
+    <StatCard
+      label="Student concerns"
+      value={n}
+      hint={n ? age : 'No open concerns'}
+      to="/faculty/concerns"
+      action={n ? 'Answer concerns' : undefined}
+    />
   )
 }

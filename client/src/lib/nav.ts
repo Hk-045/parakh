@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { Award, BarChart3, ClipboardList, GraduationCap, Home, LayoutDashboard, Users } from 'lucide-react'
+import { Award, BarChart3, ClipboardList, GraduationCap, Home, LayoutDashboard, MessageSquareWarning, Users } from 'lucide-react'
 import type { Role } from './demo'
 
 export interface NavItem {
@@ -22,6 +22,7 @@ export const NAV: Record<Role, NavItem[]> = {
   faculty: [
     { to: '/faculty', label: 'Today', icon: Home, end: true },
     { to: '/faculty/assignments', label: 'Assignments', icon: ClipboardList },
+    { to: '/faculty/concerns', label: 'Concerns', icon: MessageSquareWarning },
   ],
   student: [
     { to: '/student', label: 'My assignments', icon: ClipboardList, end: true },

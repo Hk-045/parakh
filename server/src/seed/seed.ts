@@ -9,8 +9,9 @@ import { randomBytes } from 'node:crypto';
 import { env } from '../env.js';
 import { pool } from '../lib/db.js';
 import { supabaseAdmin } from '../lib/supabase.js';
-import { SUBMISSION_BUCKET, removeFrom, removeSources } from '../lib/storage.js';
-import { seedDemoAssignments } from './assignments.js';
+import { SUBMISSION_BUCKET, listUnder, removeFrom, removeSources } from '../lib/storage.js';
+import { DEMO_FILES_PREFIX, positiveOnlyProblems, seedDemoStory, uploadFixtureFiles, type StorySummary } from './replay.js';
+import { demoHeadNotifications } from './notices.js';
 import { ALL_SEED_USERS, COHORTS, type CohortKey, type SeedUser } from './data.js';
 
 export interface ResetSummary {
@@ -20,6 +21,8 @@ export interface ResetSummary {
   cohorts: number;
   memberships: number;
   assignments: number;
+  story: StorySummary;
+  files: number;
   ms: number;
 }
 
@@ -120,10 +123,14 @@ export async function resetDemoData(): Promise<ResetSummary> {
     }
   });
 
+  // Files the replayed submissions point to (demo/fixtures/...), uploaded before the database changes.
+  const fixturePaths = await uploadFixtureFiles();
+
   // 4. Database: wipe demo-owned data and re-insert profiles, cohorts and memberships in one transaction.
   const client = await pool.connect();
   let memberships = 0;
   let assignments = 0;
+  let story: StorySummary | undefined;
   try {
     await client.query('begin');
 
@@ -142,18 +149,19 @@ export async function resetDemoData(): Promise<ResetSummary> {
        where user_id in (select id from public.profiles where is_demo = true)`);
 
     // Profiles: insert or restore each seed user (only ever touches rows we just confirmed are demo).
-    for (const u of ALL_SEED_USERS) {
-      const id = idByEmail.get(u.email.toLowerCase())!;
-      await client.query(
-        `insert into public.profiles (id, name, email, role, head_scope, head_domain, is_demo)
-         values ($1, $2, $3, $4, $5, $6, true)
-         on conflict (id) do update
-           set name = excluded.name, email = excluded.email, role = excluded.role,
-               head_scope = excluded.head_scope, head_domain = excluded.head_domain, is_demo = true
-         where public.profiles.is_demo = true`,
-        [id, u.name, u.email.toLowerCase(), u.role, u.head_scope ?? null, u.head_domain ?? null],
-      );
-    }
+    await client.query(
+      `insert into public.profiles (id, name, email, role, head_scope, head_domain, is_demo)
+       select x.id, x.name, x.email, x.role, x.head_scope, x.head_domain, true
+         from jsonb_to_recordset($1::jsonb) as x(id uuid, name text, email text, role text, head_scope text, head_domain text)
+       on conflict (id) do update
+         set name = excluded.name, email = excluded.email, role = excluded.role,
+             head_scope = excluded.head_scope, head_domain = excluded.head_domain, is_demo = true
+       where public.profiles.is_demo = true`,
+      [JSON.stringify(ALL_SEED_USERS.map((u) => ({
+        id: idByEmail.get(u.email.toLowerCase()), name: u.name, email: u.email.toLowerCase(), role: u.role,
+        head_scope: u.head_scope ?? null, head_domain: u.head_domain ?? null,
+      })))],
+    );
 
     // Cohorts
     const cohortIds = {} as Record<CohortKey, string>;
@@ -166,22 +174,30 @@ export async function resetDemoData(): Promise<ResetSummary> {
       cohortIds[key] = rows[0].id;
     }
 
-    // Memberships
-    for (const u of ALL_SEED_USERS) {
-      const id = idByEmail.get(u.email.toLowerCase())!;
-      for (const key of u.cohorts) {
-        const table = u.role === 'faculty' ? 'cohort_faculty' : 'cohort_students';
-        const col = u.role === 'faculty' ? 'faculty_id' : 'student_id';
-        await client.query(`insert into public.${table} (cohort_id, ${col}) values ($1, $2) on conflict do nothing`, [
-          cohortIds[key],
-          id,
-        ]);
-        memberships++;
-      }
-    }
+    // Memberships (many-to-many)
+    const pairs = (role: 'faculty' | 'student') =>
+      ALL_SEED_USERS.filter((u) => (role === 'faculty' ? u.role === 'faculty' : u.role === 'student')).flatMap((u) =>
+        u.cohorts.map((k) => ({ cohort_id: cohortIds[k], person_id: idByEmail.get(u.email.toLowerCase()) })),
+      );
+    const fac = pairs('faculty');
+    const stu = pairs('student');
+    await client.query(
+      `insert into public.cohort_faculty (cohort_id, faculty_id) select x.cohort_id, x.person_id from jsonb_to_recordset($1::jsonb) as x(cohort_id uuid, person_id uuid) on conflict do nothing`,
+      [JSON.stringify(fac)],
+    );
+    await client.query(
+      `insert into public.cohort_students (cohort_id, student_id) select x.cohort_id, x.person_id from jsonb_to_recordset($1::jsonb) as x(cohort_id uuid, person_id uuid) on conflict do nothing`,
+      [JSON.stringify(stu)],
+    );
+    memberships = fac.length + stu.length;
 
-    // Published demo assignments (from templates), so student pages have work to show.
-    assignments = await seedDemoAssignments(client, idByEmail, cohortIds);
+    // Assignments, submissions (replayed from recorded pipeline runs), reviews, releases, concerns, notifications.
+    story = await seedDemoStory(client, { now: new Date(started), users: ALL_SEED_USERS, idByEmail, cohortIds });
+    assignments = story.assignments;
+
+    // Real colleagues' names only in positive roles (CLAUDE.md §11). Any problem rolls the whole reset back.
+    const problems = await positiveOnlyProblems(client, new Date(started));
+    if (problems.length) throw new Error(`Seed stopped: POSITIVE_ONLY_NAMES rule broken: ${problems.join('; ')}`);
 
     await client.query('commit');
   } catch (err) {
@@ -191,7 +207,14 @@ export async function resetDemoData(): Promise<ResetSummary> {
     client.release();
   }
   await removeSources(demoFiles.map((f) => f.path));
-  await removeFrom(SUBMISSION_BUCKET, demoSubmissionFiles.map((f) => f.path));
+  // Files of demo submissions made while exploring (the replayed ones live under demo/ and were just refreshed),
+  // plus anything under demo/ that the current fixtures no longer use.
+  const keep = new Set(fixturePaths);
+  const stale = (await listUnder(SUBMISSION_BUCKET, DEMO_FILES_PREFIX)).filter((p) => !keep.has(p));
+  await removeFrom(SUBMISSION_BUCKET, [...demoSubmissionFiles.map((f) => f.path).filter((p) => !p.startsWith('demo/')), ...stale]);
+
+  // Head and admin notices, computed by the same analytics the dashboards use (after commit, so they see the data).
+  await demoHeadNotifications(idByEmail);
 
   return {
     usersCreated,
@@ -200,6 +223,8 @@ export async function resetDemoData(): Promise<ResetSummary> {
     cohorts: Object.keys(COHORTS).length,
     memberships,
     assignments,
+    story: story!,
+    files: fixturePaths.length,
     ms: Date.now() - started,
   };
 }

@@ -30,11 +30,22 @@ npm run db:check-rls -w server   # proves anon key is blocked on every table and
 ## Demo data
 
 ```
-npm run seed -w server               # creates/resets demo users, cohorts and memberships
+npm run seed -w server               # creates/resets the whole demo (same as the admin "Reset demo data" button), about 10 s
 npm run test:reset-safety -w server  # proves reset never touches real users or real data
 ```
 
-Reset touches only demo data: profiles/cohorts/assignments with `is_demo = true` and anything created by a demo account. Real users and their data are never changed.
+Reset touches only demo data: profiles/cohorts/assignments with `is_demo = true`, anything created by a demo account, and the files under `demo/` in Storage. Real users and their data are never changed.
+
+**What the seed builds** (`server/src/seed/plan.ts`, dates relative to the reset time so the demo always looks fresh): 4 cohorts, 66 people, 7 assignments over the last ~60 days (released, under review, open), about 110 submissions (on time, late with penalty, missing, AI draft ready, released, one manual review, one prompt-injection flag on Kabir Sethi, a zip with a committed fake key), faculty overrides on about 15% of released criteria, 3 concerns (changed, kept, open), and a few unread notifications for every demo account. IOI DA is on track, IOI DS on watch, Skills FSD at risk, Skills GenAI on track. Harish Kumar has 3 released results and "Joins and GROUP BY practice" left open to submit live.
+
+**Record once, replay in the seed.** Marks are never invented. Each answer variant (`server/src/seed/variants.ts`: 4 SQL, 3 Excel, 2 dashboard, 4 notebook, 3 FSD repo, 2 GenAI repo, 2 code zip) was run once through the real pipeline (submit checks, ingest, safety, code checks, AI evaluation) and saved in `server/seed/fixtures/` (results with ids as placeholders, plus the stored files). The reset replays them: 0 AI calls. The faculty layer on top (overrides, releases, concerns) is added by the seed and marked as such. To record again (real AI, about $1.30):
+
+```
+PORT=4013 WORKER_ENABLED=false JOB_QUEUE=record npm start -w server   # an API without its worker, on its own queue
+npm run record:fixtures -w server -- http://localhost:4013 [variant ...]
+```
+
+The head dashboard's AI accuracy card shows a "Demo data" badge when its numbers come from the seeded demo.
 
 ### Demo accounts (all use the shared demo password, `DEMO_PASSWORD`)
 
@@ -59,8 +70,8 @@ All names are fictional, and `parakh.demo` is not a real domain. The seed also a
 
 Sample student answers (made by `python samples/make_answer_samples.py`, needs openpyxl), used by the "Good answer" / "Answer with mistakes" buttons on demo assignments:
 - `dashboard-sales-good.pdf`, `dashboard-sales-mistakes.pdf` (the Total revenue card leaves out West, the region chart has no title or axis labels, a pie has 12 slices) and `dashboard-sales-screenshot.png` (one page). These are mock dashboards drawn with matplotlib (`python samples/make_dashboard_samples.py`), not real Power BI exports.
-- `excel-sales-dashboard-good.xlsx` and `excel-sales-dashboard-mistakes.xlsx` (Calc!D12 is typed, total revenue leaves out West, the bar chart has no title). Both have cached results, so value checks run. `sales_data.xlsx` is the dataset students download (made with the expected values by `make-samples.ts`)
-- `notebook-churn-good.ipynb` (EDA, split before any fitting, 5-fold CV of two models, metrics explained) and `notebook-churn-mistakes.ipynb` (`scaler.fit_transform(X)` before the split, a KeyError traceback, cells run out of order, metrics with no interpretation), on the mock dataset `telco_churn.csv`. Both are really executed by `python samples/make_notebook_samples.py` (jupyter nbconvert); only the mistakes notebook's execution counts are edited afterwards to show out-of-order runs.
+- `excel-sales-dashboard-good.xlsx` and `excel-sales-dashboard-mistakes.xlsx` (Calc!D12 is typed, total revenue leaves out West, the bar chart has no title), plus `excel-sales-dashboard-typed.xlsx` (the good workbook with only the typed D12; a demo seed variant). Both have cached results, so value checks run. `sales_data.xlsx` is the dataset students download (made with the expected values by `make-samples.ts`)
+- `notebook-churn-good.ipynb` (EDA, split before any fitting, 5-fold CV of two models, metrics explained) and `notebook-churn-mistakes.ipynb` (`scaler.fit_transform(X)` before the split, a KeyError traceback, cells run out of order, metrics with no interpretation), on the mock dataset `telco_churn.csv`. Both are really executed by `python samples/make_notebook_samples.py` (jupyter nbconvert); only the mistakes notebook's execution counts are edited afterwards to show out-of-order runs. `notebook-churn-not-run.ipynb` is the good notebook saved without running it (a demo seed variant).
 - SQL sample answers live in the SQL template (the "mistakes" one drops Q4's 2024 filter).
 - `code/llm-summariser-good.zip` (keys read from the environment, `.env.example`, `.gitignore`) and `code/llm-summariser-with-secrets.zip` (a key in `config.js` line 2 and a committed `.env`), for the "Command-line document summariser" code assignment. Made by `python samples/make_code_samples.py`. Every key in them is fake and says so (`FAKE_EXAMPLE` in the value), and the generator joins the pieces at run time, so no key-shaped string is in git. This sample is not pushed as a GitHub repo, because GitHub push protection would block key-shaped strings.
 
@@ -156,6 +167,7 @@ npm run test:release -w server       # release: nothing before release, bulk ski
 npm run test:concerns -w server      # concerns: window 403, second open concern 409, other student 404, AI second opinion leaves marks alone, change → total + penalty + override + notification, keep → same total, other cohort 404, notifications own rows only + mark read
 npm run test:head -w server          # head: domain/demo scope, KPIs + trends on fixtures, status rule, category fallback, at-risk rule + reasons, AI accuracy + "not enough data", faculty sees only their cohort progress
 npm run test:review -w server        # review: queue order, clamp + total + penalty in code, overrides only for changed criteria, manual review save, stale save 409, other faculty 404, student sees nothing before release, CLI checks not applicable, knowledge-cutoff rule
+npm run test:seed -w server          # demo seed: idempotent counts, 0 AI calls on reset, every demo account's main screens have data, POSITIVE_ONLY_NAMES guard, evidence points at real content, "Demo data" badge, real data untouched, reset under 30 s
 npm run test:safety -w server        # safety: English / Hinglish / HTML comment / zero-width / base64 injection, no false alarm on GenAI app prompts or the sample repos, every secret pattern and .env values masked, raw values nowhere (DB, events, AI facts, logs), student gating, low confidence and no auto-release on a flag
 ```
 

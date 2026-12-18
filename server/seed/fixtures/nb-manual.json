@@ -1,0 +1,79 @@
+{
+ "key": "nb-manual",
+ "template": "notebook-churn",
+ "label": "File could not be read while processing (manual review)",
+ "recorded_at": "2026-12-18T07:26:51.996Z",
+ "submission": {
+  "type": "notebook",
+  "github_url": null,
+  "deployed_url": null,
+  "commit_sha": null,
+  "file_paths": [
+   {
+    "mime": "application/x-ipynb+json",
+    "name": "churn-prediction.ipynb",
+    "path": "{{FILES}}/nb-manual/1-churn-prediction.ipynb",
+    "size": 47955
+   }
+  ],
+  "text_answer": null,
+  "sql_answers": null,
+  "insights_text": null,
+  "sample_outputs": null,
+  "checks": [
+   {
+    "text": "Notebook opens fine: 9 code cells, 7 markdown cells",
+    "level": "ok"
+   },
+   {
+    "text": "Outputs saved in 8 of 9 code cells",
+    "level": "ok"
+   }
+  ],
+  "status": "needs_manual_review",
+  "manual_review_reason": "We couldn't read this submission after 3 tries because of a problem on our side."
+ },
+ "bundle": null,
+ "evaluation": null,
+ "events": [
+  {
+   "stage": "submitted",
+   "message": "Submitted on time",
+   "level": "success",
+   "offset_ms": 396
+  },
+  {
+   "stage": "validated",
+   "message": "Checks passed: Notebook opens fine: 9 code cells, 7 markdown cells; Outputs saved in 8 of 9 code cells",
+   "level": "success",
+   "offset_ms": 420
+  },
+  {
+   "stage": "ingest_started",
+   "message": "Reading your work",
+   "level": "info",
+   "offset_ms": 17265
+  },
+  {
+   "stage": "ingest_started",
+   "message": "Reading your work",
+   "level": "info",
+   "offset_ms": 105458
+  },
+  {
+   "stage": "ingest_started",
+   "message": "Reading your work",
+   "level": "info",
+   "offset_ms": 111512
+  },
+  {
+   "stage": "ingest_failed",
+   "message": "We couldn't read your work. Your faculty will review it. Reason: We couldn't read this submission after 3 tries because of a problem on our side.",
+   "level": "error",
+   "offset_ms": 111664
+  }
+ ],
+ "files": [
+  "1-churn-prediction.ipynb"
+ ]
+}

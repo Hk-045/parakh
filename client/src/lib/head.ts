@@ -71,7 +71,7 @@ export interface Accuracy {
   most_changed: { category: Category; label: string; changed_pct: number } | null
 }
 export interface Overview {
-  scope: { kind: 'org' | 'domain' | null; domain: string | null; domains: string[]; is_demo: boolean }
+  scope: { kind: 'org' | 'domain' | null; domain: string | null; domains: string[]; is_demo: boolean; data: 'demo' | 'real' | 'mixed' | 'none' }
   days: number
   from: string
   kpis: Kpis

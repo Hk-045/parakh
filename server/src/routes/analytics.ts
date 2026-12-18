@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { getVisibleCohortIds } from '../middleware/roles.js';
-import { DAYS, LIST_KINDS, atRiskStudents, cohortProgress, headList, headOverview } from '../lib/analytics.js';
+import { DAYS, LIST_KINDS, atRiskStudents, cohortProgress, dataSource, headList, headOverview } from '../lib/analytics.js';
 
 /**
  * Head command center (read-only), the at-risk list, and cohort progress (faculty for their cohorts,
@@ -26,12 +26,15 @@ const filters = z.object({
 /** Cohort ids in scope, narrowed by the domain filter (a domain head is already limited to their domain). */
 async function headScope(req: Request, domain?: string) {
   const visible = await getVisibleCohortIds(req.user!);
-  const { rows } = await pool.query<{ id: string; domain: string }>(`select id, domain from public.cohorts where id = any($1::uuid[])`, [visible]);
+  const { rows } = await pool.query<{ id: string; domain: string; is_demo: boolean }>(
+    `select id, domain, is_demo from public.cohorts where id = any($1::uuid[])`,
+    [visible],
+  );
   const domains = [...new Set(rows.map((r) => r.domain))].sort();
   // A domain head always sees their own domain; the filter is for org heads.
   const filter = req.user!.head_scope === 'org' && domain && domain !== 'all' ? domain : null;
-  const ids = filter ? rows.filter((r) => r.domain === filter).map((r) => r.id) : rows.map((r) => r.id);
-  return { ids, domains };
+  const inScope = filter ? rows.filter((r) => r.domain === filter) : rows;
+  return { ids: inScope.map((r) => r.id), domains, data: dataSource(inScope.map((r) => r.is_demo)) };
 }
 
 analyticsRouter.get('/head/overview', async (req, res) => {
@@ -40,7 +43,7 @@ analyticsRouter.get('/head/overview', async (req, res) => {
   const scope = await headScope(req, f.data.domain);
   const u = req.user!;
   res.json({
-    scope: { kind: u.head_scope, domain: u.head_domain, domains: scope.domains, is_demo: u.is_demo },
+    scope: { kind: u.head_scope, domain: u.head_domain, domains: scope.domains, is_demo: u.is_demo, data: scope.data },
     ...(await headOverview(scope.ids, f.data.days)),
   });
 });

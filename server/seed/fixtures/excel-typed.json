@@ -1,0 +1,1189 @@
+{
+ "key": "excel-typed",
+ "template": "excel-sales-dashboard",
+ "label": "Good workbook with one typed number (Calc!D12)",
+ "recorded_at": "2026-12-18T07:26:47.060Z",
+ "submission": {
+  "type": "excel",
+  "github_url": null,
+  "deployed_url": null,
+  "commit_sha": null,
+  "file_paths": [
+   {
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "name": "sales-dashboard.xlsx",
+    "path": "{{FILES}}/excel-typed/1-sales-dashboard.xlsx",
+    "size": 16453
+   }
+  ],
+  "text_answer": null,
+  "sql_answers": null,
+  "insights_text": null,
+  "sample_outputs": null,
+  "checks": [
+   {
+    "text": "Excel file, opens fine",
+    "level": "ok"
+   },
+   {
+    "text": "3 sheets, 78 formulas, 2 charts found",
+    "level": "ok"
+   },
+   {
+    "text": "Cell D12 on sheet \"Calc\" holds a typed number where a formula is expected. You can still submit, but this may cost marks.",
+    "level": "warning"
+   }
+  ],
+  "status": "ai_draft_ready",
+  "manual_review_reason": null
+ },
+ "bundle": {
+  "type": "excel",
+  "bundle": {
+   "file": {
+    "name": "sales-dashboard.xlsx",
+    "path": "{{FILES}}/excel-typed/1-sales-dashboard.xlsx"
+   },
+   "charts": [
+    {
+     "file": "charts/chart1.xml",
+     "title": "Monthly revenue 2024",
+     "types": [
+      "line"
+     ],
+     "series": [
+      {
+       "name": "'Calc'!F1",
+       "values": "'Calc'!$F$2:$F$13",
+       "categories": "'Calc'!$A$2:$A$13"
+      }
+     ]
+    },
+    {
+     "file": "charts/chart2.xml",
+     "title": "Revenue by region",
+     "types": [
+      "bar"
+     ],
+     "series": [
+      {
+       "name": "'Calc'!$B$1:$E$1",
+       "values": "'Calc'!$B$14:$E$14",
+       "categories": "'Calc'!$B$1:$E$1"
+      }
+     ]
+    }
+   ],
+   "sheets": [
+    {
+     "name": "Data",
+     "formulas": [],
+     "dimension": "A1:F214",
+     "truncated": false,
+     "cell_count": 1284,
+     "first_rows": [
+      {
+       "row": 1,
+       "cells": {
+        "A": "order_id",
+        "B": "order_date",
+        "C": "region",
+        "D": "product",
+        "E": "quantity",
+        "F": "amount"
+       }
+      },
+      {
+       "row": 2,
+       "cells": {
+        "A": "5037",
+        "B": "2024-01-01",
+        "C": "East",
+        "D": "Laptop",
+        "E": "1",
+        "F": "51400"
+       }
+      },
+      {
+       "row": 3,
+       "cells": {
+        "A": "5133",
+        "B": "2024-01-01",
+        "C": "East",
+        "D": "Laptop",
+        "E": "3",
+        "F": "227400"
+       }
+      },
+      {
+       "row": 4,
+       "cells": {
+        "A": "5097",
+        "B": "2024-01-05",
+        "C": "North",
+        "D": "Monitor",
+        "E": "1",
+        "F": "13500"
+       }
+      },
+      {
+       "row": 5,
+       "cells": {
+        "A": "5145",
+        "B": "2024-01-08",
+        "C": "West",
+        "D": "Phone",
+        "E": "1",
+        "F": "21950"
+       }
+      }
+     ],
+     "text_cells": [],
+     "formula_count": 0
+    },
+    {
+     "name": "Calc",
+     "formulas": [
+      {
+       "cell": "B2",
+       "value": "433500",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,B$1,Data!$B$2:$B$214,$A2&\"*\")"
+      },
+      {
+       "cell": "C2",
+       "value": "58000",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,C$1,Data!$B$2:$B$214,$A2&\"*\")"
+      },
+      {
+       "cell": "D2",
+       "value": "417100",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,D$1,Data!$B$2:$B$214,$A2&\"*\")"
+      },
+      {
+       "cell": "E2",
+       "value": "364250",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,E$1,Data!$B$2:$B$214,$A2&\"*\")"
+      },
+      {
+       "cell": "F2",
+       "value": "1272850",
+       "formula": "=SUM(B2:E2)"
+      },
+      {
+       "cell": "I2",
+       "value": "11585000",
+       "formula": "=SUM(B14:E14)"
+      },
+      {
+       "cell": "L2",
+       "value": "6255950",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$D$2:$D$214,K2)"
+      },
+      {
+       "cell": "B3",
+       "value": "281400",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,B$1,Data!$B$2:$B$214,$A3&\"*\")"
+      },
+      {
+       "cell": "C3",
+       "value": "258350",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,C$1,Data!$B$2:$B$214,$A3&\"*\")"
+      },
+      {
+       "cell": "D3",
+       "value": "391450",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,D$1,Data!$B$2:$B$214,$A3&\"*\")"
+      },
+      {
+       "cell": "E3",
+       "value": "195650",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,E$1,Data!$B$2:$B$214,$A3&\"*\")"
+      },
+      {
+       "cell": "F3",
+       "value": "1126850",
+       "formula": "=SUM(B3:E3)"
+      },
+      {
+       "cell": "I3",
+       "value": "213",
+       "formula": "=COUNTA(Data!A2:A214)"
+      },
+      {
+       "cell": "L3",
+       "value": "2299550",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$D$2:$D$214,K3)"
+      },
+      {
+       "cell": "B4",
+       "value": "119850",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,B$1,Data!$B$2:$B$214,$A4&\"*\")"
+      },
+      {
+       "cell": "C4",
+       "value": "111950",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,C$1,Data!$B$2:$B$214,$A4&\"*\")"
+      },
+      {
+       "cell": "D4",
+       "value": "98900",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,D$1,Data!$B$2:$B$214,$A4&\"*\")"
+      },
+      {
+       "cell": "E4",
+       "value": "330600",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,E$1,Data!$B$2:$B$214,$A4&\"*\")"
+      },
+      {
+       "cell": "F4",
+       "value": "661300",
+       "formula": "=SUM(B4:E4)"
+      },
+      {
+       "cell": "I4",
+       "value": "54389.67",
+       "formula": "=ROUND(SUM(Data!$F$2:$F$214)/I3,2)"
+      },
+      {
+       "cell": "L4",
+       "value": "1595500",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$D$2:$D$214,K4)"
+      },
+      {
+       "cell": "B5",
+       "value": "140700",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,B$1,Data!$B$2:$B$214,$A5&\"*\")"
+      },
+      {
+       "cell": "C5",
+       "value": "163950",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,C$1,Data!$B$2:$B$214,$A5&\"*\")"
+      },
+      {
+       "cell": "D5",
+       "value": "158450",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,D$1,Data!$B$2:$B$214,$A5&\"*\")"
+      },
+      {
+       "cell": "E5",
+       "value": "262350",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,E$1,Data!$B$2:$B$214,$A5&\"*\")"
+      },
+      {
+       "cell": "F5",
+       "value": "725450",
+       "formula": "=SUM(B5:E5)"
+      },
+      {
+       "cell": "I5",
+       "value": "Laptop",
+       "formula": "=INDEX(K2:K6,MATCH(MAX(L2:L6),L2:L6,0))"
+      },
+      {
+       "cell": "L5",
+       "value": "1182000",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$D$2:$D$214,K5)"
+      },
+      {
+       "cell": "B6",
+       "value": "110400",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,B$1,Data!$B$2:$B$214,$A6&\"*\")"
+      },
+      {
+       "cell": "C6",
+       "value": "674350",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,C$1,Data!$B$2:$B$214,$A6&\"*\")"
+      },
+      {
+       "cell": "D6",
+       "value": "452250",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,D$1,Data!$B$2:$B$214,$A6&\"*\")"
+      },
+      {
+       "cell": "E6",
+       "value": "199000",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,E$1,Data!$B$2:$B$214,$A6&\"*\")"
+      },
+      {
+       "cell": "F6",
+       "value": "1436000",
+       "formula": "=SUM(B6:E6)"
+      },
+      {
+       "cell": "I6",
+       "value": "East",
+       "formula": "=INDEX(B1:E1,MATCH(MAX(B14:E14),B14:E14,0))"
+      },
+      {
+       "cell": "L6",
+       "value": "252000",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$D$2:$D$214,K6)"
+      },
+      {
+       "cell": "B7",
+       "value": "57200",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,B$1,Data!$B$2:$B$214,$A7&\"*\")"
+      },
+      {
+       "cell": "C7",
+       "value": "257800",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,C$1,Data!$B$2:$B$214,$A7&\"*\")"
+      },
+      {
+       "cell": "D7",
+       "value": "410100",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,D$1,Data!$B$2:$B$214,$A7&\"*\")"
+      },
+      {
+       "cell": "E7",
+       "value": "145700",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,E$1,Data!$B$2:$B$214,$A7&\"*\")"
+      },
+      {
+       "cell": "F7",
+       "value": "870800",
+       "formula": "=SUM(B7:E7)"
+      },
+      {
+       "cell": "B8",
+       "value": "323250",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,B$1,Data!$B$2:$B$214,$A8&\"*\")"
+      },
+      {
+       "cell": "C8",
+       "value": "69000",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,C$1,Data!$B$2:$B$214,$A8&\"*\")"
+      },
+      {
+       "cell": "D8",
+       "value": "18150",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,D$1,Data!$B$2:$B$214,$A8&\"*\")"
+      },
+      {
+       "cell": "E8",
+       "value": "594600",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,E$1,Data!$B$2:$B$214,$A8&\"*\")"
+      },
+      {
+       "cell": "F8",
+       "value": "1005000",
+       "formula": "=SUM(B8:E8)"
+      },
+      {
+       "cell": "B9",
+       "value": "163550",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,B$1,Data!$B$2:$B$214,$A9&\"*\")"
+      },
+      {
+       "cell": "C9",
+       "value": "277950",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,C$1,Data!$B$2:$B$214,$A9&\"*\")"
+      },
+      {
+       "cell": "D9",
+       "value": "253400",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,D$1,Data!$B$2:$B$214,$A9&\"*\")"
+      },
+      {
+       "cell": "E9",
+       "value": "241550",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,E$1,Data!$B$2:$B$214,$A9&\"*\")"
+      },
+      {
+       "cell": "F9",
+       "value": "936450",
+       "formula": "=SUM(B9:E9)"
+      },
+      {
+       "cell": "B10",
+       "value": "147400",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,B$1,Data!$B$2:$B$214,$A10&\"*\")"
+      },
+      {
+       "cell": "C10",
+       "value": "320850",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,C$1,Data!$B$2:$B$214,$A10&\"*\")"
+      },
+      {
+       "cell": "D10",
+       "value": "382250",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,D$1,Data!$B$2:$B$214,$A10&\"*\")"
+      },
+      {
+       "cell": "E10",
+       "value": "75200",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,E$1,Data!$B$2:$B$214,$A10&\"*\")"
+      },
+      {
+       "cell": "F10",
+       "value": "925700",
+       "formula": "=SUM(B10:E10)"
+      },
+      {
+       "cell": "B11",
+       "value": "360350",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,B$1,Data!$B$2:$B$214,$A11&\"*\")"
+      },
+      {
+       "cell": "C11",
+       "value": "296900",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,C$1,Data!$B$2:$B$214,$A11&\"*\")"
+      },
+      {
+       "cell": "D11",
+       "value": "347750",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,D$1,Data!$B$2:$B$214,$A11&\"*\")"
+      },
+      {
+       "cell": "E11",
+       "value": "170100",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,E$1,Data!$B$2:$B$214,$A11&\"*\")"
+      },
+      {
+       "cell": "F11",
+       "value": "1175100",
+       "formula": "=SUM(B11:E11)"
+      },
+      {
+       "cell": "B12",
+       "value": "59400",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,B$1,Data!$B$2:$B$214,$A12&\"*\")"
+      },
+      {
+       "cell": "C12",
+       "value": "100200",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,C$1,Data!$B$2:$B$214,$A12&\"*\")"
+      },
+      {
+       "cell": "E12",
+       "value": "318550",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,E$1,Data!$B$2:$B$214,$A12&\"*\")"
+      },
+      {
+       "cell": "F12",
+       "value": "681900",
+       "formula": "=SUM(B12:E12)"
+      },
+      {
+       "cell": "B13",
+       "value": "366850",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,B$1,Data!$B$2:$B$214,$A13&\"*\")"
+      },
+      {
+       "cell": "C13",
+       "value": "95100",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,C$1,Data!$B$2:$B$214,$A13&\"*\")"
+      },
+      {
+       "cell": "D13",
+       "value": "244350",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,D$1,Data!$B$2:$B$214,$A13&\"*\")"
+      },
+      {
+       "cell": "E13",
+       "value": "61300",
+       "formula": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,E$1,Data!$B$2:$B$214,$A13&\"*\")"
+      },
+      {
+       "cell": "F13",
+       "value": "767600",
+       "formula": "=SUM(B13:E13)"
+      },
+      {
+       "cell": "B14",
+       "value": "2563850",
+       "formula": "=SUM(B2:B13)"
+      },
+      {
+       "cell": "C14",
+       "value": "2684400",
+       "formula": "=SUM(C2:C13)"
+      },
+      {
+       "cell": "D14",
+       "value": "3377900",
+       "formula": "=SUM(D2:D13)"
+      },
+      {
+       "cell": "E14",
+       "value": "2958850",
+       "formula": "=SUM(E2:E13)"
+      },
+      {
+       "cell": "F14",
+       "value": "11585000",
+       "formula": "=SUM(F2:F13)"
+      }
+     ],
+     "dimension": "A1:L14",
+     "truncated": false,
+     "cell_count": 108,
+     "first_rows": [
+      {
+       "row": 1,
+       "cells": {
+        "A": "Month",
+        "B": "North",
+        "C": "South",
+        "D": "East",
+        "E": "West",
+        "F": "Total",
+        "H": "KPI",
+        "I": "Value",
+        "K": "Product",
+        "L": "Revenue"
+       }
+      },
+      {
+       "row": 2,
+       "cells": {
+        "A": "2024-01",
+        "B": "433500",
+        "C": "58000",
+        "D": "417100",
+        "E": "364250",
+        "F": "1272850",
+        "H": "Total revenue 2024",
+        "I": "11585000",
+        "K": "Laptop",
+        "L": "6255950"
+       }
+      },
+      {
+       "row": 3,
+       "cells": {
+        "A": "2024-02",
+        "B": "281400",
+        "C": "258350",
+        "D": "391450",
+        "E": "195650",
+        "F": "1126850",
+        "H": "Number of orders",
+        "I": "213",
+        "K": "Phone",
+        "L": "2299550"
+       }
+      },
+      {
+       "row": 4,
+       "cells": {
+        "A": "2024-03",
+        "B": "119850",
+        "C": "111950",
+        "D": "98900",
+        "E": "330600",
+        "F": "661300",
+        "H": "Average order value",
+        "I": "54389.67",
+        "K": "Tablet",
+        "L": "1595500"
+       }
+      },
+      {
+       "row": 5,
+       "cells": {
+        "A": "2024-04",
+        "B": "140700",
+        "C": "163950",
+        "D": "158450",
+        "E": "262350",
+        "F": "725450",
+        "H": "Top product by revenue",
+        "I": "Laptop",
+        "K": "Monitor",
+        "L": "1182000"
+       }
+      }
+     ],
+     "text_cells": [
+      {
+       "cell": "A6",
+       "text": "2024-05"
+      },
+      {
+       "cell": "H6",
+       "text": "Top region by revenue"
+      },
+      {
+       "cell": "K6",
+       "text": "Headphones"
+      },
+      {
+       "cell": "A7",
+       "text": "2024-06"
+      },
+      {
+       "cell": "A8",
+       "text": "2024-07"
+      },
+      {
+       "cell": "A9",
+       "text": "2024-08"
+      },
+      {
+       "cell": "A10",
+       "text": "2024-09"
+      },
+      {
+       "cell": "A11",
+       "text": "2024-10"
+      },
+      {
+       "cell": "A12",
+       "text": "2024-11"
+      },
+      {
+       "cell": "A13",
+       "text": "2024-12"
+      },
+      {
+       "cell": "A14",
+       "text": "Total"
+      }
+     ],
+     "formula_count": 74
+    },
+    {
+     "name": "Dashboard",
+     "formulas": [
+      {
+       "cell": "B3",
+       "value": "11585000",
+       "formula": "=Calc!I2"
+      },
+      {
+       "cell": "B4",
+       "value": "213",
+       "formula": "=Calc!I3"
+      },
+      {
+       "cell": "B5",
+       "value": "54389.67",
+       "formula": "=Calc!I4"
+      },
+      {
+       "cell": "B6",
+       "value": "Laptop",
+       "formula": "=Calc!I5"
+      }
+     ],
+     "dimension": "A1:B8",
+     "truncated": false,
+     "cell_count": 10,
+     "first_rows": [
+      {
+       "row": 1,
+       "cells": {
+        "A": "Sales dashboard 2024"
+       }
+      },
+      {
+       "row": 3,
+       "cells": {
+        "A": "Total revenue",
+        "B": "11585000"
+       }
+      },
+      {
+       "row": 4,
+       "cells": {
+        "A": "Orders",
+        "B": "213"
+       }
+      },
+      {
+       "row": 5,
+       "cells": {
+        "A": "Average order value",
+        "B": "54389.67"
+       }
+      },
+      {
+       "row": 6,
+       "cells": {
+        "A": "Top product",
+        "B": "Laptop"
+       }
+      }
+     ],
+     "text_cells": [
+      {
+       "cell": "A8",
+       "text": "Insights: East brings the most revenue; 2024-05 was the best month; Laptops make up 54% of revenue."
+      }
+     ],
+     "formula_count": 4
+    }
+   ],
+   "summary": "3 sheets, 78 formulas, 2 charts found",
+   "pivot_tables": 0,
+   "typed_numbers_in_formula_columns": [
+    {
+     "cell": "D12",
+     "sheet": "Calc"
+    }
+   ]
+  },
+  "size_bytes": 10587,
+  "ms": 443,
+  "checks": {
+   "excel": {
+    "total": 9,
+    "charts": [
+     {
+      "axes": 2,
+      "type": "line",
+      "title": "Monthly revenue 2024",
+      "series": 1,
+      "axis_titles": 2
+     },
+     {
+      "axes": 2,
+      "type": "bar",
+      "title": "Revenue by region",
+      "series": 1,
+      "axis_titles": 2
+     }
+    ],
+    "checks": [
+     {
+      "id": "value_1",
+      "kind": "value",
+      "cells": [
+       "Calc!I2"
+      ],
+      "found": {
+       "ref": "Calc!I2",
+       "via": "formula",
+       "value": "11585000",
+       "formula": "=SUM(B14:E14)"
+      },
+      "label": "Total revenue 2024",
+      "detail": "found in Calc!I2 (formula =SUM(B14:E14)) ✓",
+      "status": "pass",
+      "expected": "11585000"
+     },
+     {
+      "id": "value_2",
+      "kind": "value",
+      "cells": [
+       "Calc!I3"
+      ],
+      "found": {
+       "ref": "Calc!I3",
+       "via": "formula",
+       "value": "213",
+       "formula": "=COUNTA(Data!A2:A214)"
+      },
+      "label": "Number of orders",
+      "detail": "found in Calc!I3 (formula =COUNTA(Data!A2:A214)) ✓",
+      "status": "pass",
+      "expected": "213"
+     },
+     {
+      "id": "value_3",
+      "kind": "value",
+      "cells": [
+       "Calc!I4"
+      ],
+      "found": {
+       "ref": "Calc!I4",
+       "via": "formula",
+       "value": "54389.67",
+       "formula": "=ROUND(SUM(Data!$F$2:$F$214)/I3,2)"
+      },
+      "label": "Average order value",
+      "detail": "found in Calc!I4 (formula =ROUND(SUM(Data!$F$2:$F$214)/I3,2)) ✓",
+      "status": "pass",
+      "expected": "54389.67"
+     },
+     {
+      "id": "value_4",
+      "kind": "value",
+      "cells": [
+       "Calc!I5"
+      ],
+      "found": {
+       "ref": "Calc!I5",
+       "via": "formula",
+       "value": "Laptop",
+       "formula": "=INDEX(K2:K6,MATCH(MAX(L2:L6),L2:L6,0))"
+      },
+      "label": "Top product by revenue",
+      "detail": "found in Calc!I5 (formula =INDEX(K2:K6,MATCH(MAX(L2:L6),L2:L6,0))) ✓",
+      "status": "pass",
+      "expected": "Laptop"
+     },
+     {
+      "id": "value_5",
+      "kind": "value",
+      "cells": [
+       "Calc!I6"
+      ],
+      "found": {
+       "ref": "Calc!I6",
+       "via": "formula",
+       "value": "East",
+       "formula": "=INDEX(B1:E1,MATCH(MAX(B14:E14),B14:E14,0))"
+      },
+      "label": "Top region by revenue",
+      "detail": "found in Calc!I6 (formula =INDEX(B1:E1,MATCH(MAX(B14:E14),B14:E14,0))) ✓",
+      "status": "pass",
+      "expected": "East"
+     },
+     {
+      "id": "typed_numbers",
+      "kind": "structure",
+      "cells": [
+       "Calc!D12"
+      ],
+      "label": "Typed numbers",
+      "detail": "Calc!D12 is a typed number in a formula column ⚠",
+      "status": "warn"
+     },
+     {
+      "id": "error_cells",
+      "kind": "structure",
+      "cells": [],
+      "label": "Error cells",
+      "detail": "no error cells (#REF!, #DIV/0!, #N/A, #VALUE!) ✓",
+      "status": "pass"
+     },
+     {
+      "id": "hardcoded",
+      "kind": "structure",
+      "cells": [],
+      "label": "Hardcoded numbers",
+      "detail": "no hardcoded numbers in formulas ✓",
+      "status": "pass"
+     },
+     {
+      "id": "charts",
+      "kind": "structure",
+      "cells": [],
+      "label": "Charts",
+      "detail": "2 charts: line 'Monthly revenue 2024', axis titles 2 of 2; bar 'Revenue by region', axis titles 2 of 2 ✓",
+      "status": "pass"
+     }
+    ],
+    "passed": 8,
+    "functions": [
+     "COUNTA",
+     "INDEX",
+     "MATCH",
+     "MAX",
+     "ROUND",
+     "SUM",
+     "SUMIFS"
+    ],
+    "checked_at": "2026-12-18T07:25:16.227Z",
+    "pivot_tables": 0,
+    "formula_count": 78,
+    "raw_data_sheets": [
+     "Data"
+    ],
+    "values_available": true,
+    "conditional_formats": 1
+   },
+   "safety": {
+    "secrets": [],
+    "injection": [],
+    "checked_at": "2026-12-18T07:24:57.461Z",
+    "texts_scanned": 129,
+    "zero_width_removed": 0
+   }
+  }
+ },
+ "evaluation": {
+  "ai_result": {
+   "badge": "verified",
+   "flags": [],
+   "total": 18,
+   "criteria": [
+    {
+     "name": "Data cleaning",
+     "marks": 4,
+     "notes": [],
+     "reason": "The Data sheet holds 213 orders (rows 2–214), which matches the expected count once the 6 duplicates are removed. Every KPI and the SUMIFS grid reference this cleaned range.",
+     "evidence": [
+      {
+       "check": "Number of orders",
+       "quote": "=COUNTA(Data!A2:A214) → 213"
+      },
+      {
+       "cell": "A214",
+       "sheet": "Data"
+      }
+     ],
+     "max_marks": 4,
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:0}}"
+    },
+    {
+     "name": "Formulas",
+     "marks": 5.5,
+     "notes": [],
+     "reason": "All five KPIs are correct formulas, verified ✓: SUM, COUNTA, ROUND/SUM, and INDEX/MATCH for top product and top region. Half a mark is lost because Total revenue (I2) and Top region (I6) depend on the grid, and the grid contains a typed value in Calc!D12, so they would not update fully if the data changed.",
+     "evidence": [
+      {
+       "check": "Total revenue 2024",
+       "quote": "=SUM(B14:E14)"
+      },
+      {
+       "check": "Top region by revenue",
+       "quote": "=INDEX(B1:E1,MATCH(MAX(B14:E14),B14:E14,0))"
+      },
+      {
+       "check": "Typed numbers"
+      },
+      {
+       "cell": "D12",
+       "sheet": "Calc"
+      }
+     ],
+     "max_marks": 6,
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:1}}"
+    },
+    {
+     "name": "Revenue summary",
+     "marks": 3,
+     "notes": [],
+     "reason": "The 12-month × 4-region SUMIFS grid has row and column totals, and the grand total in F14 is 11,585,000, which is correct. However, Calc!D12 (East, 2024-11) is a typed number while every other cell in the column is a SUMIFS formula, so the summary is not fully formula-driven.",
+     "evidence": [
+      {
+       "cell": "B2",
+       "quote": "=SUMIFS(Data!$F$2:$F$214,Data!$C$2:$C$214,B$1,Data!$B$2:$B$214,$A2&\"*\")",
+       "sheet": "Calc"
+      },
+      {
+       "cell": "D12",
+       "sheet": "Calc"
+      },
+      {
+       "cell": "F14",
+       "sheet": "Calc"
+      }
+     ],
+     "max_marks": 4,
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:2}}"
+    },
+    {
+     "name": "Charts and layout",
+     "marks": 3.5,
+     "notes": [],
+     "reason": "Both required charts are present and titled: the line chart 'Monthly revenue 2024' and the bar chart 'Revenue by region', each with both axis titles. Half a mark is lost because the Dashboard KPI block lists only 4 of the 5 KPIs (Top region is missing) and is laid out as a vertical list rather than a KPI row.",
+     "evidence": [
+      {
+       "check": "Charts",
+       "quote": "line 'Monthly revenue 2024', axis titles 2 of 2; bar 'Revenue by region', axis titles 2 of 2"
+      },
+      {
+       "cell": "A3",
+       "sheet": "Dashboard"
+      },
+      {
+       "cell": "B6",
+       "sheet": "Dashboard"
+      }
+     ],
+     "max_marks": 4,
+     "confidence": "medium",
+     "criterion_id": "{{CRITERION:3}}"
+    },
+    {
+     "name": "Insights",
+     "marks": 2,
+     "notes": [],
+     "reason": "There are three specific insights, and each matches the Calc numbers. East is the top region at 3,377,900. 2024-05 is the best month at 1,436,000. Laptops make up 54% of revenue (6,255,950 / 11,585,000).",
+     "evidence": [
+      {
+       "cell": "A8",
+       "quote": "East brings the most revenue; 2024-05 was the best month; Laptops make up 54% of revenue.",
+       "sheet": "Dashboard"
+      }
+     ],
+     "max_marks": 2,
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:4}}"
+    }
+   ],
+   "relevant": true,
+   "max_total": 20,
+   "strengths": [
+    "All five KPIs are correct and built with formulas, including INDEX/MATCH lookups for the top product and top region.",
+    "A complete SUMIFS grid by region and month, with row and column totals that reconcile to 11,585,000.",
+    "Two titled charts with both axis titles, fed directly from the Calc sheet.",
+    "The insights are specific and each one is supported by the calculated numbers."
+   ],
+   "confidence": "high",
+   "penalty_pct": 0,
+   "improvements": [
+    "Replace the typed value in Calc!D12 with the same SUMIFS formula used in the rest of column D, so the totals update when the data changes.",
+    "Add 'Top region' to the Dashboard KPI block (e.g. =Calc!I6) and lay the KPIs out as a horizontal row above the charts.",
+    "Quote the figures inside your insights, e.g. 'East: ₹33.8 lakh, 29% of revenue', to make them more convincing."
+   ],
+   "ai_confidence": "high",
+   "relevance_note": "The workbook has the required Data, Calc and Dashboard sheets, formula-based KPIs, a region-by-month SUMIFS grid, two charts and insights, so it attempts this assignment.",
+   "auto_release_ok": true,
+   "penalty_applied": 0,
+   "ai_total_reported": 18,
+   "confidence_reasons": [],
+   "total_after_penalty": 18
+  },
+  "total_ai": 18,
+  "confidence": "high",
+  "badge": "verified",
+  "flags": [],
+  "ingestion_report": {
+   "dropped": [],
+   "cut_ratio": 0,
+   "truncated": [],
+   "attachments": 0,
+   "sent_tokens": 2085,
+   "budget_tokens": 60000,
+   "overrides_used": 0
+  },
+  "model": "claude-opus-5-5",
+  "input_tokens": 5712,
+  "output_tokens": 2516,
+  "cache_read_tokens": 3542,
+  "cache_write_tokens": 1203,
+  "cost_usd": 0.0799,
+  "seconds": 23.2,
+  "fallback_used": false,
+  "offset_ms": 62135
+ },
+ "events": [
+  {
+   "stage": "submitted",
+   "message": "Submitted on time",
+   "level": "success",
+   "offset_ms": 498
+  },
+  {
+   "stage": "validated",
+   "message": "Checks passed, 1 warning: Excel file, opens fine; 3 sheets, 78 formulas, 2 charts found",
+   "level": "warning",
+   "offset_ms": 532
+  },
+  {
+   "stage": "ingest_started",
+   "message": "Reading your work",
+   "level": "info",
+   "offset_ms": 20489
+  },
+  {
+   "stage": "ingest_detail",
+   "message": "3 sheets, 78 formulas, 2 charts found",
+   "level": "info",
+   "offset_ms": 20924
+  },
+  {
+   "stage": "ingest_detail",
+   "message": "1 typed numbers where a formula is expected",
+   "level": "warning",
+   "offset_ms": 20950
+  },
+  {
+   "stage": "safety_started",
+   "message": "Running safety checks",
+   "level": "info",
+   "offset_ms": 20975
+  },
+  {
+   "stage": "safety_done",
+   "message": "Safety checks done · nothing found",
+   "level": "success",
+   "offset_ms": 21004
+  },
+  {
+   "stage": "ingest_done",
+   "message": "Your work was read. Ready for evaluation.",
+   "level": "success",
+   "offset_ms": 21051
+  },
+  {
+   "stage": "verify_started",
+   "message": "Checking your workbook with code",
+   "level": "info",
+   "offset_ms": 39478
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Total revenue 2024 ✓ Calc!I2",
+   "level": "success",
+   "offset_ms": 39720
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Number of orders ✓ Calc!I3",
+   "level": "success",
+   "offset_ms": 39748
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Average order value ✓ Calc!I4",
+   "level": "success",
+   "offset_ms": 39778
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Top product by revenue ✓ Calc!I5",
+   "level": "success",
+   "offset_ms": 39806
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Top region by revenue ✓ Calc!I6",
+   "level": "success",
+   "offset_ms": 39838
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Typed numbers ⚠ Calc!D12",
+   "level": "warning",
+   "offset_ms": 39865
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Error cells ✓",
+   "level": "success",
+   "offset_ms": 39889
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Hardcoded numbers ✓",
+   "level": "success",
+   "offset_ms": 39914
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Charts ✓",
+   "level": "success",
+   "offset_ms": 39940
+  },
+  {
+   "stage": "verify_done",
+   "message": "Verified with code · 9 checks",
+   "level": "success",
+   "offset_ms": 39966
+  },
+  {
+   "stage": "ai_started",
+   "message": "AI evaluation started · scoring 5 criteria",
+   "level": "info",
+   "offset_ms": 39991
+  },
+  {
+   "stage": "ai_done",
+   "message": "AI draft ready",
+   "level": "success",
+   "offset_ms": 62205
+  }
+ ],
+ "files": [
+  "1-sales-dashboard.xlsx"
+ ]
+}

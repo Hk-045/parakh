@@ -3,6 +3,7 @@ Run: python samples/make_answer_samples.py   (needs openpyxl for the .xlsx files
 
 - excel-sales-dashboard-good.xlsx         Data (cleaned sales_data.xlsx), Calc (formulas, cached results), Dashboard, 2 titled charts
 - excel-sales-dashboard-mistakes.xlsx     same, but Calc!D12 is a typed number, total revenue leaves out West, the bar chart has no title
+- excel-sales-dashboard-typed.xlsx        the good workbook with one slip: Calc!D12 is a typed number (demo seed variant)
 
 The churn notebooks are built (and really executed) by make_notebook_samples.py.
 """
@@ -51,7 +52,7 @@ def fill_cached_values(path: Path, values: dict):
             z.writestr(n, b)
 
 
-def excel(path: Path, mistakes: bool):
+def excel(path: Path, mistakes: bool, typed: bool = False):
     """Good: every KPI a formula, 2 titled charts. Mistakes: Calc!D12 typed, total misses West, an untitled chart."""
     wb = Workbook()
     data = wb.active
@@ -75,7 +76,7 @@ def excel(path: Path, mistakes: bool):
             ref = f"{col}{i}"
             val = sum(o["amount"] for o in ORDERS if o["region"] == reg and o["order_date"].startswith(m))
             grid[(m, reg)] = val
-            if mistakes and ref == "D12":
+            if (mistakes or typed) and ref == "D12":
                 calc[ref] = val  # pasted as a typed number instead of the SUMIFS formula
             else:
                 calc[ref] = f'=SUMIFS({F},Data!$C$2:$C${last},{col}$1,Data!$B$2:$B${last},$A{i}&"*")'
@@ -151,6 +152,13 @@ def excel(path: Path, mistakes: bool):
     fill_cached_values(path, cached)
 
 
-excel(OUT / "excel-sales-dashboard-good.xlsx", mistakes=False)
-excel(OUT / "excel-sales-dashboard-mistakes.xlsx", mistakes=True)
-print("written to", OUT)
+if __name__ == "__main__":
+    import sys
+    only = sys.argv[1:]  # e.g. "typed" to write just that file
+    if not only or "good" in only:
+        excel(OUT / "excel-sales-dashboard-good.xlsx", mistakes=False)
+    if not only or "mistakes" in only:
+        excel(OUT / "excel-sales-dashboard-mistakes.xlsx", mistakes=True)
+    if not only or "typed" in only:
+        excel(OUT / "excel-sales-dashboard-typed.xlsx", mistakes=False, typed=True)
+    print("written to", OUT)

@@ -1,0 +1,796 @@
+{
+ "key": "nb-not-run",
+ "template": "notebook-churn",
+ "label": "Good code, uploaded without running it",
+ "recorded_at": "2026-12-18T07:26:51.789Z",
+ "submission": {
+  "type": "notebook",
+  "github_url": null,
+  "deployed_url": null,
+  "commit_sha": null,
+  "file_paths": [
+   {
+    "mime": "application/x-ipynb+json",
+    "name": "churn-prediction.ipynb",
+    "path": "{{FILES}}/nb-not-run/1-churn-prediction.ipynb",
+    "size": 10680
+   }
+  ],
+  "text_answer": null,
+  "sql_answers": null,
+  "insights_text": null,
+  "sample_outputs": null,
+  "checks": [
+   {
+    "text": "Notebook opens fine: 9 code cells, 7 markdown cells",
+    "level": "ok"
+   },
+   {
+    "text": "No outputs saved. Run all cells before submitting (Kernel → Restart & Run All), then save and upload again.",
+    "level": "warning"
+   }
+  ],
+  "status": "ai_draft_ready",
+  "manual_review_reason": null
+ },
+ "bundle": {
+  "type": "notebook",
+  "bundle": {
+   "file": {
+    "name": "churn-prediction.ipynb",
+    "path": "{{FILES}}/nb-not-run/1-churn-prediction.ipynb"
+   },
+   "cells": [
+    {
+     "type": "markdown",
+     "error": null,
+     "index": 1,
+     "images": 0,
+     "source": "# Customer churn prediction\n\nGoal: predict which telecom customers will leave, and find what drives churn.\nData: `telco_churn.csv` (one row per customer).",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "code",
+     "error": null,
+     "index": 2,
+     "images": 0,
+     "source": " 1| import numpy as np\n 2| import pandas as pd\n 3| import matplotlib.pyplot as plt\n 4| from sklearn.model_selection import train_test_split, StratifiedKFold, cross_val_score\n 5| from sklearn.pipeline import make_pipeline\n 6| from sklearn.impute import SimpleImputer\n 7| from sklearn.preprocessing import StandardScaler\n 8| from sklearn.linear_model import LogisticRegression\n 9| from sklearn.ensemble import RandomForestClassifier\n10| from sklearn.metrics import roc_auc_score, precision_score, recall_score, f1_score, confusion_matrix\n11| \n12| RANDOM_STATE = 42\n13| df = pd.read_csv('telco_churn.csv')\n14| print(df.shape)",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "markdown",
+     "error": null,
+     "index": 3,
+     "images": 0,
+     "source": "## 1. Exploratory analysis",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "code",
+     "error": null,
+     "index": 4,
+     "images": 0,
+     "source": "1| df.info()\n2| print(df.describe().round(1))",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "code",
+     "error": null,
+     "index": 5,
+     "images": 0,
+     "source": "1| print('Churn rate:')\n2| print(df['churn'].value_counts(normalize=True).round(3))\n3| print()\n4| print('Churn rate by contract:')\n5| print(df.groupby('contract')['churn'].apply(lambda s: (s == 'Yes').mean()).round(3))\n6| print()\n7| print('Median tenure (months) by churn:')\n8| print(df.groupby('churn')['tenure'].median())",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "code",
+     "error": null,
+     "index": 6,
+     "images": 0,
+     "source": "1| fig, axes = plt.subplots(1, 2, figsize=(10, 3.5))\n2| for label, part in df.groupby('churn'):\n3|     axes[0].hist(part['tenure'], bins=24, alpha=0.6, label=f'churn = {label}')\n4|     axes[1].hist(part['monthly_charges'], bins=24, alpha=0.6, label=f'churn = {label}')\n5| axes[0].set_title('Tenure by churn'); axes[0].set_xlabel('Tenure (months)'); axes[0].set_ylabel('Customers')\n6| axes[1].set_title('Monthly charges by churn'); axes[1].set_xlabel('Monthly charges'); axes[1].legend()\n7| plt.tight_layout(); plt.show()",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "markdown",
+     "error": null,
+     "index": 7,
+     "images": 0,
+     "source": "**What the data shows**\n\n- 26.4% of customers churned, so the classes are imbalanced: accuracy alone would mislead, and I report ROC-AUC, precision and recall.\n- Month-to-month customers churn at 40.6%, against 14.3% on one-year and 4.9% on two-year contracts.\n- Churners are newer: median tenure 17 months against 26 for customers who stayed.\n- `total_charges` has a few blank values; they are imputed with the training median after the split.",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "markdown",
+     "error": null,
+     "index": 8,
+     "images": 0,
+     "source": "## 2. Features and split\nThe split comes first. Imputing and scaling are fitted on the training rows only.",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "code",
+     "error": null,
+     "index": 9,
+     "images": 0,
+     "source": "1| y = (df['churn'] == 'Yes').astype(int)\n2| X = pd.get_dummies(df.drop(columns=['customer_id', 'churn']), drop_first=True, dtype=float)\n3| print('Missing values per column:', X.isna().sum()[X.isna().sum() > 0].to_dict())\n4| \n5| X_train, X_test, y_train, y_test = train_test_split(\n6|     X, y, test_size=0.2, stratify=y, random_state=RANDOM_STATE\n7| )\n8| print(X_train.shape, X_test.shape)",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "code",
+     "error": null,
+     "index": 10,
+     "images": 0,
+     "source": "1| imputer = SimpleImputer(strategy='median')\n2| scaler = StandardScaler()\n3| X_train_s = scaler.fit_transform(imputer.fit_transform(X_train))\n4| X_test_s = scaler.transform(imputer.transform(X_test))",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "markdown",
+     "error": null,
+     "index": 11,
+     "images": 0,
+     "source": "## 3. Two models, 5-fold cross-validation on the training set",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "code",
+     "error": null,
+     "index": 12,
+     "images": 0,
+     "source": "1| cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)\n2| models = {\n3|     'Logistic regression': make_pipeline(SimpleImputer(strategy='median'), StandardScaler(), LogisticRegression(max_iter=1000)),\n4|     'Random forest': make_pipeline(SimpleImputer(strategy='median'), RandomForestClassifier(n_estimators=300, min_samples_leaf=20, random_state=RANDOM_STATE)),\n5| }\n6| for name, pipe in models.items():\n7|     scores = cross_val_score(pipe, X_train, y_train, cv=cv, scoring='roc_auc')\n8|     print(f'{name}: CV roc_auc = {scores.mean():.3f} (+/- {scores.std():.3f})')",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "markdown",
+     "error": null,
+     "index": 13,
+     "images": 0,
+     "source": "## 4. Test-set evaluation (logistic regression)",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "code",
+     "error": null,
+     "index": 14,
+     "images": 0,
+     "source": " 1| model = LogisticRegression(max_iter=1000)\n 2| model.fit(X_train_s, y_train)\n 3| proba = model.predict_proba(X_test_s)[:, 1]\n 4| pred = (proba >= 0.5).astype(int)\n 5| print(f'roc_auc = {roc_auc_score(y_test, proba):.3f}')\n 6| print(f'precision = {precision_score(y_test, pred):.3f}')\n 7| print(f'recall = {recall_score(y_test, pred):.3f}')\n 8| print(f'f1 = {f1_score(y_test, pred):.3f}')\n 9| print('Confusion matrix [[TN FP] [FN TP]]:')\n10| print(confusion_matrix(y_test, pred))",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "code",
+     "error": null,
+     "index": 15,
+     "images": 0,
+     "source": "1| coef = pd.Series(model.coef_[0], index=X.columns).sort_values()\n2| print('Strongest drivers (standardised coefficients):')\n3| print(pd.concat([coef.head(3), coef.tail(3)]).round(2))",
+     "outputs": [],
+     "execution_count": null
+    },
+    {
+     "type": "markdown",
+     "error": null,
+     "index": 16,
+     "images": 0,
+     "source": "## 5. Conclusion\n\n- 5-fold cross-validated ROC-AUC: 0.807 (± 0.014) for logistic regression and 0.795 (± 0.013) for the random forest. They are close, so I keep logistic regression: it is as good and much easier to explain to the retention team.\n- On the held-out test set it reaches ROC-AUC 0.816, precision 0.606 and recall 0.430. Recall is the weak point: at the 0.5 threshold we miss many churners, so for a retention campaign I would lower the threshold and accept more false alarms.\n- Top 3 churn drivers (largest coefficients): (1) contract type: two-year and one-year contracts churn far less than month-to-month; (2) tenure: longer-standing customers stay; (3) monthly charges: higher bills raise churn. Support calls and electronic-check payment add a little.\n\nCoefficients behind this:\n```\ncontract_Two year                 -1.17\ncontract_One year                 -0.63\ntenure                            -0.57\nsupport_calls                      0.23\npayment_method_Electronic check    0.23\nmonthly_charges                    0.56\ndtype: float64\n```",
+     "outputs": [],
+     "execution_count": null
+    }
+   ],
+   "errors": [],
+   "metrics": [],
+   "not_run": [
+    2,
+    4,
+    5,
+    6,
+    9,
+    10,
+    12,
+    14,
+    15
+   ],
+   "summary": "9 code cells, 7 markdown cells, 9 not run",
+   "language": "python",
+   "code_cells": 9,
+   "out_of_order": false,
+   "markdown_cells": 7
+  },
+  "size_bytes": 7286,
+  "ms": 369,
+  "checks": {
+   "safety": {
+    "secrets": [],
+    "injection": [],
+    "checked_at": "2026-12-18T07:25:00.026Z",
+    "texts_scanned": 16,
+    "zero_width_removed": 0
+   },
+   "static": {
+    "kind": "notebook",
+    "cells": [
+     {
+      "cell": 2,
+      "kind": "not_run",
+      "detail": "never run"
+     },
+     {
+      "cell": 4,
+      "kind": "not_run",
+      "detail": "never run"
+     },
+     {
+      "cell": 5,
+      "kind": "not_run",
+      "detail": "never run"
+     },
+     {
+      "cell": 6,
+      "kind": "not_run",
+      "detail": "never run"
+     },
+     {
+      "cell": 9,
+      "kind": "not_run",
+      "detail": "never run"
+     },
+     {
+      "cell": 10,
+      "kind": "not_run",
+      "detail": "never run"
+     },
+     {
+      "cell": 12,
+      "kind": "not_run",
+      "detail": "never run"
+     },
+     {
+      "cell": 14,
+      "kind": "not_run",
+      "detail": "never run"
+     },
+     {
+      "cell": 15,
+      "kind": "not_run",
+      "detail": "never run"
+     }
+    ],
+    "total": 9,
+    "checks": [
+     {
+      "id": "not_run",
+      "refs": [],
+      "group": "ds",
+      "label": "Notebook run",
+      "detail": "not run: no outputs saved, so nothing can be read from the results",
+      "status": "fail",
+      "topics": [
+       "run",
+       "reproduc",
+       "execution",
+       "quality",
+       "clean",
+       "error",
+       "notebook"
+      ],
+      "missing": true
+     },
+     {
+      "id": "order",
+      "refs": [],
+      "group": "ds",
+      "label": "Execution order",
+      "detail": "cells ran top to bottom",
+      "status": "pass",
+      "topics": [
+       "run",
+       "reproduc",
+       "execution",
+       "quality",
+       "clean",
+       "error",
+       "notebook"
+      ]
+     },
+     {
+      "id": "tracebacks",
+      "refs": [],
+      "group": "ds",
+      "label": "Errors in outputs",
+      "detail": "no tracebacks in the saved outputs",
+      "status": "pass",
+      "topics": [
+       "run",
+       "reproduc",
+       "execution",
+       "quality",
+       "clean",
+       "error",
+       "notebook"
+      ]
+     },
+     {
+      "id": "split",
+      "refs": [
+       {
+        "cell": 9,
+        "line_end": 5,
+        "line_start": 5
+       }
+      ],
+      "group": "ds",
+      "label": "Train/test split",
+      "detail": "train_test_split at Cell 9",
+      "status": "pass",
+      "topics": [
+       "split",
+       "validation",
+       "evaluation",
+       "model",
+       "test"
+      ]
+     },
+     {
+      "id": "leakage",
+      "refs": [
+       {
+        "cell": 10,
+        "line_end": 3,
+        "line_start": 3
+       },
+       {
+        "cell": 14,
+        "line_end": 2,
+        "line_start": 2
+       }
+      ],
+      "group": "ds",
+      "label": "Data leakage",
+      "detail": "no leakage pattern: preprocessing and models are fitted after the split, on training data",
+      "status": "pass",
+      "topics": [
+       "leak",
+       "preprocess",
+       "scaling",
+       "pipeline",
+       "feature",
+       "model",
+       "validation",
+       "evaluation"
+      ]
+     },
+     {
+      "id": "cv",
+      "refs": [
+       {
+        "cell": 12,
+        "line_end": 1,
+        "line_start": 1
+       }
+      ],
+      "group": "ds",
+      "label": "Cross-validation",
+      "detail": "StratifiedKFold at Cell 12",
+      "status": "pass",
+      "topics": [
+       "cross",
+       "validation",
+       "evaluation",
+       "robust"
+      ]
+     },
+     {
+      "id": "random_state",
+      "refs": [
+       {
+        "cell": 2,
+        "line_end": 12,
+        "line_start": 12
+       }
+      ],
+      "group": "ds",
+      "label": "random_state",
+      "detail": "fixed at Cell 2",
+      "status": "pass",
+      "topics": [
+       "reproduc",
+       "random"
+      ]
+     },
+     {
+      "id": "eda",
+      "refs": [
+       {
+        "cell": 4,
+        "line_end": 1,
+        "line_start": 1
+       },
+       {
+        "cell": 4,
+        "line_end": 2,
+        "line_start": 2
+       },
+       {
+        "cell": 5,
+        "line_end": 2,
+        "line_start": 2
+       }
+      ],
+      "group": "ds",
+      "label": "EDA",
+      "detail": "8 exploration steps (describe, value_counts, plots…) from Cell 4",
+      "status": "pass",
+      "topics": [
+       "eda",
+       "explor",
+       "understand",
+       "visuali"
+      ]
+     },
+     {
+      "id": "metrics",
+      "refs": [],
+      "group": "ds",
+      "label": "Printed metrics",
+      "detail": "no metric (accuracy, precision, recall, f1, roc_auc, rmse, r2) in the saved outputs",
+      "status": "warn",
+      "topics": [
+       "metric",
+       "evaluation",
+       "report",
+       "interpret",
+       "result"
+      ],
+      "missing": true
+     }
+    ],
+    "passed": 7,
+    "domains": [
+     "ds"
+    ],
+    "metrics": [],
+    "project": "notebook",
+    "prompts": [],
+    "checked_at": "2026-12-18T07:25:39.311Z",
+    "project_reason": "a Jupyter notebook"
+   }
+  }
+ },
+ "evaluation": {
+  "ai_result": {
+   "badge": "ai_read",
+   "flags": [
+    {
+     "type": "incomplete",
+     "detail": "None of the 9 code cells were run and no outputs are saved; the assignment requires all cells run with outputs. The results quoted in markdown (cells 7 and 16) cannot be verified.",
+     "source": "ai"
+    }
+   ],
+   "total": 22.5,
+   "criteria": [
+    {
+     "name": "EDA",
+     "marks": 4,
+     "notes": [],
+     "reason": "The EDA code covers churn rate, churn by contract, median tenure and tenure/charge histograms with titles and axis labels, and cell 7 interprets the patterns (40.6% vs 4.9% churn, 17 vs 26 months tenure). No cell was run, so no plot or printed number exists to back those figures, and that costs marks.",
+     "evidence": [
+      {
+       "file": "cell 5",
+       "line_end": 8,
+       "line_start": 1
+      },
+      {
+       "file": "cell 6",
+       "line_end": 7,
+       "line_start": 1
+      },
+      {
+       "file": "cell 7",
+       "quote": "Month-to-month customers churn at 40.6%",
+       "line_end": 5,
+       "line_start": 3
+      },
+      {
+       "check": "Notebook run"
+      }
+     ],
+     "max_marks": 6,
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:0}}"
+    },
+    {
+     "name": "Feature preparation",
+     "marks": 5,
+     "notes": [],
+     "reason": "Categoricals are one-hot encoded, the split is stratified and comes first, and the imputer and scaler are fitted on training rows only, so there is no leakage (get_dummies before the split fits nothing). It was never executed, so missing-value handling and shapes are not shown working.",
+     "evidence": [
+      {
+       "file": "cell 9",
+       "line_end": 7,
+       "line_start": 1
+      },
+      {
+       "file": "cell 10",
+       "line_end": 4,
+       "line_start": 1
+      },
+      {
+       "check": "Data leakage"
+      },
+      {
+       "check": "Notebook run"
+      }
+     ],
+     "max_marks": 6,
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:1}}"
+    },
+    {
+     "name": "Modelling and validation",
+     "marks": 6,
+     "notes": [],
+     "reason": "Logistic regression and a random forest are each wrapped in pipelines and compared with 5-fold StratifiedKFold ROC-AUC on the training set only, which is the right design. The CV scores quoted in the conclusion (0.807 vs 0.795) do not appear in any saved output, because the cell was never run.",
+     "evidence": [
+      {
+       "file": "cell 12",
+       "line_end": 8,
+       "line_start": 1
+      },
+      {
+       "check": "Cross-validation"
+      },
+      {
+       "check": "Notebook run"
+      }
+     ],
+     "max_marks": 8,
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:2}}"
+    },
+    {
+     "name": "Evaluation",
+     "marks": 4.5,
+     "notes": [],
+     "reason": "The test evaluation computes ROC-AUC, precision, recall, F1 and the confusion matrix, which are the right metrics for an imbalanced target. The conclusion reads them correctly: low recall at the 0.5 threshold means lowering it. No metric is in the saved outputs, so the reported 0.816/0.606/0.430 cannot be confirmed.",
+     "evidence": [
+      {
+       "file": "cell 14",
+       "line_end": 10,
+       "line_start": 1
+      },
+      {
+       "check": "Printed metrics"
+      },
+      {
+       "file": "cell 16",
+       "quote": "Recall is the weak point",
+       "line_end": 4,
+       "line_start": 4
+      }
+     ],
+     "max_marks": 6,
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:3}}"
+    },
+    {
+     "name": "Conclusion",
+     "marks": 3,
+     "notes": [],
+     "reason": "The conclusion is specific. It chooses logistic regression for comparable AUC and explainability, and names contract type, tenure and monthly charges as drivers using standardised coefficients. These results are typed into markdown rather than produced by saved cell outputs, so they are not fully backed.",
+     "evidence": [
+      {
+       "file": "cell 16",
+       "line_end": 5,
+       "line_start": 3
+      },
+      {
+       "file": "cell 15",
+       "line_end": 3,
+       "line_start": 1
+      }
+     ],
+     "max_marks": 4,
+     "confidence": "medium",
+     "criterion_id": "{{CRITERION:4}}"
+    }
+   ],
+   "relevant": true,
+   "max_total": 30,
+   "strengths": [
+    "Stratified train/test split comes before any fitting; imputer and scaler are fitted on training data only (cells 9–10).",
+    "Both models are compared inside pipelines with 5-fold StratifiedKFold ROC-AUC, so cross-validation is also leak-free (cell 12).",
+    "Metrics suit the imbalance (ROC-AUC, precision, recall, confusion matrix), and the recall/threshold trade-off is discussed.",
+    "EDA interpretation in cell 7 gives concrete churn-by-contract and tenure figures."
+   ],
+   "confidence": "low",
+   "penalty_pct": 0,
+   "improvements": [
+    "Run the whole notebook top to bottom (Restart & Run All) and save it with outputs, as the assignment requires; without outputs none of the numbers can be verified.",
+    "Make sure every figure in the markdown (churn rates, CV AUCs, test metrics, coefficients) matches a printed cell output.",
+    "Add a churn-by-contract bar chart so the key EDA finding is shown visually as well as in numbers.",
+    "Consider evaluating the random forest on the test set too, or show a precision-recall curve to justify a lower threshold."
+   ],
+   "ai_confidence": "high",
+   "static_checks": {
+    "total": 9,
+    "passed": 7
+   },
+   "relevance_note": "The notebook attempts the churn prediction task end to end, but no cell was run and no outputs were saved, although the assignment requires both.",
+   "auto_release_ok": false,
+   "penalty_applied": 0,
+   "ai_total_reported": 22.5,
+   "confidence_reasons": [
+    "flagged for faculty"
+   ],
+   "total_after_penalty": 22.5
+  },
+  "total_ai": 22.5,
+  "confidence": "low",
+  "badge": "ai_read",
+  "flags": [
+   {
+    "type": "incomplete",
+    "detail": "None of the 9 code cells were run and no outputs are saved; the assignment requires all cells run with outputs. The results quoted in markdown (cells 7 and 16) cannot be verified.",
+    "source": "ai"
+   }
+  ],
+  "ingestion_report": {
+   "dropped": [],
+   "cut_ratio": 0,
+   "truncated": [],
+   "attachments": 0,
+   "sent_tokens": 1746,
+   "budget_tokens": 60000,
+   "overrides_used": 0
+  },
+  "model": "claude-opus-5-5",
+  "input_tokens": 3257,
+  "output_tokens": 2269,
+  "cache_read_tokens": 3542,
+  "cache_write_tokens": 1075,
+  "cost_usd": 0.0645,
+  "seconds": 20.78,
+  "fallback_used": false,
+  "offset_ms": 77913
+ },
+ "events": [
+  {
+   "stage": "submitted",
+   "message": "Submitted on time",
+   "level": "success",
+   "offset_ms": 371
+  },
+  {
+   "stage": "validated",
+   "message": "Checks passed, 1 warning: Notebook opens fine: 9 code cells, 7 markdown cells",
+   "level": "warning",
+   "offset_ms": 395
+  },
+  {
+   "stage": "ingest_started",
+   "message": "Reading your work",
+   "level": "info",
+   "offset_ms": 17680
+  },
+  {
+   "stage": "ingest_detail",
+   "message": "9 code cells, 7 markdown cells, 9 not run",
+   "level": "info",
+   "offset_ms": 18025
+  },
+  {
+   "stage": "ingest_detail",
+   "message": "9 code cells were never run",
+   "level": "warning",
+   "offset_ms": 18051
+  },
+  {
+   "stage": "safety_started",
+   "message": "Running safety checks",
+   "level": "info",
+   "offset_ms": 18077
+  },
+  {
+   "stage": "safety_done",
+   "message": "Safety checks done · nothing found",
+   "level": "success",
+   "offset_ms": 18103
+  },
+  {
+   "stage": "ingest_done",
+   "message": "Your work was read. Ready for evaluation.",
+   "level": "success",
+   "offset_ms": 18159
+  },
+  {
+   "stage": "static_started",
+   "message": "Reading your notebook with code (nothing is run)",
+   "level": "info",
+   "offset_ms": 57288
+  },
+  {
+   "stage": "static_detail",
+   "message": "Notebook run ✗ not run: no outputs saved, so nothing can be read from the results",
+   "level": "warning",
+   "offset_ms": 57343
+  },
+  {
+   "stage": "static_detail",
+   "message": "Execution order ✓ cells ran top to bottom",
+   "level": "success",
+   "offset_ms": 57369
+  },
+  {
+   "stage": "static_detail",
+   "message": "Errors in outputs ✓ no tracebacks in the saved outputs",
+   "level": "success",
+   "offset_ms": 57394
+  },
+  {
+   "stage": "static_detail",
+   "message": "Train/test split ✓ train_test_split at Cell 9",
+   "level": "success",
+   "offset_ms": 57421
+  },
+  {
+   "stage": "static_detail",
+   "message": "Data leakage ✓ no leakage pattern: preprocessing and models are fitted after the split, on training data",
+   "level": "success",
+   "offset_ms": 57447
+  },
+  {
+   "stage": "static_detail",
+   "message": "Cross-validation ✓ StratifiedKFold at Cell 12",
+   "level": "success",
+   "offset_ms": 57484
+  },
+  {
+   "stage": "static_detail",
+   "message": "random_state ✓ fixed at Cell 2",
+   "level": "success",
+   "offset_ms": 57509
+  },
+  {
+   "stage": "static_detail",
+   "message": "EDA ✓ 8 exploration steps (describe, value_counts, plots…) from Cell 4",
+   "level": "success",
+   "offset_ms": 57535
+  },
+  {
+   "stage": "static_detail",
+   "message": "Printed metrics ⚠ no metric (accuracy, precision, recall, f1, roc_auc, rmse, r2) in the saved outputs",
+   "level": "warning",
+   "offset_ms": 57560
+  },
+  {
+   "stage": "static_done",
+   "message": "Checked with code · 9 static checks",
+   "level": "success",
+   "offset_ms": 57599
+  },
+  {
+   "stage": "ai_started",
+   "message": "AI evaluation started · scoring 5 criteria",
+   "level": "info",
+   "offset_ms": 57625
+  },
+  {
+   "stage": "ai_done",
+   "message": "AI draft ready",
+   "level": "success",
+   "offset_ms": 77990
+  }
+ ],
+ "files": [
+  "1-churn-prediction.ipynb"
+ ]
+}

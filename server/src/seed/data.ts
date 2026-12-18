@@ -52,7 +52,7 @@ const EXTRA_FACULTY: SeedUser[] = [
 // 55 fictional students (student.01-55), one fixed name each: regions across India, about half women,
 // no duplicates, no real PW staff or celebrities. Index decides cohorts (see extraStudents).
 const STUDENT_NAMES = [
-  // 0-11: IOI DA
+  // 0-11: IOI DA (0, Kabir Sethi, also in Skills FSD)
   'Kabir Sethi', 'Ishita Verma', 'Dev Malhotra', 'Ananya Bhattacharya', 'Rahul Deshmukh', 'Lavanya Subramanian',
   'Harpreet Kaur', 'Nikhil Reddy', 'Sana Shaikh', 'Aditya Hegde', 'Priyanka Das', 'Manish Yadav',
   // 12-15: IOI DA + DS
@@ -75,6 +75,7 @@ function extraStudents(): SeedUser[] {
   return STUDENT_NAMES.map((name, i) => {
     const cohorts: CohortKey[] = [];
     if (i < 16) cohorts.push('ioi_da');
+    if (i === 0) cohorts.push('skills_fsd'); // Kabir Sethi also takes the FSD batch (the prompt-injection story)
     if (i >= 12 && i < 28) cohorts.push('ioi_ds');
     if (i >= 28 && i < 44) cohorts.push('skills_fsd');
     if (i >= 40) cohorts.push('skills_genai');

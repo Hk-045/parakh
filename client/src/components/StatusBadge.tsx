@@ -30,6 +30,8 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   watch: { label: 'Watch', tone: 'warning' },
   on_track: { label: 'On track', tone: 'success' },
   no_data: { label: 'No data yet', tone: 'neutral' },
+  demo_data: { label: 'Demo data', tone: 'neutral' },
+  includes_demo_data: { label: 'Includes demo data', tone: 'neutral' },
   in_review: { label: 'In review', tone: 'warning' },
   open: { label: 'Open', tone: 'neutral' },
   closed: { label: 'Closed', tone: 'neutral' },

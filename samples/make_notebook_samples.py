@@ -5,6 +5,7 @@
   test metrics, and a written conclusion.
 - notebook-churn-mistakes.ipynb: scaler.fit_transform(X) before the split (data leakage), a KeyError
   traceback cell, cells run out of order, and metrics printed with no interpretation.
+- notebook-churn-not-run.ipynb: the good notebook saved without running it (no outputs), for the demo seed.
 
 Both notebooks are really executed with `jupyter nbconvert --execute`, so every output is genuine.
 Only the mistakes notebook's execution counts are edited afterwards, to show cells that were run out of
@@ -301,6 +302,15 @@ def reorder_mistakes(path: Path) -> None:
     path.write_text(json.dumps(nb, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def write_not_run(src: Path, dst: Path):
+    """The good notebook as a student would upload it without running it: no outputs, no counts."""
+    nb = json.loads(src.read_text(encoding="utf-8"))
+    for c in nb["cells"]:
+        if c["cell_type"] == "code":
+            c["outputs"], c["execution_count"] = [], None
+    dst.write_text(json.dumps(nb, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
 if __name__ == "__main__":
     make_dataset()
     for name, cells in [("notebook-churn-good.ipynb", GOOD), ("notebook-churn-mistakes.ipynb", MISTAKES)]:
@@ -311,4 +321,5 @@ if __name__ == "__main__":
         print("executed", name)
     fill_good(HERE / "notebook-churn-good.ipynb")
     reorder_mistakes(HERE / "notebook-churn-mistakes.ipynb")
+    write_not_run(HERE / "notebook-churn-good.ipynb", HERE / "notebook-churn-not-run.ipynb")
     print("done")

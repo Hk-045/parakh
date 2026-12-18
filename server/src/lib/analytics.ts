@@ -50,6 +50,13 @@ export function atRiskReasons(missing: number, recentPcts: number[]): string[] {
 
 export const ACCURACY_MIN_CRITERIA = 20;
 
+/** Where the numbers in scope come from (one flag per cohort): the seeded demo, real cohorts, or both. Shown on the accuracy card. */
+export function dataSource(isDemo: boolean[]): 'demo' | 'real' | 'mixed' | 'none' {
+  if (!isDemo.length) return 'none';
+  if (isDemo.every(Boolean)) return 'demo';
+  return isDemo.some(Boolean) ? 'mixed' : 'real';
+}
+
 // ---- Scope ---------------------------------------------------------------------------------------------
 
 export interface Range {

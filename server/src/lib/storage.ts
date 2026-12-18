@@ -56,6 +56,26 @@ export async function removeFrom(bucket: string, paths: string[]): Promise<void>
   }
 }
 
+/** Every file path under a folder (recursive). Folders come back from Storage with id = null. */
+export async function listUnder(bucket: string, prefix: string): Promise<string[]> {
+  await ensureBucket(bucket);
+  const out: string[] = [];
+  const walk = async (dir: string) => {
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await supabaseAdmin.storage.from(bucket).list(dir, { limit: 1000, offset });
+      if (error) throw new Error(`Could not list ${bucket}/${dir}: ${error.message}`);
+      for (const item of data ?? []) {
+        const path = `${dir}/${item.name}`;
+        if (item.id === null) await walk(path);
+        else out.push(path);
+      }
+      if (!data || data.length < 1000) return;
+    }
+  };
+  await walk(prefix.replace(/\/$/, ''));
+  return out;
+}
+
 // Assignment source documents (Step 10).
 export const uploadSource = (path: string, body: Buffer, contentType: string) => uploadTo(SOURCE_BUCKET, path, body, contentType);
 export const signedSourceUrl = (path: string, download?: string) => signedUrl(SOURCE_BUCKET, path, download);

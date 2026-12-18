@@ -184,14 +184,14 @@ function Body({ d, days, qs }: { d: Overview; days: number; qs: string }) {
 
       <CohortsTable rows={d.cohorts} rule={d.status_rule} qs={qs} />
 
-      <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
-        <Heatmap d={d} />
-        <div className="flex flex-col gap-5">
-          <Distribution d={d.distribution} />
-          <AtRiskCard d={d} qs={qs} />
-        </div>
+      {/* The heatmap gets the full width so all seven categories fit at 1366px.
+          minmax(0, …): long names truncate inside the cards instead of widening the page */}
+      <Heatmap d={d} />
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <Distribution d={d.distribution} />
+        <AtRiskCard d={d} qs={qs} />
       </div>
-      <AccuracyCard a={d.accuracy} days={days} />
+      <AccuracyCard a={d.accuracy} days={days} data={d.scope.data} />
     </div>
   )
 }
@@ -408,11 +408,24 @@ function AtRiskCard({ d, qs }: { d: Overview; qs: string }) {
   )
 }
 
-function AccuracyCard({ a, days }: { a: Accuracy; days: number }) {
+function AccuracyCard({ a, days, data }: { a: Accuracy; days: number; data: Overview['scope']['data'] }) {
   return (
     <section className="rounded-xl border bg-card p-4">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-semibold">AI accuracy</h2>
+        <h2 className="flex items-center gap-2 font-semibold">
+          AI accuracy
+          {/* Honest label: on the seeded demo the faculty changes are part of the demo story, not real reviews. */}
+          {data === 'demo' && (
+            <span title="These numbers come from the seeded demo data, not from real faculty reviews.">
+              <StatusBadge status="demo_data" />
+            </span>
+          )}
+          {data === 'mixed' && (
+            <span title="Part of these numbers comes from the seeded demo data.">
+              <StatusBadge status="includes_demo_data" />
+            </span>
+          )}
+        </h2>
         <span className="text-meta">AI draft marks vs the faculty's final marks, per criterion, released results, last {days} days</span>
       </div>
       {a.enough ? (

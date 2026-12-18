@@ -1,0 +1,165 @@
+import { useState } from 'react'
+import { Link, useParams } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
+import { Info } from 'lucide-react'
+import { useAuth } from '@/auth/AuthProvider'
+import { api } from '@/lib/api'
+import { pctText, scoreTone, type Progress } from '@/lib/head'
+import PageHeader from '@/components/PageHeader'
+import StatusBadge from '@/components/StatusBadge'
+import EmptyState from '@/components/EmptyState'
+import { TableSkeleton } from '@/components/LoadingSkeleton'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
+
+const fmt = (n: number) => String(Math.round(n * 100) / 100)
+const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+
+/** Students × assignments for one cohort (faculty for their cohorts; heads read-only). */
+export default function CohortProgressPage() {
+  const { id = '' } = useParams()
+  const { me } = useAuth()
+  const head = me!.profile.role === 'head'
+  const [riskOnly, setRiskOnly] = useState(false)
+  const q = useQuery({ queryKey: ['cohort', id, 'progress'], queryFn: () => api<Progress>(`/cohorts/${id}/progress`) })
+  const p = q.data
+  const students = (p?.students ?? []).filter((s) => !riskOnly || s.at_risk.length)
+
+  return (
+    <>
+      <PageHeader
+        title={p ? `${p.cohort.name} · progress` : 'Cohort progress'}
+        subtitle={
+          p ? (
+            <span>
+              {p.cohort.domain}
+              {p.cohort.faculty ? ` · ${p.cohort.faculty}` : ''} · {p.students.length} students
+              {head && ' · read-only'}
+            </span>
+          ) : (
+            'Loading…'
+          )
+        }
+        actions={
+          <Button variant="outline" asChild>
+            <Link to={head ? '/head' : '/faculty'}>{head ? '← Command center' : '← Today'}</Link>
+          </Button>
+        }
+      />
+      {q.isPending ? (
+        <TableSkeleton rows={8} cols={6} />
+      ) : q.isError ? (
+        <EmptyState title="Couldn't load this cohort" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
+      ) : (
+        <div className="flex flex-col gap-5">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Fact label="Cohort average" value={pctText(p!.average)} hint={p!.released ? `${p!.released} released results` : 'No released results yet'} />
+            <Fact label="At risk" value={String(p!.at_risk_count)} hint={p!.at_risk_rule} />
+            <Fact label="Assignments" value={String(p!.assignments.length)} hint="Published to this cohort" />
+            <Fact
+              label="Weakest areas"
+              value={p!.weakest.length ? p!.weakest.map((w) => w.label).join(', ') : '–'}
+              hint={p!.weakest.length ? p!.weakest.map((w) => `${w.label} ${pctText(w.pct)}`).join(' · ') : 'Appears once results are released'}
+              small
+            />
+          </div>
+
+          <section className="rounded-xl border bg-card">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
+              <h2 className="font-semibold">Students × assignments</h2>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={riskOnly} onCheckedChange={(v) => setRiskOnly(v === true)} /> At risk only
+              </label>
+            </div>
+            {!p!.assignments.length ? (
+              <div className="p-4">
+                <EmptyState title="No assignments yet" description="Columns appear when an assignment is published to this cohort." />
+              </div>
+            ) : !students.length ? (
+              <p className="p-4 text-meta">{riskOnly ? 'No student is at risk in this cohort.' : 'No students are enrolled yet.'}</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-meta">
+                      <th className="sticky left-0 bg-card px-4 py-2 font-medium">Student</th>
+                      <th className="px-3 py-2 text-right font-medium">Average</th>
+                      {p!.assignments.map((a) => (
+                        <th key={a.id} className="min-w-[120px] px-3 py-2 font-medium">
+                          <span className="line-clamp-2">{a.title}</span>
+                          <span className="block text-[12px] font-normal">due {day(a.deadline)}</span>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {students.map((s) => (
+                      <tr key={s.id} className="border-b last:border-b-0">
+                        <th scope="row" className="sticky left-0 bg-card px-4 py-2 text-left font-medium whitespace-nowrap">
+                          <span className="flex items-center gap-2">
+                            {s.name}
+                            {s.at_risk.length > 0 && (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span>
+                                    <StatusBadge status="at_risk" />
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent>{s.at_risk.join(' · ')}</TooltipContent>
+                              </Tooltip>
+                            )}
+                          </span>
+                        </th>
+                        <td className="px-3 py-2 text-right tabular-nums">{pctText(s.average)}</td>
+                        {p!.assignments.map((a) => (
+                          <td key={a.id} className="px-3 py-2">
+                            <Cell c={s.cells[a.id]} max={a.total_marks} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+          <p className="inline-flex items-center gap-1.5 text-meta">
+            <Info className="size-3.5" /> Scores show after release. Missing means the deadline passed with no submission.
+          </p>
+        </div>
+      )}
+    </>
+  )
+}
+
+function Cell({ c, max }: { c: Progress['students'][number]['cells'][string] | undefined; max: number }) {
+  if (!c || c.state === 'open') return <span className="text-muted-foreground">–</span>
+  if (c.state === 'released' && c.score !== null)
+    return (
+      <span className="flex flex-wrap items-center gap-1">
+        <span className={cn('rounded-md px-1.5 py-0.5 font-medium tabular-nums', scoreTone((c.score / max) * 100))}>
+          {fmt(c.score)} / {fmt(max)}
+        </span>
+        {c.late && <StatusBadge status="late" className="h-5 text-[11px]" />}
+      </span>
+    )
+  const label = { released: 'Released', in_review: 'In review', submitted: 'Submitted', missing: 'Missing' }[c.state]
+  return (
+    <span className="flex flex-wrap gap-1">
+      <StatusBadge status={c.state} label={label} className="h-5 text-[11px]" />
+      {c.late && <StatusBadge status="late" className="h-5 text-[11px]" />}
+    </span>
+  )
+}
+
+function Fact({ label, value, hint, small }: { label: string; value: string; hint: string; small?: boolean }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-xl border bg-card px-[18px] py-4">
+      <span className="text-meta">{label}</span>
+      <span className={cn('font-semibold tabular-nums', small ? 'text-base leading-8' : 'text-[26px] leading-8')}>{value}</span>
+      <span className="text-meta">{hint}</span>
+    </div>
+  )
+}

@@ -123,10 +123,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-16 md:block lg:hidden">
+      {/* The review workspace needs the width for its three columns: icon rail up to 1536px. */}
+      <aside className={cn('fixed inset-y-0 left-0 z-30 hidden w-16 md:block', fullBleed ? '2xl:hidden' : 'lg:hidden')}>
         <SidebarContent compact />
       </aside>
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 lg:block">
+      <aside className={cn('fixed inset-y-0 left-0 z-30 hidden w-60', fullBleed ? '2xl:block' : 'lg:block')}>
         <SidebarContent />
       </aside>
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
@@ -136,7 +137,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </SheetContent>
       </Sheet>
 
-      <div className="md:pl-16 lg:pl-60">
+      <div className={cn('md:pl-16', fullBleed ? '2xl:pl-60' : 'lg:pl-60')}>
         <header className="flex min-h-[72px] items-center gap-3 border-b bg-card px-4 py-3 md:px-6 lg:px-10">
           <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open navigation" onClick={() => setMobileOpen(true)}>
             <Menu className="size-5" />

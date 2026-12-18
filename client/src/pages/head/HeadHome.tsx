@@ -1,61 +1,442 @@
 import { useState } from 'react'
-import { useAuth } from '@/auth/AuthProvider'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
+import { ArrowDown, ArrowUp, Info } from 'lucide-react'
+import { api } from '@/lib/api'
+import { DAY_OPTIONS, pctText, scoreTone, type Accuracy, type CohortRow, type HeatCell, type Overview } from '@/lib/head'
 import PageHeader from '@/components/PageHeader'
 import StatCard from '@/components/StatCard'
-import CohortTable from '@/components/CohortTable'
+import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
+import DataTable, { type Column } from '@/components/DataTable'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { cn } from '@/lib/utils'
 
-// KPI cards for assignments, submissions, pending, late, average and concerns, the
-// submission-rate/pending/late/average columns, the weakness heatmap, score distribution
-// and at-risk students come back with the evaluation APIs (Day 4). No placeholder numbers.
+/** Filters live in the URL, so every drill-down keeps them. */
+export function useHeadFilters() {
+  const [params, setParams] = useSearchParams()
+  const domain = params.get('domain') ?? 'all'
+  const raw = Number(params.get('days'))
+  const days = (DAY_OPTIONS as readonly number[]).includes(raw) ? raw : 30
+  const set = (k: 'domain' | 'days', v: string) => {
+    const next = new URLSearchParams(params)
+    next.set(k, v)
+    setParams(next, { replace: true })
+  }
+  const qs = `domain=${encodeURIComponent(domain)}&days=${days}`
+  return { domain, days, set, qs }
+}
+
+export function HeadFilters({ domains, showDays = true }: { domains: string[]; showDays?: boolean }) {
+  const f = useHeadFilters()
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {domains.length > 1 && (
+        <Select value={f.domain} onValueChange={(v) => f.set('domain', v)}>
+          <SelectTrigger aria-label="Filter by domain" className="w-40">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Domain: All</SelectItem>
+            {domains.map((d) => (
+              <SelectItem key={d} value={d}>
+                Domain: {d}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+      {showDays && (
+        <Select value={String(f.days)} onValueChange={(v) => f.set('days', v)}>
+          <SelectTrigger aria-label="Date range" className="w-40">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {DAY_OPTIONS.map((d) => (
+              <SelectItem key={d} value={String(d)}>
+                Last {d} days
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </div>
+  )
+}
+
+/** "↑ 3 pts vs previous 30 days": only when the server sent a trend (it does only when the previous period had data). */
+function Trend({ value, unit, days }: { value: number | undefined; unit: string; days: number }) {
+  if (value === undefined) return null
+  if (value === 0) return <span>No change vs previous {days} days</span>
+  const Icon = value > 0 ? ArrowUp : ArrowDown
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Icon className="size-3.5" aria-hidden />
+      <span className="sr-only">{value > 0 ? 'Up' : 'Down'}</span>
+      {Math.abs(value)}
+      {unit} vs previous {days} days
+    </span>
+  )
+}
+
 export default function HeadHome() {
-  const { me } = useAuth()
-  const p = me!.profile
-  const all = me!.cohorts
-  const [domain, setDomain] = useState('all')
-  const domains = [...new Set(all.map((c) => c.domain))].sort()
-  const cohorts = domain === 'all' ? all : all.filter((c) => c.domain === domain)
-
-  const scope = p.head_scope === 'org' ? 'All domains' : `${p.head_domain} domain`
-  const students = cohorts.reduce((n, c) => n + c.student_count, 0)
-  const faculty = new Set(cohorts.flatMap((c) => (c.faculty_names ? c.faculty_names.split(', ') : []))).size
+  const f = useHeadFilters()
+  const q = useQuery({ queryKey: ['head', 'overview', f.domain, f.days], queryFn: () => api<Overview>(`/head/overview?${f.qs}`) })
+  const d = q.data
+  const scopeText = d ? (d.scope.kind === 'org' ? (f.domain === 'all' ? 'All domains' : `${f.domain} domain`) : `${d.scope.domain} domain`) : 'Loading…'
 
   return (
     <>
       <PageHeader
         title="Command center"
-        subtitle={`${scope} · read-only${p.is_demo ? ' · demo data' : ''}`}
-        actions={
-          domains.length > 1 && (
-            <Select value={domain} onValueChange={setDomain}>
-              <SelectTrigger aria-label="Filter by domain" className="w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Domain: All</SelectItem>
-                {domains.map((d) => (
-                  <SelectItem key={d} value={d}>
-                    Domain: {d}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )
-        }
+        subtitle={`${scopeText} · last ${f.days} days · read-only${d?.scope.is_demo ? ' · demo data' : ''}`}
+        actions={<HeadFilters domains={d?.scope.kind === 'org' ? d.scope.domains : []} />}
       />
-      <div className="flex flex-col gap-5">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-          <StatCard label="Cohorts" value={cohorts.length} />
-          <StatCard label="Student enrolments" value={students} />
-          <StatCard label="Faculty" value={faculty} />
+      {q.isPending ? (
+        <div className="flex flex-col gap-5">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+            {Array.from({ length: 6 }, (_, i) => (
+              <Skeleton key={i} className="h-24" />
+            ))}
+          </div>
+          <Skeleton className="h-64" />
         </div>
-        <CohortTable
-          title="Cohorts"
-          cohorts={cohorts}
-          empty={<EmptyState title="No cohorts in your scope" description="Cohorts appear here once an admin creates them." />}
+      ) : q.isError ? (
+        <EmptyState title="Couldn't load the command center" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
+      ) : (
+        <Body d={d!} days={f.days} qs={f.qs} />
+      )}
+    </>
+  )
+}
+
+function Body({ d, days, qs }: { d: Overview; days: number; qs: string }) {
+  const k = d.kpis
+  const list = (kind: string) => `/head/list/${kind}?${qs}`
+  return (
+    <div className="flex flex-col gap-5">
+      {k.assignments === 0 && (
+        <p className="rounded-lg border bg-card px-4 py-3 text-sm">
+          No assignments were published in the last {days} days in this scope. Try a longer date range.
+        </p>
+      )}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+        <StatCard label="Assignments given" value={k.assignments} hint={<Trend value={d.trends.assignments} unit="" days={days} />} to={list('assignments')} />
+        <StatCard
+          label="Submissions"
+          value={k.submissions}
+          hint={
+            <span className="flex flex-col">
+              <span>{k.submission_rate === null ? 'No deadline has passed yet' : `${pctText(k.submission_rate)} of expected`}</span>
+              <Trend value={d.trends.submission_rate} unit=" pts" days={days} />
+            </span>
+          }
+          to={list('submissions')}
+        />
+        <StatCard
+          label="Pending review"
+          value={k.pending_review}
+          hint={k.reviewed_not_released ? `+${k.reviewed_not_released} saved, not released` : k.pending_review ? 'With faculty now' : 'Nothing waiting'}
+          to={list('pending')}
+        />
+        <StatCard
+          label="Late or missing"
+          value={k.late_or_missing}
+          hint={
+            <span className="flex flex-col">
+              <span>
+                {k.late} late · {k.missing} missing
+              </span>
+              <Trend value={d.trends.late_or_missing} unit="" days={days} />
+            </span>
+          }
+          to={list('late_missing')}
+        />
+        <StatCard
+          label="Average score"
+          value={pctText(k.average)}
+          hint={
+            <span className="flex flex-col">
+              <span>{k.released ? `${k.released} released ${k.released === 1 ? 'result' : 'results'}` : 'No released results yet'}</span>
+              <Trend value={d.trends.average} unit=" pts" days={days} />
+            </span>
+          }
+          to={list('released')}
+        />
+        <StatCard
+          label="Concerns"
+          value={k.concerns_total}
+          hint={
+            <span className="flex flex-col">
+              <span>
+                {k.concerns_open} open · {k.concerns_changed} changed marks
+              </span>
+              <Trend value={d.trends.concerns_total} unit="" days={days} />
+            </span>
+          }
+          to={list('concerns')}
         />
       </div>
-    </>
+
+      <CohortsTable rows={d.cohorts} rule={d.status_rule} qs={qs} />
+
+      <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+        <Heatmap d={d} />
+        <div className="flex flex-col gap-5">
+          <Distribution d={d.distribution} />
+          <AtRiskCard d={d} qs={qs} />
+        </div>
+      </div>
+      <AccuracyCard a={d.accuracy} days={days} />
+    </div>
+  )
+}
+
+function CohortsTable({ rows, rule, qs }: { rows: CohortRow[]; rule: string; qs: string }) {
+  const navigate = useNavigate()
+  const columns: Column<CohortRow>[] = [
+    {
+      key: 'name',
+      header: 'Cohort',
+      sortValue: (r) => r.name,
+      cell: (r) => (
+        <span className="flex flex-col">
+          <span className="font-medium">{r.name}</span>
+          <span className="text-meta">
+            {r.domain} · {r.students} students
+          </span>
+        </span>
+      ),
+    },
+    { key: 'faculty', header: 'Faculty', hideOnMobile: true, cell: (r) => r.faculty ?? '–' },
+    { key: 'rate', header: 'Submission rate', align: 'right', sortValue: (r) => r.submission_rate, cell: (r) => <span className="tabular-nums">{pctText(r.submission_rate)}</span> },
+    { key: 'pending', header: 'Pending', align: 'right', sortValue: (r) => r.pending, cell: (r) => <span className="tabular-nums">{r.pending}</span> },
+    { key: 'late', header: 'Late', align: 'right', sortValue: (r) => r.late, cell: (r) => <span className="tabular-nums">{r.late}</span>, hideOnMobile: true },
+    { key: 'average', header: 'Average', align: 'right', sortValue: (r) => r.average, cell: (r) => <span className="tabular-nums">{pctText(r.average)}</span> },
+    {
+      key: 'status',
+      header: 'Status',
+      sortValue: (r) => ({ at_risk: 0, watch: 1, on_track: 2, no_data: 3 })[r.status],
+      cell: (r) => <StatusBadge status={r.status} />,
+    },
+  ]
+  return (
+    <DataTable
+      title={
+        <span className="inline-flex items-center gap-1.5">
+          Cohorts
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button type="button" aria-label="How status is decided" className="text-muted-foreground hover:text-foreground">
+                <Info className="size-4" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs">{rule}</TooltipContent>
+          </Tooltip>
+        </span>
+      }
+      columns={columns}
+      rows={rows}
+      rowKey={(r) => r.id}
+      initialSort={{ key: 'status', dir: 'asc' }}
+      onRowClick={(r) => navigate(`/head/cohorts/${r.id}?${qs}`)}
+      empty={<EmptyState title="No cohorts in your scope" description="Cohorts appear here once an admin creates them." />}
+    />
+  )
+}
+
+function Heatmap({ d }: { d: Overview }) {
+  const [open, setOpen] = useState<{ cell: HeatCell; cohort: string; category: string } | null>(null)
+  const { categories, cells } = d.heatmap
+  const rows = d.cohorts.filter((c) => cells.some((x) => x.cohort_id === c.id))
+  return (
+    <section className="rounded-xl border bg-card p-4">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-semibold">Weak rubric areas</h2>
+        <span className="text-meta">Average marks per category, by cohort (released results)</span>
+      </div>
+      {!rows.length ? (
+        <p className="text-meta">Appears once results are released in this period.</p>
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full border-separate border-spacing-0.5 text-sm">
+              <thead>
+                <tr>
+                  <th className="px-2 py-1 text-left text-meta font-medium">Cohort</th>
+                  {categories.map((c) => (
+                    <th key={c.key} className="px-2 py-1 text-center text-meta font-medium">
+                      {c.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id}>
+                    <th scope="row" className="px-2 py-1 text-left font-medium whitespace-nowrap">
+                      {r.name}
+                    </th>
+                    {categories.map((c) => {
+                      const cell = cells.find((x) => x.cohort_id === r.id && x.category === c.key)
+                      return (
+                        <td key={c.key} className="p-0">
+                          {cell ? (
+                            <button
+                              type="button"
+                              title={`${r.name} · ${c.label}: ${pctText(cell.pct)} over ${cell.criteria} marked criteria. Click for the assignments.`}
+                              onClick={() => setOpen({ cell, cohort: r.name, category: c.label })}
+                              className={cn('h-9 w-full rounded-md font-medium tabular-nums hover:ring-2 hover:ring-primary/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', scoreTone(cell.pct))}
+                            >
+                              {pctText(cell.pct)}
+                            </button>
+                          ) : (
+                            <span className="flex h-9 items-center justify-center text-muted-foreground">–</span>
+                          )}
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 flex flex-wrap items-center gap-3 text-meta">
+            <span className="inline-flex items-center gap-1.5">
+              <span className={cn('size-3 rounded-sm', scoreTone(0))} /> below 60%
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className={cn('size-3 rounded-sm', scoreTone(65))} /> 60–70%
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className={cn('size-3 rounded-sm', scoreTone(80))} /> 70% and above
+            </span>
+          </p>
+        </>
+      )}
+      <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {open?.cohort} · {open?.category}
+            </DialogTitle>
+            <DialogDescription>
+              {open && `${pctText(open.cell.pct)} of the marks available, over ${open.cell.criteria} marked criteria in these assignments:`}
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="flex flex-col gap-1.5 text-sm">
+            {open?.cell.assignments.map((a) => (
+              <li key={a.id} className="flex justify-between gap-3">
+                <span>{a.title}</span>
+                <span className="text-meta tabular-nums">{a.criteria} marked</span>
+              </li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
+    </section>
+  )
+}
+
+/** One series, so no legend: the count sits on each bar, and hovering a bar names its range. */
+function Distribution({ d }: { d: Overview['distribution'] }) {
+  const max = Math.max(1, ...d.buckets.map((b) => b.count))
+  return (
+    <section className="rounded-xl border bg-card p-4">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-semibold">Score distribution</h2>
+        <span className="text-meta">{d.total ? `${d.total} released ${d.total === 1 ? 'result' : 'results'}` : 'No released results yet'}</span>
+      </div>
+      {d.total ? (
+        <div className="flex h-36 items-end gap-2" role="img" aria-label={`Score distribution: ${d.buckets.map((b) => `${b.label}%: ${b.count}`).join(', ')}`}>
+          {d.buckets.map((b) => (
+            <div key={b.label} className="group flex h-full flex-1 flex-col items-center justify-end gap-1" title={`${b.label}%: ${b.count} ${b.count === 1 ? 'result' : 'results'}`}>
+              <span className="text-[12px] font-medium tabular-nums">{b.count}</span>
+              <div className="w-full rounded-t bg-link transition-opacity group-hover:opacity-80" style={{ height: `${Math.max((b.count / max) * 100, b.count ? 4 : 0)}%` }} />
+              <span className="border-t pt-1 text-[12px] text-muted-foreground tabular-nums">{b.label}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-meta">Appears once results are released in this period.</p>
+      )}
+    </section>
+  )
+}
+
+function AtRiskCard({ d, qs }: { d: Overview; qs: string }) {
+  return (
+    <section className="rounded-xl border bg-card p-4">
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <h2 className="inline-flex items-center gap-1.5 font-semibold">
+          At-risk students
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button type="button" aria-label="How at risk is decided" className="text-muted-foreground hover:text-foreground">
+                <Info className="size-4" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs">{d.at_risk.rule}</TooltipContent>
+          </Tooltip>
+        </h2>
+        <span className="text-meta tabular-nums">{d.at_risk.total}</span>
+      </div>
+      {d.at_risk.top.length ? (
+        <ul className="flex flex-col divide-y text-sm">
+          {d.at_risk.top.map((s) => (
+            <li key={`${s.student_id}|${s.cohort_id}`} className="flex items-center justify-between gap-3 py-2">
+              <span className="min-w-0 truncate">
+                {s.name} <span className="text-muted-foreground">· {s.cohort_name}</span>
+              </span>
+              <StatusBadge label={s.reasons.join(' · ')} tone="warning" className="shrink-0" />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-meta">No student is at risk right now.</p>
+      )}
+      {d.at_risk.total > 0 && (
+        <Link to={`/head/at-risk?${qs}`} className="mt-2 inline-block text-sm font-semibold text-link hover:underline">
+          See all at-risk →
+        </Link>
+      )}
+    </section>
+  )
+}
+
+function AccuracyCard({ a, days }: { a: Accuracy; days: number }) {
+  return (
+    <section className="rounded-xl border bg-card p-4">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-semibold">AI accuracy</h2>
+        <span className="text-meta">AI draft marks vs the faculty's final marks, per criterion, released results, last {days} days</span>
+      </div>
+      {a.enough ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-[15px]">
+            Faculty kept the AI's marks on <span className="font-semibold tabular-nums">{pctText(a.kept_pct)}</span> of criteria · average change{' '}
+            <span className="font-semibold tabular-nums">{a.avg_change}</span> marks
+            {a.most_changed && (
+              <>
+                {' '}
+                · most changed: <span className="font-semibold">{a.most_changed.label}</span>
+              </>
+            )}
+          </p>
+          <p className="text-meta tabular-nums">
+            {a.criteria} criteria compared · {pctText(a.within_1_pct)} within 1 mark of the faculty
+            {a.most_changed && ` · ${a.most_changed.label}: ${pctText(a.most_changed.changed_pct)} of criteria changed`}
+          </p>
+        </div>
+      ) : (
+        <p className="text-meta">
+          Not enough reviewed results yet: {a.criteria} of {a.min_criteria} criteria with both AI and faculty marks. Try a longer date range.
+        </p>
+      )}
+    </section>
   )
 }

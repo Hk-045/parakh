@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react'
 import type { Criterion } from '@/lib/assignments'
+import { CATEGORY_OPTIONS } from '@/lib/head'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import NumberField from './NumberField'
@@ -158,6 +159,21 @@ function RubricRow({
         </td>
         <td className="px-2 py-2">
           <Input aria-label={`Criterion ${index + 1} name`} value={c.name} onChange={(e) => onChange({ name: e.target.value })} className="h-8 font-medium" placeholder="Criterion name" />
+          <select
+            aria-label={`Criterion ${index + 1} category`}
+            title="Groups this criterion with similar ones across assignments in the weak-areas heatmap"
+            value={c.category ?? ''}
+            disabled={readOnly}
+            onChange={(e) => onChange({ category: (e.target.value || undefined) as Criterion['category'] })}
+            className="mt-1 h-7 w-full rounded-md border bg-card px-1.5 text-[12px] text-muted-foreground"
+          >
+            <option value="">Category: from the name</option>
+            {CATEGORY_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                Category: {o.label}
+              </option>
+            ))}
+          </select>
         </td>
         <td className="px-2 py-2">
           <Input aria-label={`Criterion ${index + 1}: full marks when`} value={c.description} onChange={(e) => onChange({ description: e.target.value })} className="h-8" placeholder="Full marks when…" />

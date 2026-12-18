@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { Award, BarChart3, ClipboardList, GraduationCap, Home, LayoutDashboard, MessageSquareWarning, Users } from 'lucide-react'
+import { AlertTriangle, Award, BarChart3, ClipboardList, GraduationCap, Home, LayoutDashboard, MessageSquareWarning, Users } from 'lucide-react'
 import type { Role } from './demo'
 
 export interface NavItem {
@@ -28,7 +28,10 @@ export const NAV: Record<Role, NavItem[]> = {
     { to: '/student', label: 'My assignments', icon: ClipboardList, end: true },
     { to: '/student/results', label: 'Results', icon: Award },
   ],
-  head: [{ to: '/head', label: 'Command center', icon: BarChart3, end: true }],
+  head: [
+    { to: '/head', label: 'Command center', icon: BarChart3, end: true },
+    { to: '/head/at-risk', label: 'At risk', icon: AlertTriangle },
+  ],
 }
 
 /** Label of the nav item that best matches the path (longest prefix). */

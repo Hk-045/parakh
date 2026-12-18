@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Loader2, MoreHorizontal } from 'lucide-react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import StatusBadge from '@/components/StatusBadge'
 import CheckBadge from '@/components/CheckBadge'
 import { Button } from '@/components/ui/button'
@@ -152,24 +153,39 @@ export default function MarkingPanel({
   const otherFlags = (ai?.flags ?? []).filter((f) => f.type !== 'ai_code_disagree' && f.type !== 'prompt_injection')
   const manual = !ai
   const locked = !data.reviewable
+  // Did the faculty member move any mark away from the AI's? Then the header reads "Your marks … · AI x".
+  const editedAny =
+    !!ai &&
+    data.rubric.some((r) => {
+      const a = aiBy.get(r.id)
+      const v = parse(marking.marks[r.id] ?? '')
+      return !!a && v !== null && !Number.isNaN(v) && clampMarks(v, r.max_marks) !== a.marks
+    })
+  const aiRaw = Math.round((ai?.criteria ?? []).reduce((n, c) => n + c.marks, 0) * 100) / 100
+  const aiAfter = Math.round((aiRaw - Math.round(aiRaw * t.pct) / 100) * 100) / 100
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-baseline justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <span className="text-[13px] font-semibold text-muted-foreground">{manual ? 'Your marks' : 'AI draft'}</span>
+    <div className="flex min-h-full flex-col gap-4">
+      {/* Sticky score: what the student would get now, and how it compares with the AI draft. */}
+      <div className="sticky top-0 z-10 -mx-5 flex items-baseline justify-between gap-2 border-b bg-card px-5 py-3">
+        <span className="text-[13px] font-semibold text-muted-foreground">{manual || editedAny ? 'Your marks' : 'AI draft'}</span>
+        <span className="text-right tabular-nums">
+          <span className="text-[26px] leading-none font-semibold">{fmt(t.after)}</span>
+          <span className="text-base text-muted-foreground"> / {fmt(data.max_total)}</span>
           {ai && (
-            <div className="flex flex-wrap gap-1">
-              <CheckBadge kind={ai.badge} crossChecked={!!ai.cross_check?.total} staticChecks={ai.static_checks?.total} />
-              <StatusBadge status={`${ai.confidence}_confidence`} />
-            </div>
+            <span className="text-[13px] text-muted-foreground">
+              {' · '}
+              {editedAny ? `AI ${fmt(aiAfter)}` : `${ai.confidence[0].toUpperCase()}${ai.confidence.slice(1)} confidence`}
+            </span>
           )}
-        </div>
-        <span className="text-right">
-          <span className="text-[30px] leading-none font-semibold tabular-nums">{fmt(t.after)}</span>
-          <span className="text-base text-muted-foreground tabular-nums"> / {fmt(data.max_total)}</span>
         </span>
       </div>
+      {ai && (
+        <div className="flex flex-wrap gap-1">
+          <CheckBadge kind={ai.badge} crossChecked={!!ai.cross_check?.total} staticChecks={ai.static_checks?.total} />
+          <StatusBadge status={`${ai.confidence}_confidence`} />
+        </div>
+      )}
       {t.pct > 0 && (
         <p className="rounded-lg bg-status-warning-bg px-3 py-2 text-[13px] text-status-warning-fg tabular-nums">
           Late: {fmt(t.total)} minus {fmt(t.penalty)} late penalty ({t.pct}%) = {fmt(t.after)}. Computed by code; the student sees it with the result.
@@ -286,23 +302,28 @@ export default function MarkingPanel({
                 : 'This submission is still being read or evaluated.'}
         </p>
       ) : (
-        <div className="sticky bottom-0 -mx-5 flex flex-col gap-2 border-t bg-card px-5 pt-3 pb-4">
+        <div className="sticky bottom-0 z-10 -mx-5 mt-auto flex flex-col gap-2 border-t bg-card px-5 pt-3 pb-4">
           {t.missing > 0 && <p className="text-meta">Give marks for {t.missing} more {t.missing === 1 ? 'criterion' : 'criteria'} to save or release.</p>}
           <div className="flex gap-2">
             <Button className="flex-1" disabled={saving || t.missing > 0} onClick={() => onRelease(true)} title="Release and open the next one (R)">
               {saving && <Loader2 className="size-4 animate-spin" />} Release and next
             </Button>
-            <Button variant="outline" disabled={saving || t.missing > 0} onClick={() => onRelease(false)}>
-              Release
-            </Button>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="ghost" size="sm" className="flex-1" disabled={saving || t.missing > 0} onClick={() => onSave(true)} title="Save without releasing, open the next one (Shift+S)">
+            <Button variant="outline" disabled={saving || t.missing > 0} onClick={() => onSave(true)} title="Save without releasing, open the next one (Shift+S)">
               Save and next
             </Button>
-            <Button variant="ghost" size="sm" disabled={saving || t.missing > 0} onClick={() => onSave(false)} title="Save without releasing (S)">
-              Save review
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" aria-label="More actions" disabled={saving || t.missing > 0}>
+                  <MoreHorizontal className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuItem onSelect={() => onRelease(false)}>Release (stay here)</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => onSave(false)}>
+                  Save review <span className="ml-auto text-xs text-muted-foreground">S</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
           <div className="flex items-center justify-between gap-2 text-meta">
             <span aria-live="polite">{saveState || 'Release shows the marks to the student and starts the concern window.'}</span>

@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import { cn } from '@/lib/utils'
-import { fmt, type Detail, type Evidence } from '../SubmissionPanel'
+import { TimelineDetails, fmt, type Detail, type Evidence } from '../SubmissionPanel'
 import EvidenceViewer, { type Focus, type Viewer } from './EvidenceViewer'
 import MarkingPanel, { initialMarking, type Marking, type ReviewData } from './MarkingPanel'
 
@@ -144,7 +144,7 @@ export default function ReviewWorkspace() {
 
       <div className="hidden md:block">
         {queue.isPending ? (
-          <div className="grid gap-4 p-6 lg:grid-cols-[260px_1fr_380px]">
+          <div className="grid gap-4 p-6 lg:grid-cols-[240px_1fr_380px]">
             <Skeleton className="h-96" />
             <Skeleton className="h-96" />
             <Skeleton className="h-96" />
@@ -171,7 +171,7 @@ export default function ReviewWorkspace() {
             <EmptyState title="Nothing to review yet" description="Submissions appear here once the AI draft is ready, or when one needs manual review." action={<Button variant="outline" asChild><Link to="/faculty">Back to Today</Link></Button>} />
           </div>
         ) : (
-          <div className="flex min-h-[calc(100vh-72px)] flex-col lg:flex-row">
+          <div className="flex flex-col lg:h-[calc(100vh-72px)] lg:flex-row">
             <QueuePanel
               items={items}
               selected={selected}
@@ -226,9 +226,12 @@ function QueuePanel({
   position: number
 }) {
   const activeRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => activeRef.current?.scrollIntoView({ block: 'nearest' }), [selected])
+  useEffect(() => {
+    // Braces matter: newer browsers return a Promise from scrollIntoView, and React would call it as a cleanup.
+    activeRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [selected])
   return (
-    <aside aria-label="Queue" className="flex shrink-0 flex-col border-b bg-card lg:w-[260px] lg:border-r lg:border-b-0">
+    <aside aria-label="Queue" className="flex shrink-0 flex-col border-b bg-card lg:h-full lg:w-[240px] lg:border-r lg:border-b-0">
       <div className="flex flex-col gap-2 border-b px-4 py-3">
         <div className="flex items-center justify-between">
           <span className="text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">Queue · flagged first</span>
@@ -239,12 +242,12 @@ function QueuePanel({
           )}
         </div>
         <div className="flex gap-2">
-          <select aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)} className="h-8 flex-1 rounded-md border bg-card px-2 text-[13px]">
+          <select aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)} className="h-8 min-w-0 flex-1 rounded-md border bg-card px-1.5 text-[13px]">
             <option value="to_review">To review</option>
             <option value="reviewed">Reviewed</option>
             <option value="all">All</option>
           </select>
-          <select aria-label="Confidence" value={confFilter} onChange={(e) => setConfFilter(e.target.value as ConfFilter)} className="h-8 flex-1 rounded-md border bg-card px-2 text-[13px]">
+          <select aria-label="Confidence" value={confFilter} onChange={(e) => setConfFilter(e.target.value as ConfFilter)} className="h-8 min-w-0 flex-1 rounded-md border bg-card px-1.5 text-[13px]">
             <option value="all">Any confidence</option>
             <option value="flagged">Flagged</option>
             <option value="low">Low</option>
@@ -253,7 +256,7 @@ function QueuePanel({
           </select>
         </div>
       </div>
-      <ol className="flex max-h-56 flex-col overflow-y-auto lg:max-h-[calc(100vh-170px)]">
+      <ol className="flex max-h-56 flex-col overflow-y-auto lg:max-h-none lg:min-h-0 lg:flex-1">
         {items.length === 0 && <li className="px-4 py-6 text-meta">No submissions match these filters.</li>}
         {items.map((r) => {
           const b = rowBadge(r)
@@ -302,6 +305,7 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
   const review = useQuery({ queryKey: ['review', 'submission', id], queryFn: () => api<ReviewResponse>(`/faculty/review/${id}`), refetchOnWindowFocus: false })
   const detail = useQuery({ queryKey: ['faculty', 'submission', id], queryFn: () => api<Detail>(`/faculty/submissions/${id}`) })
   const [focus, setFocus] = useState<Focus>(null)
+  const [timeline, setTimeline] = useState(false)
   const [marking, setMarkingState] = useState<Marking | null>(null)
   const [hasDraft, setHasDraft] = useState(false)
   const [dirty, setDirty] = useState(false)
@@ -497,7 +501,7 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
           </div>
         </DialogContent>
       </Dialog>
-      <section aria-label="Student work" className="flex min-w-0 flex-1 flex-col gap-4 px-6 py-5">
+      <section aria-label="Student work" className="flex min-w-0 flex-1 flex-col gap-4 px-6 py-5 lg:h-full lg:overflow-y-auto">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-base font-semibold">{s.student_name}</div>
@@ -507,6 +511,9 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Button variant={timeline ? 'secondary' : 'ghost'} size="sm" aria-pressed={timeline} onClick={() => setTimeline((t) => !t)}>
+              Timeline
+            </Button>
             <Button variant="ghost" size="sm" onClick={onPrev} title="Previous (K)">
               ← Prev
             </Button>
@@ -515,9 +522,10 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
             </Button>
           </div>
         </div>
+        {timeline && <TimelineDetails id={id} detail={detail.data} />}
         <EvidenceViewer viewer={data!.viewer} detail={detail.data} focus={focus} />
       </section>
-      <aside aria-label="AI draft and marks" className="w-full shrink-0 border-t bg-card px-5 py-5 lg:max-h-[calc(100vh-72px)] lg:w-[380px] lg:overflow-y-auto lg:border-t-0 lg:border-l">
+      <aside aria-label="AI draft and marks" className="w-full shrink-0 border-t bg-card px-5 lg:h-full lg:w-[380px] lg:overflow-y-auto lg:border-t-0 lg:border-l">
         <MarkingPanel
           data={data!}
           detail={detail.data}
@@ -617,7 +625,7 @@ function BulkRelease({ assignmentId }: { assignmentId: string }) {
   return (
     <>
       {!!high.data?.count && (
-        <Button size="sm" onClick={() => setOpen('high_confidence')}>
+        <Button size="sm" variant="outline" onClick={() => setOpen('high_confidence')}>
           <Send className="size-4" /> Release all high-confidence ({high.data.count})
         </Button>
       )}

@@ -12,9 +12,9 @@ import AssignmentTable from '@/components/AssignmentTable'
 import { TableSkeleton } from '@/components/LoadingSkeleton'
 import { Button } from '@/components/ui/button'
 import { cohortList, firstName, greeting } from '@/lib/greeting'
+import { pctText, type Glance } from '@/lib/head'
 
-// Late card, cohort "at a glance", "Coming up" and "Recent activity"
-// come back with their APIs. No placeholder numbers.
+// Late card, "Coming up" and "Recent activity" come back with their APIs. No placeholder numbers.
 export default function FacultyHome() {
   const { me } = useAuth()
   const navigate = useNavigate()
@@ -34,6 +34,7 @@ export default function FacultyHome() {
       <PageHeader title={`${greeting()}, ${firstName(profile.name)}`} subtitle={cohortList(cohorts.map((c) => c.name)) || 'No cohorts yet'} actions={create} />
       <div className="flex flex-col gap-6">
         {list.data && <ToReview rows={list.data} />}
+        <CohortsAtAGlance />
         {list.isPending ? (
           <TableSkeleton rows={3} cols={5} />
         ) : list.isError ? (
@@ -106,5 +107,38 @@ function Concerns() {
       to="/faculty/concerns"
       action={n ? 'Answer concerns' : undefined}
     />
+  )
+}
+
+/** Each of my cohorts at a glance: average, at-risk count, two weakest rubric areas. Hidden until the API answers. */
+function CohortsAtAGlance() {
+  const q = useQuery({ queryKey: ['faculty', 'cohorts-glance'], queryFn: () => api<{ items: Glance[] }>('/faculty/cohorts-glance') })
+  if (!q.data?.items.length) return null
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="font-semibold">Cohorts at a glance</h2>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {q.data.items.map((c) => (
+          <Link key={c.id} to={`/faculty/cohorts/${c.id}`} className="flex flex-col gap-2 rounded-xl border bg-card px-[18px] py-4 text-foreground no-underline transition-colors hover:border-link/50">
+            <span className="flex items-baseline justify-between gap-2">
+              <span className="font-semibold">{c.name}</span>
+              <span className="text-meta">{c.students} students</span>
+            </span>
+            <span className="flex items-baseline gap-4">
+              <span>
+                <span className="text-[26px] leading-8 font-semibold tabular-nums">{pctText(c.average)}</span> <span className="text-meta">average</span>
+              </span>
+              <span>
+                <span className="text-[26px] leading-8 font-semibold tabular-nums">{c.at_risk_count}</span> <span className="text-meta">at risk</span>
+              </span>
+            </span>
+            <span className="text-meta">
+              {c.weakest.length ? `Weakest: ${c.weakest.map((w) => `${w.label} ${pctText(w.pct)}`).join(' · ')}` : c.released ? 'All areas look even' : 'No released results yet'}
+            </span>
+            <span className="mt-1 text-sm font-semibold text-primary">Open cohort progress →</span>
+          </Link>
+        ))}
+      </div>
+    </section>
   )
 }

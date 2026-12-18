@@ -1,3 +1,4 @@
+import { categoryFor } from '../lib/categories.js';
 import type { PoolClient } from 'pg';
 import { findTemplate } from '../assignments/templates.js';
 import { checkReferenceQueries } from '../assignments/sqlcheck.js';
@@ -45,8 +46,8 @@ export async function seedDemoAssignments(db: PoolClient, idByEmail: Map<string,
     const id = rows[0].id;
     for (const [i, c] of t.rubric.entries()) {
       await db.query(
-        `insert into public.rubric_criteria (assignment_id, name, description, max_marks, levels, position) values ($1, $2, $3, $4, $5, $6)`,
-        [id, c.name, c.description, c.max_marks, JSON.stringify(c.levels), i],
+        `insert into public.rubric_criteria (assignment_id, name, description, max_marks, levels, position, category) values ($1, $2, $3, $4, $5, $6, $7)`,
+        [id, c.name, c.description, c.max_marks, JSON.stringify(c.levels), i, categoryFor(c.name, c.description, c.category)],
       );
     }
     if (sql) {

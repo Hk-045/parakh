@@ -15,6 +15,8 @@ import SubmissionReceiptPage from '@/pages/student/SubmissionReceiptPage'
 import StudentResultsPage from '@/pages/student/StudentResultsPage'
 import ConcernsPage from '@/pages/faculty/ConcernsPage'
 import HeadHome from '@/pages/head/HeadHome'
+import { HeadAtRisk, HeadList } from '@/pages/head/HeadLists'
+import CohortProgressPage from '@/pages/CohortProgressPage'
 
 export default function App() {
   return (
@@ -34,6 +36,7 @@ export default function App() {
         <Route path="review/:assignmentId" element={<ReviewWorkspace />} />
         <Route path="concerns" element={<ConcernsPage />} />
         <Route path="concerns/:id" element={<ConcernsPage />} />
+        <Route path="cohorts/:id" element={<CohortProgressPage />} />
       </Route>
       <Route path="/student" element={<RequireRole role="student" />}>
         <Route index element={<StudentHome />} />
@@ -43,6 +46,9 @@ export default function App() {
       </Route>
       <Route path="/head" element={<RequireRole role="head" />}>
         <Route index element={<HeadHome />} />
+        <Route path="at-risk" element={<HeadAtRisk />} />
+        <Route path="list/:kind" element={<HeadList />} />
+        <Route path="cohorts/:id" element={<CohortProgressPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

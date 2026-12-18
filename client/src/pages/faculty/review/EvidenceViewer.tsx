@@ -3,6 +3,7 @@ import StatusBadge from '@/components/StatusBadge'
 import { cn } from '@/lib/utils'
 import {
   CELL_FLAG,
+  chipText,
   CrossChecks,
   ExcelChecks,
   MiniTable,
@@ -145,7 +146,7 @@ function FilesViewer({ viewer, focus, report }: { viewer: Extract<Viewer, { kind
               {file?.lines} lines{file?.truncated ? ' · cut for length' : ''}
             </span>
           </div>
-          <pre className="max-h-[480px] overflow-auto bg-[#17221D] py-2 font-mono text-[12.5px] leading-[1.6] text-[#DCE5DD]">
+          <pre className="max-h-[480px] overflow-x-hidden overflow-y-auto bg-[#17221D] py-2 font-mono text-[12.5px] leading-[1.6] text-[#DCE5DD]">
             {lines.map((l, i) => (
               <div
                 key={i}
@@ -153,7 +154,7 @@ function FilesViewer({ viewer, focus, report }: { viewer: Extract<Viewer, { kind
                 className={cn('flex pr-4', inRange(l.n) && 'bg-[rgba(250,204,21,0.16)] outline outline-1 outline-[rgba(250,204,21,0.55)]')}
               >
                 <span className={cn('w-12 shrink-0 pr-3 text-right text-[#7C8A82] select-none', l.n !== null && flagged.has(l.n) && 'text-[#FACC15]')}>{l.n ?? ''}</span>
-                <span className="whitespace-pre">{l.text}</span>
+                <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{l.text}</span>
               </div>
             ))}
           </pre>
@@ -219,7 +220,7 @@ function NotebookViewer({ viewer, focus, report }: { viewer: Extract<Viewer, { k
                 </span>
               </div>
               {c.type === 'code' ? (
-                <pre className="overflow-x-auto px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre">{c.source || ' '}</pre>
+                <pre className="px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{c.source || ' '}</pre>
               ) : (
                 <p className="px-3 py-2 text-[13px] whitespace-pre-wrap">{c.source}</p>
               )}
@@ -304,7 +305,7 @@ function SqlViewer({ viewer, focus, checks }: { viewer: Extract<Viewer, { kind: 
               onClick={() => setLabel(x.label)}
               className={cn('rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', x.label === label && 'ring-2 ring-primary/50')}
             >
-              <StatusBadge label={`${x.label} ${!ck ? '' : ck.status === 'match' ? '✓' : `✗ ${ck.chip}`}`.trim()} tone={QUESTION_TONE(ck)} className="cursor-pointer" />
+              <StatusBadge label={`${x.label} ${!ck ? '' : ck.status === 'match' ? '✓' : `✗ ${chipText(ck.chip)}`}`.trim()} tone={QUESTION_TONE(ck)} className="cursor-pointer" />
             </button>
           )
         })}
@@ -314,7 +315,7 @@ function SqlViewer({ viewer, focus, checks }: { viewer: Extract<Viewer, { kind: 
           <p className="text-[13px] text-muted-foreground">
             {q.label} · {q.prompt}
           </p>
-          <pre className="overflow-x-auto rounded-lg bg-[#17221D] px-4 py-3 font-mono text-[13px] leading-[1.6] whitespace-pre text-[#DCE5DD]">
+          <pre className="rounded-lg bg-[#17221D] px-4 py-3 font-mono text-[13px] leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere] text-[#DCE5DD]">
             {q.query.trim() ? <SqlText text={q.query} /> : <span className="text-[#7C8A82]">No answer</span>}
           </pre>
           {c && (

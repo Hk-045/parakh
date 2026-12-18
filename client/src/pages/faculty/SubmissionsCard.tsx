@@ -150,7 +150,7 @@ export default function SubmissionsCard({
         empty="No students are enrolled in this assignment's cohorts yet."
         onRowClick={(r) => r.submission_id && setOpenId(r.submission_id)}
       />
-      <SubmissionPanel submissionId={openId} onClose={() => setOpenId(null)} />
+      <SubmissionPanel submissionId={openId} assignmentId={assignmentId} onClose={() => setOpenId(null)} />
     </>
   );
 }

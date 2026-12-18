@@ -1,3 +1,4 @@
+import { categoryFor } from '../lib/categories.js';
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -476,8 +477,8 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
 
     for (const [i, c] of draft.rubric.entries()) {
       await db.query(
-        `insert into public.rubric_criteria (assignment_id, name, description, max_marks, levels, position) values ($1, $2, $3, $4, $5, $6)`,
-        [a.id, c.name.trim(), c.description.trim(), c.max_marks, JSON.stringify(c.levels), i],
+        `insert into public.rubric_criteria (assignment_id, name, description, max_marks, levels, position, category) values ($1, $2, $3, $4, $5, $6, $7)`,
+        [a.id, c.name.trim(), c.description.trim(), c.max_marks, JSON.stringify(c.levels), i, categoryFor(c.name, c.description, c.category)],
       );
     }
     if (draft.submission_type === 'sql') {

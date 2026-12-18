@@ -125,6 +125,17 @@ Uploaded originals go to the private Storage bucket `assignment-sources` (create
 - Resolve: "Reply and keep marks", or "Change marks" + reply. A change clamps the marks, recomputes the total and late penalty in code, writes an `overrides` row (`source = 'concern'`), sets `marks_changed`, and notifies the student.
 - Notifications bell (every role): unread count, latest 20, click opens the link and marks it read, "Mark all as read"; polled every 30 seconds. Types: new assignment, result released, concern raised, concern answered, submission flagged (faculty), evaluation paused by the budget (faculty, at most once a day). No email.
 
+## Head command center and cohort progress
+
+- Scope: an org head sees every domain (Domain filter), a domain head only their domain (the filter is ignored), and demo heads only demo cohorts. Date range: last 7, 30 or 90 days, by when assignments were published. Filters stay in the URL, so every drill-down keeps them.
+- KPI cards (each opens its filtered list at `/head/list/<kind>`): assignments given, submissions (% of expected = submitted out of student-assignment pairs whose deadline passed), pending review, late or missing, average score (released results only, after any late penalty), concerns (open + changed marks). A trend arrow appears only when the previous period of the same length has the data; pending review has none (no queue history is kept).
+- Cohorts table with a status rule in one place (`server/src/lib/analytics.ts`, shown in a tooltip): at risk below 60% average or 75% submission rate, watch below 70% or 85%. Click a cohort for its read-only progress page.
+- Weak rubric areas: each criterion has a category (correctness, code quality, documentation, edge cases, visuals, insights, other). Templates and the AI generator set it, the editor has a dropdown, and older criteria fall back to a keyword match on the name (`server/src/lib/categories.ts`). Cells are the share of marks earned; click one to see which assignments it covers.
+- Score distribution (0–40, 40–55, 55–70, 70–85, 85–100) of released results. At-risk students (all assignments so far): 2 or more missing, or an average below 50% over the last 3 released results (at least 2), each with its reason.
+- AI accuracy: per criterion of released results, the AI draft's marks against the final marks: "Faculty kept the AI's marks on X% of criteria · average change Y marks · most changed: <category>". Below 20 criteria it says "Not enough reviewed results yet".
+- Faculty: `/faculty/cohorts/:id` shows students × assignments (score after release, or Submitted / In review / Late / Missing), each student's average and at-risk badge, with an "At risk only" filter; Today has a "Cohorts at a glance" card per cohort.
+- Every number is counted from the database; nothing is estimated. The demo seed has no past released results yet, so these panels show their empty states until results are released.
+
 ## Checks
 
 ```
@@ -143,6 +154,7 @@ npm run test:vision -w server        # dashboards: badge ai_read, confidence cap
 npm run test:static -w server        # static checks: routes (Express/FastAPI/Flask), CRUD, bcrypt / plain-text passwords, .env, validation, prompts, RAG, notebook not run / out of order / traceback / leakage (and no false alarm), metrics, medium-confidence rule, student gating
 npm run test:release -w server       # release: nothing before release, bulk skips flagged/low/medium, notification + event + concern window, adjusted criterion with note, expected SQL rows only after the deadline, cohort average from 5, other student 404
 npm run test:concerns -w server      # concerns: window 403, second open concern 409, other student 404, AI second opinion leaves marks alone, change → total + penalty + override + notification, keep → same total, other cohort 404, notifications own rows only + mark read
+npm run test:head -w server          # head: domain/demo scope, KPIs + trends on fixtures, status rule, category fallback, at-risk rule + reasons, AI accuracy + "not enough data", faculty sees only their cohort progress
 npm run test:review -w server        # review: queue order, clamp + total + penalty in code, overrides only for changed criteria, manual review save, stale save 409, other faculty 404, student sees nothing before release, CLI checks not applicable, knowledge-cutoff rule
 npm run test:safety -w server        # safety: English / Hinglish / HTML comment / zero-width / base64 injection, no false alarm on GenAI app prompts or the sample repos, every secret pattern and .env values masked, raw values nowhere (DB, events, AI facts, logs), student gating, low confidence and no auto-release on a flag
 ```

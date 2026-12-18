@@ -10,6 +10,7 @@ import { submissionLiveRouter } from './routes/submissionLive.js';
 import { reviewRouter } from './routes/review.js';
 import { concernsRouter } from './routes/concerns.js';
 import { notificationsRouter } from './routes/notifications.js';
+import { analyticsRouter } from './routes/analytics.js';
 import { evaluateHandler, ingestHandler, startWorker } from './jobs/worker.js';
 
 const app = express();
@@ -30,6 +31,7 @@ app.use('/api', submissionLiveRouter);
 app.use('/api', reviewRouter);
 app.use('/api', concernsRouter);
 app.use('/api', notificationsRouter);
+app.use('/api', analyticsRouter);
 
 // Unknown API routes
 app.use('/api', (req, res) => {

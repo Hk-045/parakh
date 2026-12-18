@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { ExternalLink } from 'lucide-react'
 import { api } from '@/lib/api'
 import { TYPE_LABEL, formatBytes, type SubmissionType } from '@/lib/assignments'
@@ -10,7 +11,6 @@ import CheckBadge from '@/components/CheckBadge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 
 export interface Detail {
@@ -130,20 +130,26 @@ export function evidenceLabel(e: Evidence): string {
   return 'evidence'
 }
 
+/** Server chips start with their own mark ("× output differs"); the UI adds one ✗, so strip it. */
+export const chipText = (chip: string) => chip.replace(/^[×✗✓]\s*/, '')
+
 export const fmt = (n: number) => String(Math.round(n * 100) / 100)
 
-/** Side panel for one submission (base of the Day 4 review workspace). */
-export default function SubmissionPanel({ submissionId, onClose }: { submissionId: string | null; onClose: () => void }) {
+/**
+ * Light side panel on the assignment page: who, status, total, confidence and the way into the review workspace.
+ * The full AI draft, feedback, checks and events live only in the workspace (events under "Timeline").
+ */
+export default function SubmissionPanel({ submissionId, assignmentId, onClose }: { submissionId: string | null; assignmentId: string; onClose: () => void }) {
   return (
     <Sheet open={!!submissionId} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side="right" className="w-full gap-0 overflow-y-auto p-0 sm:max-w-[480px]">
-        {submissionId && <PanelBody id={submissionId} />}
+      <SheetContent side="right" className="w-full gap-0 overflow-y-auto p-0 sm:max-w-[400px]">
+        {submissionId && <PanelBody id={submissionId} assignmentId={assignmentId} />}
       </SheetContent>
     </Sheet>
   )
 }
 
-function PanelBody({ id }: { id: string }) {
+function PanelBody({ id, assignmentId }: { id: string; assignmentId: string }) {
   const q = useQuery({ queryKey: ['faculty', 'submission', id], queryFn: () => api<Detail>(`/faculty/submissions/${id}`) })
   const live = useSubmissionEvents(id)
   const d = q.data
@@ -153,23 +159,10 @@ function PanelBody({ id }: { id: string }) {
   useEffect(() => {
     if (status && d && status !== d.status) void refetch()
   }, [status, d, refetch])
-  const [openPage, setOpenPage] = useState<number | null>(null)
-  const shown = d?.pages.find((p) => p.page === openPage)
+  const ai = d?.evaluation?.ai_result
+  const canReview = !!status && !['submitted', 'processing', 'evaluating'].includes(status)
   return (
     <>
-      <Dialog open={openPage !== null} onOpenChange={(o) => !o && setOpenPage(null)}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-[min(1200px,92vw)]">
-          <DialogHeader>
-            <DialogTitle>Page {openPage}</DialogTitle>
-            <DialogDescription>As the AI saw it. Evidence on this page is listed under each criterion.</DialogDescription>
-          </DialogHeader>
-          {shown?.url ? (
-            <img src={shown.url} alt={`Page ${openPage} of the submission`} className="w-full rounded border" width={shown.width} height={shown.height} />
-          ) : (
-            <p className="text-meta">The picture of this page isn't available.</p>
-          )}
-        </DialogContent>
-      </Dialog>
       <SheetHeader className="border-b px-5 py-4">
         <SheetTitle className="pr-8 text-base">{d ? d.student_name : 'Submission'}</SheetTitle>
         <SheetDescription>{d ? `${d.student_email}${d.cohort_name ? ` · ${d.cohort_name}` : ''}` : 'Loading…'}</SheetDescription>
@@ -194,6 +187,27 @@ function PanelBody({ id }: { id: string }) {
               {d.is_late ? <StatusBadge status="late" label={`Late · −${d.late_penalty_pct}%`} /> : <StatusBadge status="on_time" />}
               <StatusBadge label={TYPE_LABEL[d.type]} tone="neutral" />
             </div>
+            {ai ? (
+              <div className="flex flex-col gap-2 rounded-xl border p-4">
+                <span className="text-[13px] font-semibold text-muted-foreground">AI draft</span>
+                <span>
+                  <span className="text-[26px] font-semibold tabular-nums">{fmt(ai.penalty_applied ? ai.total_after_penalty : ai.total)}</span>
+                  <span className="text-muted-foreground tabular-nums"> / {fmt(ai.max_total)}</span>
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <CheckBadge kind={ai.badge} crossChecked={!!ai.cross_check?.total} staticChecks={ai.static_checks?.total} />
+                  <StatusBadge status={`${ai.confidence}_confidence`} />
+                  {ai.flags.length > 0 && <StatusBadge label={`${ai.flags.length} ${ai.flags.length === 1 ? 'flag' : 'flags'}`} tone="warning" />}
+                </div>
+              </div>
+            ) : status === 'needs_manual_review' ? (
+              <div className="flex flex-col gap-1 rounded-lg bg-status-warning-bg px-3 py-2.5 text-sm text-status-warning-fg">
+                <span className="font-semibold">Needs manual review</span>
+                {d.manual_review_reason && <span>{d.manual_review_reason}</span>}
+              </div>
+            ) : (
+              <p className="text-meta">The AI is marking this submission. The draft appears in about a minute.</p>
+            )}
             <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-sm">
               <dt className="text-muted-foreground">Submitted</dt>
               <dd className="tabular-nums">{formatWhen(d.submitted_at)}</dd>
@@ -206,77 +220,20 @@ function PanelBody({ id }: { id: string }) {
                     <a href={d.github_url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 text-link">
                       <span className="truncate">{d.github_url.replace('https://github.com/', '')}</span> <ExternalLink className="size-3.5 shrink-0" />
                     </a>
-                    {d.commit_sha && <div className="text-meta">commit {d.commit_sha.slice(0, 7)}</div>}
                   </dd>
                 </>
               )}
-              {d.files.length > 0 && (
-                <>
-                  <dt className="text-muted-foreground">Files</dt>
-                  <dd>{d.files.map((f) => `${f.name} (${formatBytes(f.size)})`).join(', ')}</dd>
-                </>
-              )}
             </dl>
-
-            {status === 'needs_manual_review' && (
-              <div className="flex flex-col gap-1 rounded-lg bg-status-warning-bg px-3 py-2.5 text-sm text-status-warning-fg">
-                <span className="font-semibold">Needs manual review</span>
-                {d.manual_review_reason && <span>{d.manual_review_reason}</span>}
-                {d.job?.last_error && <span className="font-mono text-xs break-words">Technical detail: {d.job.last_error}</span>}
-              </div>
-            )}
-
-            {d.safety_check && <SafetyFindings report={d.safety_check} />}
-            {d.sql_check && <SqlChecks check={d.sql_check} />}
-            {d.excel_check && <ExcelChecks report={d.excel_check} />}
-            {d.static_check && <StaticChecks report={d.static_check} />}
-            {d.notebook_cells && d.notebook_cells.length > 0 && <NotebookCells cells={d.notebook_cells} report={d.static_check} />}
-            {d.pages.length > 0 && <PageStrip pages={d.pages} onOpen={setOpenPage} />}
-            {d.evaluation?.ai_result?.cross_check && <CrossChecks check={d.evaluation.ai_result.cross_check} onOpen={setOpenPage} />}
-
-            {d.evaluation?.ai_result ? (
-              <AiDraft ev={d.evaluation} onOpenPage={d.pages.length ? setOpenPage : undefined} />
+            {canReview ? (
+              <Button size="lg" asChild>
+                <Link to={`/faculty/review/${assignmentId}?s=${id}`}>Open in review workspace</Link>
+              </Button>
             ) : (
-              status === 'evaluating' && <p className="text-meta">The AI is marking this submission. The draft appears here in about a minute.</p>
+              <Button size="lg" disabled>
+                Open in review workspace
+              </Button>
             )}
-
-            <section className="flex flex-col gap-2">
-              <h3 className="text-[13px] font-semibold">What was read</h3>
-              {d.evidence ? (
-                <>
-                  <p className="text-sm">{d.evidence.summary}</p>
-                  <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-sm">
-                    {d.evidence.facts.map((f, i) => (
-                      <div key={i} className="contents">
-                        <dt className="text-muted-foreground">{f.label}</dt>
-                        <dd className={cn('break-words', f.tone === 'warning' && 'text-status-warning-fg')}>{f.value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                  <p className="text-meta">
-                    Evidence bundle {formatBytes(d.evidence.size_bytes)}, read in {(d.evidence.ms / 1000).toFixed(1)} s
-                  </p>
-                </>
-              ) : (
-                <p className="text-meta">{status === 'needs_manual_review' ? 'Nothing could be read.' : 'Not read yet. This takes a few seconds after submitting.'}</p>
-              )}
-            </section>
-
-            <section className="flex flex-col gap-2">
-              <h3 className="text-[13px] font-semibold">Events</h3>
-              {live.data && live.data.events.length > 0 ? (
-                <ol className="font-mono text-xs leading-[1.8] text-[#34403A]">
-                  {live.data.events.map((e) => (
-                    <li key={e.id} className="flex gap-2">
-                      <span className="shrink-0 text-[#66726B] tabular-nums">{clock(e.created_at)}</span>
-                      <span className={cn('min-w-0 break-words', e.level === 'warning' && 'text-status-warning-fg', e.level === 'error' && 'text-status-error-fg')}>{e.message}</span>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="text-meta">{live.error ? "Couldn't load events." : 'No events yet.'}</p>
-              )}
-            </section>
+            <p className="text-meta">The work, the full AI draft, the checks and the timeline are in the review workspace.</p>
           </div>
         )
       )}
@@ -284,99 +241,59 @@ function PanelBody({ id }: { id: string }) {
   )
 }
 
-/** The AI draft, display only (edit, override and release come with the review drawer). */
-function AiDraft({ ev, onOpenPage }: { ev: Evaluation; onOpenPage?: (page: number) => void }) {
-  const r = ev.ai_result!
+/** "What was read", the run details and the events: shown in the workspace under "Timeline" (faculty only). */
+export function TimelineDetails({ id, detail }: { id: string; detail: Detail | undefined }) {
+  const live = useSubmissionEvents(id)
+  const ev = detail?.evaluation
   return (
-    <section className="flex flex-col gap-3" aria-label="AI draft">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[13px] font-semibold">AI draft</h3>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <CheckBadge kind={r.badge} crossChecked={!!r.cross_check?.total} staticChecks={r.static_checks?.total} />
-          <StatusBadge status={`${r.confidence}_confidence`} />
-        </div>
-      </div>
-      <div className="flex flex-wrap items-baseline gap-2">
-        <span className="text-[26px] font-semibold tabular-nums">{fmt(r.penalty_applied ? r.total_after_penalty : r.total)}</span>
-        <span className="text-muted-foreground tabular-nums">/ {fmt(r.max_total)}</span>
-        {r.penalty_applied > 0 && (
-          <span className="text-meta tabular-nums">
-            {fmt(r.total)} minus {fmt(r.penalty_applied)} late penalty ({r.penalty_pct}%)
-          </span>
+    <div className="flex flex-col gap-5 rounded-xl border bg-card p-4">
+      <section className="flex flex-col gap-2">
+        <h3 className="text-[13px] font-semibold">What was read</h3>
+        {detail?.evidence ? (
+          <>
+            <p className="text-sm">{detail.evidence.summary}</p>
+            <dl className="grid grid-cols-[140px_1fr] gap-x-3 gap-y-1.5 text-sm">
+              {detail.evidence.facts.map((f, i) => (
+                <div key={i} className="contents">
+                  <dt className="text-muted-foreground">{f.label}</dt>
+                  <dd className={cn('break-words', f.tone === 'warning' && 'text-status-warning-fg')}>{f.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        ) : (
+          <p className="text-meta">Nothing was read for this submission.</p>
         )}
-      </div>
-      {r.confidence_reasons.length > 0 && <p className="text-meta">Confidence lowered: {r.confidence_reasons.join('; ')}.</p>}
-      {r.flags.length > 0 && (
-        <ul className="flex flex-col gap-1.5 rounded-lg bg-status-warning-bg px-3 py-2.5 text-sm text-status-warning-fg">
-          {r.flags.map((f, i) => (
-            <li key={i}>
-              <span className="font-semibold">{FLAG_LABEL[f.type] ?? f.type}:</span> {f.detail}
-            </li>
-          ))}
-        </ul>
-      )}
-      <ol className="flex flex-col divide-y rounded-lg border">
-        {r.criteria.map((c) => (
-          <li key={c.criterion_id} className="flex flex-col gap-1.5 px-3 py-2.5">
-            <div className="flex items-start justify-between gap-3">
-              <span className="text-sm font-medium">{c.name}</span>
-              <span className="shrink-0 text-sm font-semibold tabular-nums">
-                {fmt(c.marks)} / {fmt(c.max_marks)}
-              </span>
-            </div>
-            <p className="text-sm text-[#34403A]">{c.reason}</p>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {c.evidence.map((e, i) =>
-                e.page && onOpenPage ? (
-                  <button
-                    key={i}
-                    type="button"
-                    title={e.quote ?? 'Open this page'}
-                    onClick={() => onOpenPage(e.page!)}
-                    className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  >
-                    {evidenceLabel(e)}
-                  </button>
-                ) : (
-                  <span key={i} title={e.quote} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-[#34403A]">
-                    {evidenceLabel(e)}
-                  </span>
-                ),
-              )}
-              {c.confidence !== 'high' && <StatusBadge status={`${c.confidence}_confidence`} className="h-5 text-[11px]" />}
-            </div>
-            {c.notes.length > 0 && <p className="text-meta">Checked by code: {c.notes.join('; ')}</p>}
-          </li>
-        ))}
-      </ol>
-      {r.visuals && r.visuals.length > 0 && <VisualsList visuals={r.visuals} onOpen={onOpenPage} />}
-      {r.strengths.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <h4 className="text-[13px] font-semibold">Done well</h4>
-          <ul className="list-disc pl-5 text-sm">
-            {r.strengths.map((t, i) => (
-              <li key={i}>{t}</li>
+        {detail?.job?.last_error && <p className="font-mono text-xs break-words text-muted-foreground">Technical detail: {detail.job.last_error}</p>}
+      </section>
+      <section className="flex flex-col gap-2">
+        <h3 className="text-[13px] font-semibold">Events</h3>
+        {live.data && live.data.events.length > 0 ? (
+          <ol className="font-mono text-xs leading-[1.8] text-[#34403A]">
+            {live.data.events.map((e) => (
+              <li key={e.id} className="flex gap-2">
+                <span className="shrink-0 text-[#66726B] tabular-nums">{clock(e.created_at)}</span>
+                <span className={cn('min-w-0 break-words', e.level === 'warning' && 'text-status-warning-fg', e.level === 'error' && 'text-status-error-fg')}>{e.message}</span>
+              </li>
             ))}
-          </ul>
-        </div>
+          </ol>
+        ) : (
+          <p className="text-meta">{live.error ? "Couldn't load events." : 'No events yet.'}</p>
+        )}
+      </section>
+      {ev?.ai_result && (
+        <details className="text-meta">
+          <summary className="cursor-pointer">Details</summary>
+          <p className="mt-1 tabular-nums">
+            {ev.model ?? 'AI'}
+            {ev.seconds != null && ` · ${Number(ev.seconds).toFixed(1)} s`}
+            {ev.cost_usd != null && ` · $${Number(ev.cost_usd).toFixed(3)}`}
+            {detail?.evidence && ` · evidence ${formatBytes(detail.evidence.size_bytes)}, read in ${(detail.evidence.ms / 1000).toFixed(1)} s`}
+            {ev.ingestion_report?.cut_ratio ? ` · ${Math.round(ev.ingestion_report.cut_ratio * 100)}% of the work did not fit the AI's budget` : ''}
+          </p>
+        </details>
       )}
-      {r.improvements.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <h4 className="text-[13px] font-semibold">Improve next</h4>
-          <ul className="list-disc pl-5 text-sm">
-            {r.improvements.map((t, i) => (
-              <li key={i}>{t}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <p className="text-meta tabular-nums">
-        {ev.model ?? 'AI'}
-        {ev.seconds != null && ` · ${Number(ev.seconds).toFixed(1)} s`}
-        {ev.cost_usd != null && ` · $${Number(ev.cost_usd).toFixed(3)}`}
-        {ev.ingestion_report?.cut_ratio ? ` · ${Math.round(ev.ingestion_report.cut_ratio * 100)}% of the work did not fit the AI's budget` : ''}
-      </p>
-    </section>
+    </div>
   )
 }
 
@@ -397,62 +314,6 @@ export interface SqlCheck {
   total: number
   matched: number
   results: QuestionCheck[]
-}
-
-/** Code check per question: chips, and one question's output next to the expected output. */
-function SqlChecks({ check }: { check: SqlCheck }) {
-  const firstWrong = check.results.find((r) => r.status !== 'match')
-  const [open, setOpen] = useState<string | null>(firstWrong?.label ?? null)
-  const sel = check.results.find((r) => r.label === open)
-  return (
-    <section className="flex flex-col gap-2" aria-label="Verified with code">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[13px] font-semibold">Verified with code</h3>
-        <span className="text-meta tabular-nums">
-          {check.matched} of {check.total} match the expected output
-        </span>
-      </div>
-      <div className="flex flex-wrap gap-1.5" role="tablist">
-        {check.results.map((r) => (
-          <button
-            key={r.label}
-            type="button"
-            role="tab"
-            aria-selected={open === r.label}
-            onClick={() => setOpen(open === r.label ? null : r.label)}
-            className={cn(
-              'rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-              open === r.label && 'ring-2 ring-primary/40',
-            )}
-          >
-            <StatusBadge
-              label={`${r.label} ${r.status === 'match' ? '✓' : r.chip}`}
-              tone={r.status === 'match' ? 'success' : r.status === 'empty' ? 'neutral' : 'warning'}
-              className="cursor-pointer"
-            />
-          </button>
-        ))}
-      </div>
-      {sel && (
-        <div className="flex flex-col gap-2 rounded-lg border p-3">
-          <p className="text-sm">
-            <span className="font-semibold">{sel.label}:</span> {sel.summary}
-            {sel.order_matters && <span className="text-meta"> Row order is checked.</span>}
-          </p>
-          {sel.status !== 'empty' && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <MiniTable title={`Expected (${sel.expected_rows} rows)`} data={sel.expected_preview} />
-              {sel.got_preview ? (
-                <MiniTable title={`Student (${sel.got_rows} rows)`} data={sel.got_preview} />
-              ) : (
-                <div className="text-meta rounded border border-dashed p-2">No output: {sel.error ?? 'the query did not run.'}</div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-    </section>
-  )
 }
 
 type ExcelStatus = 'pass' | 'warn' | 'fail' | 'skipped'
@@ -797,54 +658,6 @@ export const CELL_FLAG: Record<StaticReport['cells'][number]['kind'], string> = 
   leakage: 'Leakage',
   out_of_order: 'Out of order',
   not_run: 'Not run',
-}
-
-/** Notebooks: every cell, with errors, leakage and out-of-order cells highlighted, then the printed metrics. */
-function NotebookCells({ cells, report }: { cells: NotebookCell[]; report: StaticReport | null }) {
-  const flags = report?.cells ?? []
-  return (
-    <section className="flex flex-col gap-2" aria-label="Notebook cells">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[13px] font-semibold">Notebook cells</h3>
-        <span className="text-meta tabular-nums">
-          {cells.filter((c) => c.type === 'code').length} code · {cells.filter((c) => c.type === 'markdown').length} markdown
-        </span>
-      </div>
-      <ol className="max-h-80 overflow-y-auto rounded-lg border text-sm">
-        {cells.map((c) => {
-          const mine = flags.filter((f) => f.cell === c.cell)
-          return (
-            <li key={c.cell} className={cn('flex gap-2 border-t px-3 py-1.5 first:border-t-0', mine.length > 0 && 'bg-status-warning-bg/60')}>
-              <span className="w-14 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-                {c.cell}
-                {c.type === 'code' ? ` [${c.execution_count ?? ' '}]` : ' md'}
-              </span>
-              <div className="min-w-0 flex-1">
-                <pre className={cn('truncate font-mono text-xs', c.type === 'markdown' && 'font-sans text-muted-foreground')}>{c.preview || '(empty)'}</pre>
-                {mine.map((f, i) => (
-                  <p key={i} className="text-[12px] text-status-warning-fg">
-                    <span className="font-semibold">{CELL_FLAG[f.kind]}:</span> {f.detail}
-                  </p>
-                ))}
-              </div>
-            </li>
-          )
-        })}
-      </ol>
-      {report && report.metrics.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <span className="text-meta">Metrics printed in the outputs</span>
-          <ul className="flex flex-wrap gap-1.5">
-            {report.metrics.map((m, i) => (
-              <li key={i} className="rounded bg-muted px-2 py-0.5 font-mono text-xs tabular-nums">
-                {m.text} <span className="text-muted-foreground">· cell {m.cell}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </section>
-  )
 }
 
 // ---- Safety stage: prompt injection + secrets ---------------------------------------------------------

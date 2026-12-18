@@ -1,3 +1,4 @@
+import type { Category } from './head'
 import type { Domain } from './types'
 import type { Tone } from '@/components/StatusBadge'
 
@@ -30,6 +31,8 @@ export interface Criterion {
   description: string
   max_marks: number
   levels: Level[]
+  /** Groups criteria across assignments for the weak-areas heatmap; empty = decided from the name */
+  category?: Category
 }
 export interface Question {
   prompt: string

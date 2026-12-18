@@ -19,6 +19,7 @@
     "test:review": "tsx src/scripts/test-review.ts",
     "test:release": "tsx src/scripts/test-release.ts",
     "test:concerns": "tsx src/scripts/test-concerns.ts",
+    "test:head": "tsx src/scripts/test-head.ts",
     "test:admin": "tsx src/scripts/test-admin.ts",
     "test:assignments": "tsx src/scripts/test-assignments.ts",
     "test:sql-runner": "tsx src/scripts/test-sql-runner.ts",

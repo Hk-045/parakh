@@ -1,3 +1,4 @@
+import { CATEGORIES } from '../lib/categories.js';
 import { z } from 'zod';
 
 export const DOMAINS = ['DA', 'DS', 'FSD', 'GenAI', 'Other'] as const;
@@ -28,6 +29,8 @@ export const aiDraftSchema = z.object({
       description: z.string(),
       max_marks: z.number(),
       levels: z.array(z.object({ label: z.string(), description: z.string(), marks: z.number() })),
+      /** Groups criteria across assignments for the weak-areas heatmap. */
+      category: z.enum(CATEGORIES),
     }),
   ),
   /** SQLite CREATE TABLE statements (SQL only, else empty). */
@@ -64,6 +67,7 @@ export const draftDocSchema = aiDraftSchema.extend({
         description: z.string().max(1000),
         max_marks: z.number().min(0).max(1000),
         levels: z.array(z.object({ label: z.string().max(100), description: z.string().max(500), marks: z.number().min(0) })).max(6),
+        category: z.enum(CATEGORIES).optional(),
       }),
     )
     .max(15),

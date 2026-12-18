@@ -1,0 +1,520 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { Keyboard, Laptop } from 'lucide-react'
+import { api, ApiError } from '@/lib/api'
+import { formatWhen } from '@/lib/student'
+import { TYPE_LABEL, type SubmissionType } from '@/lib/assignments'
+import PageHeader from '@/components/PageHeader'
+import StatusBadge from '@/components/StatusBadge'
+import EmptyState from '@/components/EmptyState'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { cn } from '@/lib/utils'
+import { fmt, type Detail, type Evidence } from '../SubmissionPanel'
+import EvidenceViewer, { type Focus, type Viewer } from './EvidenceViewer'
+import MarkingPanel, { initialMarking, type Marking, type ReviewData } from './MarkingPanel'
+
+interface QueueItem {
+  id: string
+  status: string
+  submitted_at: string
+  is_late: boolean
+  student_name: string
+  cohort_name: string | null
+  confidence: 'high' | 'medium' | 'low' | null
+  flags: { type: string; detail: string }[]
+  total_ai: number | null
+  total_final: number | null
+  reviewed_at: string | null
+  has_ai: boolean
+  injection: { at: string; snippet: string } | null
+  rank: number
+}
+interface Queue {
+  assignment: { id: string; title: string; submission_type: SubmissionType; total_marks: number; cohorts: { id: string; name: string }[] }
+  left: number
+  total: number
+  items: QueueItem[]
+}
+
+const TO_REVIEW = ['ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review']
+
+/** The badge a queue row shows: what needs attention first. */
+function rowBadge(r: QueueItem): { label: string; tone: 'success' | 'warning' | 'error' | 'neutral' } {
+  if (r.status === 'released') return { label: 'Released', tone: 'success' }
+  if (r.status === 'reviewed') return { label: 'Reviewed', tone: 'success' }
+  if (r.status === 'needs_manual_review' || r.status === 'manual_review') return { label: 'Needs manual review', tone: 'error' }
+  if (r.injection || r.flags.some((f) => f.type === 'prompt_injection')) return { label: 'Flagged: hidden instruction', tone: 'warning' }
+  if (r.flags.some((f) => f.type === 'ai_code_disagree')) return { label: 'Flagged: AI and code disagree', tone: 'warning' }
+  if (r.flags.length) return { label: 'Flagged', tone: 'warning' }
+  if (r.confidence === 'low') return { label: 'Low confidence', tone: 'warning' }
+  if (r.confidence === 'medium') return { label: 'Medium confidence', tone: 'neutral' }
+  return { label: 'AI draft ready', tone: 'success' }
+}
+
+type StatusFilter = 'to_review' | 'reviewed' | 'all'
+type ConfFilter = 'all' | 'flagged' | 'low' | 'medium' | 'high'
+
+const isTyping = (t: EventTarget | null) => {
+  const el = t as HTMLElement | null
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+}
+
+/** Faculty review workspace (design/Review): queue · the student's work · AI draft and marking. */
+export default function ReviewWorkspace() {
+  const { assignmentId = '' } = useParams()
+  const [params, setParams] = useSearchParams()
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('to_review')
+  const [confFilter, setConfFilter] = useState<ConfFilter>('all')
+  const [help, setHelp] = useState(false)
+  const queue = useQuery({ queryKey: ['review', 'queue', assignmentId], queryFn: () => api<Queue>(`/faculty/review/assignments/${assignmentId}/queue`) })
+
+  const items = useMemo(() => {
+    const all = queue.data?.items ?? []
+    return all.filter((r) => {
+      if (statusFilter === 'to_review' && !TO_REVIEW.includes(r.status)) return false
+      if (statusFilter === 'reviewed' && TO_REVIEW.includes(r.status)) return false
+      if (confFilter === 'flagged') return r.flags.length > 0 || !!r.injection
+      if (confFilter !== 'all') return r.confidence === confFilter && !r.flags.length
+      return true
+    })
+  }, [queue.data, statusFilter, confFilter])
+
+  const selected = params.get('s') ?? items[0]?.id ?? queue.data?.items[0]?.id ?? null
+  const select = useCallback((id: string | null) => setParams(id ? { s: id } : {}, { replace: true }), [setParams])
+  const index = items.findIndex((r) => r.id === selected)
+  const go = useCallback(
+    (step: 1 | -1) => {
+      const list = items.length ? items : (queue.data?.items ?? [])
+      if (!list.length) return
+      const i = list.findIndex((r) => r.id === selected)
+      const next = list[Math.min(Math.max(i + step, 0), list.length - 1)]
+      if (next) select(next.id)
+    },
+    [items, queue.data, selected, select],
+  )
+  /** After "Save and next": the next submission still waiting, after this one in the queue order. */
+  const nextToReview = useCallback(
+    (after: string) => {
+      const all = queue.data?.items ?? []
+      const i = all.findIndex((r) => r.id === after)
+      return [...all.slice(i + 1), ...all.slice(0, Math.max(i, 0))].find((r) => r.id !== after && TO_REVIEW.includes(r.status))?.id ?? null
+    },
+    [queue.data],
+  )
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === '?') {
+        e.preventDefault()
+        setHelp(true)
+      } else if (e.key === 'j' || e.key === 'J') go(1)
+      else if (e.key === 'k' || e.key === 'K') go(-1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [go])
+
+  const a = queue.data?.assignment
+  return (
+    <>
+      <PageHeader
+        title={a ? `${a.title} · ${TYPE_LABEL[a.submission_type]}` : 'Review'}
+        subtitle={queue.data ? `${a!.cohorts.map((c) => c.name).join(', ')} · ${queue.data.left} of ${queue.data.total} left` : 'Loading the queue…'}
+        actions={
+          <Button variant="outline" size="sm" onClick={() => setHelp(true)} className="hidden md:inline-flex">
+            <Keyboard className="size-4" /> Shortcuts
+          </Button>
+        }
+      />
+      <ShortcutsDialog open={help} onOpenChange={setHelp} />
+
+      {/* Phones: reviewing needs room for the work and the marks side by side. */}
+      <div className="p-6 md:hidden">
+        <EmptyState icon={Laptop} title="Open on a laptop or tablet to review." description="The review workspace shows the student's work next to the AI draft, which needs a wider screen." />
+      </div>
+
+      <div className="hidden md:block">
+        {queue.isPending ? (
+          <div className="grid gap-4 p-6 lg:grid-cols-[260px_1fr_380px]">
+            <Skeleton className="h-96" />
+            <Skeleton className="h-96" />
+            <Skeleton className="h-96" />
+          </div>
+        ) : queue.isError ? (
+          <div className="p-6">
+            <EmptyState
+              title="Couldn't load the review queue"
+              description={queue.error.message}
+              action={
+                <div className="flex gap-2">
+                  <Button variant="outline" onClick={() => queue.refetch()}>
+                    Try again
+                  </Button>
+                  <Button variant="ghost" asChild>
+                    <Link to="/faculty">Back to Today</Link>
+                  </Button>
+                </div>
+              }
+            />
+          </div>
+        ) : !queue.data.items.length ? (
+          <div className="p-6">
+            <EmptyState title="Nothing to review yet" description="Submissions appear here once the AI draft is ready, or when one needs manual review." action={<Button variant="outline" asChild><Link to="/faculty">Back to Today</Link></Button>} />
+          </div>
+        ) : (
+          <div className="flex min-h-[calc(100vh-72px)] flex-col lg:flex-row">
+            <QueuePanel
+              items={items}
+              selected={selected}
+              onSelect={select}
+              statusFilter={statusFilter}
+              setStatusFilter={setStatusFilter}
+              confFilter={confFilter}
+              setConfFilter={setConfFilter}
+              position={index}
+            />
+            {selected && (
+              <SubmissionReview
+                key={selected}
+                id={selected}
+                onPrev={() => go(-1)}
+                onNext={() => go(1)}
+                onSaved={(next) => {
+                  if (next) {
+                    const n = nextToReview(selected)
+                    if (n) select(n)
+                    else toast.success('All caught up. Nothing else is waiting in this assignment.')
+                  }
+                }}
+              />
+            )}
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
+
+// ---- Left: the queue -------------------------------------------------------------------------------------
+
+function QueuePanel({
+  items,
+  selected,
+  onSelect,
+  statusFilter,
+  setStatusFilter,
+  confFilter,
+  setConfFilter,
+  position,
+}: {
+  items: QueueItem[]
+  selected: string | null
+  onSelect: (id: string) => void
+  statusFilter: StatusFilter
+  setStatusFilter: (f: StatusFilter) => void
+  confFilter: ConfFilter
+  setConfFilter: (f: ConfFilter) => void
+  position: number
+}) {
+  const activeRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => activeRef.current?.scrollIntoView({ block: 'nearest' }), [selected])
+  return (
+    <aside aria-label="Queue" className="flex shrink-0 flex-col border-b bg-card lg:w-[260px] lg:border-r lg:border-b-0">
+      <div className="flex flex-col gap-2 border-b px-4 py-3">
+        <div className="flex items-center justify-between">
+          <span className="text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">Queue · flagged first</span>
+          {position >= 0 && (
+            <span className="text-[12px] text-muted-foreground tabular-nums">
+              {position + 1} / {items.length}
+            </span>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <select aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)} className="h-8 flex-1 rounded-md border bg-card px-2 text-[13px]">
+            <option value="to_review">To review</option>
+            <option value="reviewed">Reviewed</option>
+            <option value="all">All</option>
+          </select>
+          <select aria-label="Confidence" value={confFilter} onChange={(e) => setConfFilter(e.target.value as ConfFilter)} className="h-8 flex-1 rounded-md border bg-card px-2 text-[13px]">
+            <option value="all">Any confidence</option>
+            <option value="flagged">Flagged</option>
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+          </select>
+        </div>
+      </div>
+      <ol className="flex max-h-56 flex-col overflow-y-auto lg:max-h-[calc(100vh-170px)]">
+        {items.length === 0 && <li className="px-4 py-6 text-meta">No submissions match these filters.</li>}
+        {items.map((r) => {
+          const b = rowBadge(r)
+          const total = r.total_final ?? r.total_ai
+          const active = r.id === selected
+          return (
+            <li key={r.id}>
+              <button
+                ref={active ? activeRef : undefined}
+                type="button"
+                onClick={() => onSelect(r.id)}
+                aria-current={active || undefined}
+                className={cn(
+                  'flex w-full flex-col gap-1.5 border-t border-l-[3px] border-l-transparent px-4 py-3 text-left first:border-t-0 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
+                  active && 'border-l-primary bg-[#EEF5F0]',
+                )}
+              >
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="truncate font-semibold">{r.student_name}</span>
+                  <span className="shrink-0 text-muted-foreground tabular-nums">{total === null ? '–' : fmt(total)}</span>
+                </span>
+                <span className="flex flex-wrap gap-1">
+                  <StatusBadge label={b.label} tone={b.tone} />
+                  {r.is_late && <StatusBadge status="late" />}
+                </span>
+                {r.injection && (
+                  <span className="line-clamp-2 text-[12px] text-muted-foreground">
+                    {r.injection.at}: <span className="text-status-warning-fg">“{r.injection.snippet}”</span>
+                  </span>
+                )}
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+    </aside>
+  )
+}
+
+// ---- One submission: middle + right ----------------------------------------------------------------------
+
+type ReviewResponse = ReviewData & { viewer: Viewer }
+
+function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev: () => void; onNext: () => void; onSaved: (next: boolean) => void }) {
+  const qc = useQueryClient()
+  const review = useQuery({ queryKey: ['review', 'submission', id], queryFn: () => api<ReviewResponse>(`/faculty/review/${id}`), refetchOnWindowFocus: false })
+  const detail = useQuery({ queryKey: ['faculty', 'submission', id], queryFn: () => api<Detail>(`/faculty/submissions/${id}`) })
+  const [focus, setFocus] = useState<Focus>(null)
+  const [marking, setMarkingState] = useState<Marking | null>(null)
+  const [hasDraft, setHasDraft] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [saveState, setSaveState] = useState('')
+  const [conflict, setConflict] = useState<string | null>(null)
+  const nonce = useRef(0)
+
+  // Load the starting marks once per load of the review data.
+  const data = review.data
+  useEffect(() => {
+    if (!data) return
+    const init = initialMarking(data)
+    setMarkingState(init.marking)
+    setHasDraft(init.fromDraft)
+    setDirty(false)
+    setSaveState(init.fromDraft && data.draft ? `Unsaved changes restored from ${formatWhen(data.draft.updated_at)}` : '')
+  }, [data])
+
+  const setMarking = useCallback((fn: (m: Marking) => Marking) => {
+    setMarkingState((m) => (m ? fn(m) : m))
+    setDirty(true)
+  }, [])
+
+  // Autosave the unsaved edits (per faculty member), a second after the last change.
+  useEffect(() => {
+    if (!dirty || !marking || !data?.reviewable) return
+    setSaveState('Unsaved changes')
+    const t = setTimeout(async () => {
+      try {
+        await api(`/faculty/review/${id}/draft`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            base_version: data.review.version,
+            criteria: data.rubric.map((r) => ({ criterion_id: r.id, marks: marking.marks[r.id]?.trim() ? Number(marking.marks[r.id]) : null, note: marking.notes[r.id] ?? '' })),
+            note_to_student: marking.noteToStudent,
+          }),
+        })
+        setHasDraft(true)
+        setSaveState('Draft saved. Not reviewed yet: press Save.')
+      } catch {
+        setSaveState("Couldn't autosave your changes. They are still on this page.")
+      }
+    }, 1000)
+    return () => clearTimeout(t)
+  }, [dirty, marking, data, id])
+
+  // Warn before leaving the page with edits that were not saved as a review.
+  useEffect(() => {
+    if (!dirty) return
+    const h = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', h)
+    return () => window.removeEventListener('beforeunload', h)
+  }, [dirty])
+
+  const save = useCallback(
+    async (next: boolean) => {
+      if (!data || !marking || saving || !data.reviewable) return
+      const missing = data.rubric.filter((r) => !marking.marks[r.id]?.trim() || Number.isNaN(Number(marking.marks[r.id])))
+      if (missing.length) {
+        toast.error(`Give marks for ${missing.map((r) => r.name).join(', ')}.`)
+        return
+      }
+      setSaving(true)
+      try {
+        await api(`/faculty/review/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            version: data.review.version,
+            criteria: data.rubric.map((r) => ({ criterion_id: r.id, marks: Number(marking.marks[r.id]), note: marking.notes[r.id] ?? '' })),
+            note_to_student: marking.noteToStudent,
+          }),
+        })
+        setDirty(false)
+        setHasDraft(false)
+        toast.success('Review saved')
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ['review', 'queue'] }),
+          qc.invalidateQueries({ queryKey: ['faculty', 'assignments'] }),
+          next ? Promise.resolve() : review.refetch(),
+        ])
+        onSaved(next)
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) setConflict(e.message)
+        else toast.error(e instanceof Error ? e.message : "Couldn't save the review. Try again.")
+      } finally {
+        setSaving(false)
+      }
+    },
+    [data, marking, saving, id, qc, review, onSaved],
+  )
+
+  const discard = useCallback(async () => {
+    await api(`/faculty/review/${id}/draft`, { method: 'DELETE' }).catch(() => undefined)
+    setHasDraft(false)
+    setDirty(false)
+    await review.refetch()
+    setSaveState('Changes discarded')
+  }, [id, review])
+
+  // S save, Shift+S save and next (J/K/? live on the page). Never while typing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 's' || e.key === 'S') {
+        e.preventDefault()
+        void save(e.shiftKey)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [save])
+
+  const openEvidence = (e: Evidence) => setFocus({ ...e, n: ++nonce.current })
+
+  if (review.isPending || !marking) {
+    if (review.isError)
+      return (
+        <div className="flex-1 p-6">
+          <EmptyState title="Couldn't load this submission" description={review.error.message} action={<Button variant="outline" onClick={() => review.refetch()}>Try again</Button>} />
+        </div>
+      )
+    return (
+      <div className="flex flex-1 gap-4 p-6">
+        <Skeleton className="h-96 flex-1" />
+        <Skeleton className="h-96 w-[360px]" />
+      </div>
+    )
+  }
+  const s = data!.submission
+  return (
+    <>
+      <Dialog open={!!conflict} onOpenChange={(o) => !o && setConflict(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Someone else saved this review</DialogTitle>
+            <DialogDescription>{conflict}</DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setConflict(null)}>
+              Keep my edits on screen
+            </Button>
+            <Button
+              onClick={async () => {
+                setConflict(null)
+                await discard()
+              }}
+            >
+              Reload their review
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <section aria-label="Student work" className="flex min-w-0 flex-1 flex-col gap-4 px-6 py-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-base font-semibold">{s.student_name}</div>
+            <div className="text-[13px] text-muted-foreground">
+              Submitted {formatWhen(s.submitted_at)} · {s.is_late ? `late (−${s.late_penalty_pct}%)` : 'on time'}
+              {s.cohort_name ? ` · ${s.cohort_name}` : ''}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={onPrev} title="Previous (K)">
+              ← Prev
+            </Button>
+            <Button variant="ghost" size="sm" onClick={onNext} title="Next (J)">
+              Next →
+            </Button>
+          </div>
+        </div>
+        <EvidenceViewer viewer={data!.viewer} detail={detail.data} focus={focus} />
+      </section>
+      <aside aria-label="AI draft and marks" className="w-full shrink-0 border-t bg-card px-5 py-5 lg:max-h-[calc(100vh-72px)] lg:w-[380px] lg:overflow-y-auto lg:border-t-0 lg:border-l">
+        <MarkingPanel
+          data={data!}
+          detail={detail.data}
+          marking={marking}
+          setMarking={setMarking}
+          onEvidence={openEvidence}
+          saving={saving}
+          saveState={saveState}
+          onSave={(next) => void save(next)}
+          onDiscard={() => void discard()}
+          hasDraft={hasDraft || dirty}
+        />
+      </aside>
+    </>
+  )
+}
+
+function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const rows: [string, string][] = [
+    ['J', 'Next submission'],
+    ['K', 'Previous submission'],
+    ['S', 'Save review'],
+    ['Shift + S', 'Save and open the next one waiting'],
+    ['?', 'Show these shortcuts'],
+  ]
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Keyboard shortcuts</DialogTitle>
+          <DialogDescription>They pause while you type in a box.</DialogDescription>
+        </DialogHeader>
+        <dl className="grid grid-cols-[110px_1fr] gap-y-2 text-sm">
+          {rows.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt>
+                <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs">{k}</kbd>
+              </dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </DialogContent>
+    </Dialog>
+  )
+}

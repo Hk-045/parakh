@@ -117,6 +117,11 @@ export interface AssignmentListItem {
   cohorts: { id: string; name: string }[]
   students: number
   submitted: number
+  /** In my cohorts: waiting for a person (AI drafts + manual review) */
+  to_review?: number
+  drafts_ready?: number
+  /** Flagged, low confidence or manual review, among to_review */
+  needs_attention?: number
 }
 
 export interface TemplateSummary {

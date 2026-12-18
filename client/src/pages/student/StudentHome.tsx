@@ -31,6 +31,7 @@ const WAITING = [
   "evaluating",
   "ai_draft_ready",
   "under_review",
+  "reviewed",
   "manual_review",
   "needs_manual_review",
 ];

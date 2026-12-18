@@ -7,6 +7,7 @@ import { facultyRouter } from './routes/faculty.js';
 import { studentRouter } from './routes/student.js';
 import { submissionFilesRouter } from './routes/submissionFiles.js';
 import { submissionLiveRouter } from './routes/submissionLive.js';
+import { reviewRouter } from './routes/review.js';
 import { evaluateHandler, ingestHandler, startWorker } from './jobs/worker.js';
 
 const app = express();
@@ -24,6 +25,7 @@ app.use('/api', facultyRouter);
 app.use('/api', studentRouter);
 app.use('/api', submissionFilesRouter);
 app.use('/api', submissionLiveRouter);
+app.use('/api', reviewRouter);
 
 // Unknown API routes
 app.use('/api', (req, res) => {
@@ -40,6 +42,18 @@ const onError: ErrorRequestHandler = (err, _req, res, _next) => {
   res.status(status).json({ error: status === 500 ? 'Something went wrong on our side. Try again in a moment.' : err.message });
 };
 app.use(onError);
+
+// A dropped DB connection or a stray promise must never take the API down silently: log it and keep serving.
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled rejection (server keeps running):', reason instanceof Error ? reason.stack : reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception, exiting:', err.stack ?? err);
+  process.exit(1);
+});
+process.on('exit', (code) => {
+  if (code !== 0) console.error(`Server exiting with code ${code}`);
+});
 
 app.listen(env.PORT, () => {
   console.log(`Parakh API listening on http://localhost:${env.PORT}`);

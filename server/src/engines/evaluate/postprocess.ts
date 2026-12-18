@@ -45,6 +45,8 @@ export interface PostprocessInput {
    * the dataset and all of them match.
    */
   vision?: { crossChecked: number; allMatch: boolean };
+  /** The work itself shows an error (a notebook traceback, a SQL query that failed): a claim that a name is invalid may be backed by it. */
+  runtimeErrors?: boolean;
   /**
    * Static checks (repos, code, notebooks) that found something missing. Heuristics: full marks on a related
    * criterion lowers that criterion to medium confidence (no flag; the AI may be right).
@@ -155,6 +157,15 @@ function failedFor(e: Evidence, qs: Record<string, string>, refs: Record<string,
   return out;
 }
 
+/**
+ * The AI calling a model ID, API, library, function or version invalid / non-existent. Its knowledge has a cutoff,
+ * so such a claim is only trusted when the work itself shows an error.
+ */
+const NAME_TERMS = '(model(?: id| name)?|api|library|package|module|function|method|version|endpoint|sdk)';
+const DOUBT_TERMS = "(invalid|not valid|non-?existent|does not exist|doesn't exist|may not exist|might not exist|not (?:a )?(?:real|valid|known)|no such|unrecogni[sz]ed|isn't (?:a )?(?:real|valid)|made[- ]up|fictional)";
+export const UNKNOWN_NAME_CLAIM = new RegExp(`\\b${DOUBT_TERMS}\\b[^.;]{0,50}\\b${NAME_TERMS}\\b|\\b${NAME_TERMS}\\b[^.;]{0,50}\\b${DOUBT_TERMS}|\\bunknown ${NAME_TERMS}\\b`, 'i');
+const ERROR_SHOWN = /\b(traceback|exception|error (?:message|output|was raised)|raised|threw|stack trace|failed with|returned an error|the output shows)\b/i;
+
 export function postprocess(input: PostprocessInput): StoredResult {
   const { ai, rubric, index } = input;
   // Deployment optional: the AI may suggest it in improvements, but it is never a flag.
@@ -163,6 +174,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
   const confidenceReasons: string[] = [];
   const qs = input.questionStatus ?? {};
   const staticDoubts: string[] = [];
+  const unknownNameDoubts: string[] = [];
 
   const criteria: FinalCriterion[] = rubric.map((r) => {
     const got = ai.criteria.find((c) => c.criterion_id === r.id);
@@ -210,8 +222,15 @@ export function postprocess(input: PostprocessInput): StoredResult {
         staticDoubts.push(r.name);
       }
     }
+    // "The model id looks invalid": the AI may simply not know a newer name. Trust it only if the work shows an error.
+    if (marks < r.max_marks && UNKNOWN_NAME_CLAIM.test(got.reason) && !input.runtimeErrors && !ERROR_SHOWN.test(got.reason)) {
+      notes.push("the AI called a name invalid or unknown, but nothing in the work shows an error (the AI's knowledge has a cutoff): check this mark");
+      confidence = 'low';
+      unknownNameDoubts.push(r.name);
+    }
     return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason: got.reason, evidence: kept, confidence, notes };
   });
+  if (unknownNameDoubts.length) confidenceReasons.push(`the AI doubted a name it may not know in ${unknownNameDoubts.map((n) => `"${n}"`).join(', ')}`);
   for (const c of ai.criteria) {
     if (!rubric.some((r) => r.id === c.criterion_id)) flags.push({ type: 'other', detail: `The AI marked an unknown criterion (${c.criterion_id}); ignored.`, source: 'code' });
   }

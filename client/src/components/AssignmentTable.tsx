@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import DataTable, { type Column } from '@/components/DataTable'
 import StatusBadge from '@/components/StatusBadge'
 import { TYPE_LABEL, assignmentStatus, formatDeadline, type AssignmentListItem } from '@/lib/assignments'
@@ -53,7 +53,21 @@ const columns: Column<AssignmentListItem>[] = [
     key: 'open',
     header: '',
     align: 'right',
-    cell: (a) => <span className="font-semibold text-primary">{a.status === 'draft' && a.mine ? 'Continue' : 'Open'}</span>,
+    cell: (a) =>
+      a.status === 'published' && (a.to_review ?? 0) > 0 ? (
+        <span className="flex items-center justify-end gap-2">
+          {(a.drafts_ready ?? 0) > 0 && <StatusBadge label={`${a.drafts_ready} AI ${a.drafts_ready === 1 ? 'draft' : 'drafts'} ready`} tone="success" className="hidden lg:inline-flex" />}
+          <Link
+            to={`/faculty/review/${a.id}`}
+            onClick={(e) => e.stopPropagation()}
+            className="rounded-md bg-primary px-2.5 py-1 text-[13px] font-semibold text-primary-foreground no-underline hover:bg-primary/90"
+          >
+            Review
+          </Link>
+        </span>
+      ) : (
+        <span className="font-semibold text-primary">{a.status === 'draft' && a.mine ? 'Continue' : 'Open'}</span>
+      ),
   },
 ]
 

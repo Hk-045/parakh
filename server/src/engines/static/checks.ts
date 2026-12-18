@@ -4,7 +4,8 @@
  * disagree with (giving its reason); they never earn a "verified" badge.
  */
 
-export type StaticStatus = 'pass' | 'warn' | 'fail' | 'info';
+/** na = not applicable to this kind of project (e.g. routes in a CLI tool): never counted, never lowers confidence. */
+export type StaticStatus = 'pass' | 'warn' | 'fail' | 'info' | 'na';
 export type StaticGroup = 'structure' | 'api' | 'auth' | 'quality' | 'security' | 'genai' | 'ds';
 
 export interface StaticRef {
@@ -46,6 +47,10 @@ export interface StaticReport {
   checked_at: string;
   /** What was read: a repo / code digest, or a notebook */
   kind: 'repo' | 'notebook' | 'code';
+  /** What the project is, detected from the code: decides which checks apply. */
+  project?: ProjectKind;
+  /** Why we think so, e.g. "process.argv at summarise.js:9" */
+  project_reason?: string;
   domains: ('fsd' | 'genai' | 'ds')[];
   total: number;
   passed: number;
@@ -89,6 +94,41 @@ function grep(files: SrcFile[], re: RegExp, filter?: (f: SrcFile) => boolean): {
 const isCode = (f: SrcFile) => /\.(m?[jt]sx?|cjs|py)$/i.test(f.path);
 const isClient = (f: SrcFile) => /(^|\/)(client|frontend|web|public|static|src\/pages|src\/components)\//i.test(f.path) || /\.(jsx|tsx)$/i.test(f.path);
 const isServer = (f: SrcFile) => isCode(f) && !isClient(f);
+
+// ---------------------------------------------------------------------------------------------
+// Project kind: a web app, a command-line tool, a library, or a notebook.
+
+export type ProjectKind = 'web' | 'cli' | 'library' | 'notebook';
+export const PROJECT_LABEL: Record<ProjectKind, string> = { web: 'web app', cli: 'command-line tool', library: 'library', notebook: 'notebook' };
+
+const WEB_FRAMEWORK = /\b(require\(\s*['"](express|koa|fastify|@hapi\/hapi|next)['"]\s*\)|from\s+['"](express|koa|fastify|next(\/[\w-]+)?|@hapi\/hapi)['"]|from\s+(fastapi|flask|django|starlette)\b|import\s+(fastapi|flask|django|streamlit|gradio)\b|from\s+(streamlit|gradio)\b)/;
+const CLI_SIGNAL = /\bprocess\.argv\b|\bsys\.argv\b|\bargparse\b|\bArgumentParser\(|^\s*import\s+click\b|@click\.command|\btyper\.(Typer|run)\b|\bcommander\b|\byargs\b|\bparseArgs\(|\breadline\.createInterface\(|^\s*\w+\s*=\s*input\(/;
+
+export function detectProject(files: SrcFile[], routes: Route[], clientServerSplit: boolean): { kind: ProjectKind; reason: string } {
+  const code = files.filter(isCode);
+  if (routes.length) return { kind: 'web', reason: `${routes.length} HTTP ${routes.length === 1 ? 'route' : 'routes'} (${routes[0].file}:${routes[0].line})` };
+  const web = grep(code, WEB_FRAMEWORK);
+  if (web.length) return { kind: 'web', reason: `${web[0].text.match(WEB_FRAMEWORK)![0]} at ${web[0].file}:${web[0].line}` };
+  if (clientServerSplit) return { kind: 'web', reason: 'client and server folders' };
+  if (files.some((f) => /\.html?$/i.test(f.path)) && code.some(isClient)) return { kind: 'web', reason: 'HTML pages with client code' };
+  const cli = grep(code, CLI_SIGNAL);
+  const pkgBin = files.find((f) => /(^|\/)package\.json$/.test(f.path) && f.lines.some((l) => /"bin"\s*:/.test(l)));
+  if (cli.length) return { kind: 'cli', reason: `${cli[0].text.match(CLI_SIGNAL)![0].trim()} at ${cli[0].file}:${cli[0].line}` };
+  if (pkgBin) return { kind: 'cli', reason: `"bin" in ${pkgBin.path}` };
+  const lib = files.find((f) => /(^|\/)(setup\.py|pyproject\.toml|package\.json)$/.test(f.path) && f.lines.some((l) => /"(main|exports|module)"\s*:|\[project\]|setup\(/.test(l)));
+  if (lib && code.length) return { kind: 'library', reason: `a package (${lib.path}) with no server, no CLI entry` };
+  return { kind: 'web', reason: 'no CLI or library signals, so checked as an app' };
+}
+
+const na = (id: string, group: StaticGroup, label: string, project: ProjectKind, topics: string[]): StaticCheck => ({
+  id,
+  group,
+  label,
+  status: 'na',
+  detail: `not applicable: this is a ${PROJECT_LABEL[project]}`,
+  refs: [],
+  topics,
+});
 
 // ---------------------------------------------------------------------------------------------
 // FSD: routes, CRUD, auth, validation, errors, README, .env
@@ -205,11 +245,25 @@ function authChecks(files: SrcFile[], routes: Route[], fsdDomain: boolean): Stat
 const VALIDATION_LIB = /\b(zod|joi|yup|express-validator|celebrate|class-validator|ajv|pydantic|BaseModel|marshmallow|wtforms|cerberus|valibot|superstruct)\b/;
 const MANUAL_400 = /status\(\s*400\s*\)|HTTPException\(\s*status_code\s*=\s*(400|422)|abort\(\s*400|,\s*400\s*\)?\s*$|status_code\s*=\s*400/;
 
-function validationCheck(files: SrcFile[]): StaticCheck {
+const CLI_ARG_CHECK = /if\s*\(\s*!\s*\w+[^)]*\)\s*\{?|if\s+not\s+\w+|if\s+len\(\s*sys\.argv\s*\)|process\.exit\(\s*[1-9]|sys\.exit\(\s*[1-9'"]|parser\.error\(|\.add_argument\(|\.requiredOption\(|\.demandOption\(|required\s*=\s*True/;
+
+function validationCheck(files: SrcFile[], project: ProjectKind = 'web'): StaticCheck {
   const server = files.filter(isServer);
   const lib = grep(server, VALIDATION_LIB);
   const manual = grep(server, MANUAL_400);
   const topics = ['validation', 'validate', 'input', 'robust'];
+  if (project === 'cli' || project === 'library') {
+    if (lib.length) {
+      const r = lib.slice(0, 3).map((m) => ref(m.file, m.line));
+      return { id: 'validation', group: 'quality', label: 'Input validation', status: 'pass', detail: `${lib[0].text.match(VALIDATION_LIB)?.[0]} (${refsText(r)})`, refs: r, topics };
+    }
+    const checks = grep(server, CLI_ARG_CHECK);
+    if (checks.length) {
+      const r = checks.slice(0, 4).map((m) => ref(m.file, m.line));
+      return { id: 'validation', group: 'quality', label: 'Input validation', status: 'pass', detail: `input checked in ${checks.length} ${checks.length === 1 ? 'place' : 'places'} (${refsText(r)})`, refs: r, topics };
+    }
+    return { id: 'validation', group: 'quality', label: 'Input validation', status: 'info', detail: 'no explicit input checks found', refs: [], topics };
+  }
   if (lib.length) {
     const r = lib.slice(0, 3).map((m) => ref(m.file, m.line));
     return { id: 'validation', group: 'quality', label: 'Input validation', status: 'pass', detail: `${lib[0].text.match(VALIDATION_LIB)?.[0]} (${refsText(r)})`, refs: r, topics };
@@ -251,7 +305,7 @@ function readmeCheck(files: SrcFile[], hasReadme: boolean): StaticCheck {
 function envCheck(envCommitted: string[], hasExample: boolean): StaticCheck {
   const topics = ['security', 'secret', 'env', 'config'];
   if (envCommitted.length) {
-    return { id: 'env_committed', group: 'security', label: '.env committed', status: 'fail', detail: `${envCommitted.join(', ')} is in the repository (only .env.example should be); it was not read`, refs: envCommitted.map((f) => ({ file: f })), missing: true, topics };
+    return { id: 'env_committed', group: 'security', label: '.env committed', status: 'fail', detail: `${envCommitted.join(', ')} is in the repository (only .env.example should be); its values were masked before the AI saw anything`, refs: envCommitted.map((f) => ({ file: f })), missing: true, topics };
   }
   return { id: 'env_committed', group: 'security', label: '.env committed', status: 'pass', detail: `no .env file committed${hasExample ? '; .env.example present' : ''}`, refs: [], topics };
 }
@@ -261,7 +315,9 @@ function envCheck(envCommitted: string[], hasExample: boolean): StaticCheck {
 
 const PROMPT_VAR = /\b([A-Za-z_]*(prompt|PROMPT|Prompt|instructions|INSTRUCTIONS|template|TEMPLATE)[A-Za-z_]*)\s*[:=]\s*(f|r|rf|fr)?("""|'''|`|"|')/;
 const SYSTEM_ROLE = /role["']?\s*[:=]\s*["']system["']/;
-const PROMPTISH = /\b(you are|your task|answer|context|respond|assistant|question|do not|don't|only use)\b/i;
+const PROMPTISH = /\b(you are|you're|your task|answer|context|respond|reply|assistant|question|do not|don't|never|always|only use|use only|must|summari[sz]e|translate|classify|extract|write|instructions?|bullet|format|json)\b/i;
+/** A name that says "this is a prompt" (SYSTEM_PROMPT, promptTemplate, INSTRUCTIONS), not just "template" or "prompt_file". */
+const STRONG_PROMPT_NAME = /(^|_)(system_?prompt|prompt|instructions)$|^(system|user)?Prompt$|Prompt$|PROMPT$/;
 
 /** Prompt text in the code: prompt files, variables named like prompt or template, system messages. */
 export function extractPrompts(files: SrcFile[]): PromptFound[] {
@@ -310,7 +366,10 @@ export function extractPrompts(files: SrcFile[]): PromptFound[] {
         }
       }
       // A variable named prompt that holds a file name or a short label is not a prompt.
-      if (!PROMPTISH.test(text) && !sys) continue;
+      const words = text.trim().split(/\s+/).length;
+      const named = !!m && STRONG_PROMPT_NAME.test(m[1]) && words >= 6 && !/^[\w./-]+\.(txt|md|j2|prompt)$/.test(text.trim());
+      if (!sys && !named && !PROMPTISH.test(text)) continue;
+      if (!sys && words < 4) continue;
       add({ path: f.path, line_start: start + 1, line_end: end + 1, text });
       i = end;
     }
@@ -388,10 +447,10 @@ function genaiChecks(files: SrcFile[], prompts: PromptFound[]): StaticCheck[] {
 
   const appFiles = files.filter((f) => !/(^|\/)(tests?|__tests__|spec)\/|(^|\/)readme|\.(test|spec)\.\w+$|(^|\/)test_\w+\.py$/i.test(f.path));
   const injection = [
-    ...grep(appFiles, /ignore (all |any )?(previous|prior|above)|prompt injection|do not follow (any )?instructions|treat .{0,40} as (data|untrusted)|never follow instructions|only (answer|use)[^.\n]{0,30}(context|provided|document)/i),
+    ...grep(appFiles, /ignore (all |any )?(previous|prior|above)|prompt injection|do not follow (any )?instructions|treat .{0,40} as (data|untrusted)|never follow instructions|only (answer|use)[^.\n]{0,30}(context|provided|document)|use only (facts|information|text)[^.\n]{0,40}(document|context|provided)|\bis data,? not instructions|\bdata,? not (an? )?instructions?/i),
   ];
   const moderation = grep(appFiles.filter(isCode), /moderations?\.create|moderation|content[_ ]?filter|guardrails?/i);
-  const inputGuard = grep(appFiles.filter(isServer), /len\(\s*\w+\s*\)\s*[<>]=?\s*\d|\.length\s*[<>]=?\s*\d{2,}|max_length\s*=|maxLength|constr\(|Field\([^)]*max_length/);
+  const inputGuard = grep(appFiles.filter(isServer), /len\(\s*\w+\s*\)\s*[<>]=?\s*\d|\.length\s*[<>]=?\s*\d{2,}|max_length\s*=|maxLength|constr\(|Field\([^)]*max_length|\.slice\(\s*0\s*,\s*(MAX_\w+|\d{3,})\s*\)|\[:\s*(MAX_\w+|\d{3,})\s*\]/);
   const parts = [injection.length && 'injection defense', moderation.length && 'moderation', inputGuard.length && 'input limits'].filter(Boolean) as string[];
   const r = [...injection, ...moderation, ...inputGuard].slice(0, 4).map((m) => ref(m.file, m.line));
   out.push(
@@ -568,7 +627,8 @@ export function dsChecks(cells: DsCell[], notebook: { not_run: number[]; errors:
 // Entry points
 
 function summarise(kind: StaticReport['kind'], domains: StaticReport['domains'], checks: StaticCheck[], prompts: PromptFound[], cells: CellFlag[], metrics: { cell: number; text: string }[]): StaticReport {
-  return { checked_at: new Date().toISOString(), kind, domains, total: checks.length, passed: checks.filter((c) => c.status === 'pass').length, checks, prompts, cells, metrics };
+  const counted = checks.filter((c) => c.status !== 'na');
+  return { checked_at: new Date().toISOString(), kind, domains, total: counted.length, passed: counted.filter((c) => c.status === 'pass').length, checks, prompts, cells, metrics };
 }
 
 /** Repos and code uploads (FSD / GenAI, plus DS checks for scikit-learn scripts). */
@@ -588,6 +648,8 @@ export function checkRepo(input: {
   const sklearnFiles = files.filter((f) => /\.py$/.test(f.path) && f.lines.some((l) => /\bsklearn\b|train_test_split/.test(l)));
   const ds = input.domain === 'DS' || sklearnFiles.length > 0;
   const fsd = input.domain === 'FSD' || genai || routes.length > 0 || !ds;
+  const project = detectProject(files, routes, input.clientServerSplit);
+  const isApp = project.kind === 'web';
   const checks: StaticCheck[] = [];
   const domains: StaticReport['domains'] = [];
   if (fsd) {
@@ -597,14 +659,21 @@ export function checkRepo(input: {
       group: 'structure',
       label: 'Structure',
       status: 'info',
-      detail: input.clientServerSplit ? 'client and server in separate folders' : 'one app folder (no separate client/ and server/)',
+      detail: !isApp
+        ? `${PROJECT_LABEL[project.kind]} (${project.reason})`
+        : input.clientServerSplit
+          ? 'client and server in separate folders'
+          : 'one app folder (no separate client/ and server/)',
       refs: [],
       topics: ['structure', 'organi', 'architecture'],
     });
     const lines = routes.map((r) => r.line);
     const files2 = [...new Set(routes.map((r) => r.file))];
+    const routeTopics = ['route', 'api', 'endpoint', 'rest', 'backend'];
     checks.push(
-      routes.length
+      !isApp
+        ? na('routes', 'api', 'Routes', project.kind, routeTopics)
+        : routes.length
         ? {
             id: 'routes',
             group: 'api',
@@ -617,9 +686,14 @@ export function checkRepo(input: {
         : { id: 'routes', group: 'api', label: 'Routes', status: 'warn', detail: 'no Express, FastAPI or Flask routes found', refs: [], missing: true, topics: ['route', 'api', 'endpoint', 'rest', 'backend'] },
     );
     void lines;
-    checks.push(crudCheck(routes));
-    checks.push(...authChecks(files, routes, input.domain === 'FSD'));
-    checks.push(validationCheck(files));
+    if (isApp) {
+      checks.push(crudCheck(routes));
+      checks.push(...authChecks(files, routes, input.domain === 'FSD'));
+    } else {
+      checks.push(na('crud', 'api', 'CRUD', project.kind, ['crud', 'api', 'route', 'endpoint', 'rest', 'backend']));
+      checks.push(na('auth', 'auth', 'Auth', project.kind, ['auth', 'login', 'password', 'protected', 'user']));
+    }
+    checks.push(validationCheck(files, project.kind));
     checks.push(errorHandlingCheck(files));
     checks.push(readmeCheck(files, input.hasReadme));
     checks.push(envCheck(input.envCommitted, input.hasEnvExample));
@@ -635,7 +709,7 @@ export function checkRepo(input: {
     checks.push(...r.checks);
   }
   if (!fsd && !(ds && sklearnFiles.length)) checks.push(readmeCheck(files, input.hasReadme));
-  return summarise(input.kind, domains, checks, prompts, [], []);
+  return { ...summarise(input.kind, domains, checks, prompts, [], []), project: project.kind, project_reason: project.reason };
 }
 
 /** Notebooks (DS). */
@@ -655,21 +729,22 @@ export function checkNotebook(nb: {
       has_outputs: c.outputs.length > 0,
     }));
   const r = dsChecks(cells, nb);
-  return summarise('notebook', ['ds'], r.checks, [], r.flags, nb.metrics);
+  return { ...summarise('notebook', ['ds'], r.checks, [], r.flags, nb.metrics), project: 'notebook', project_reason: 'a Jupyter notebook' };
 }
 
 /** Pipeline line (faculty only before release): "Routes ✓ 6 (server/src/routes/todos.js:8-36)…" */
 export function staticEventLine(c: StaticCheck): string {
   const mark = c.status === 'pass' ? '✓' : c.status === 'warn' ? '⚠' : c.status === 'fail' ? '✗' : '·';
-  return `${c.label}${c.status === 'info' ? ':' : ` ${mark}`} ${c.detail}`.slice(0, 300);
+  return `${c.label}${c.status === 'info' || c.status === 'na' ? ':' : ` ${mark}`} ${c.detail}`.slice(0, 300);
 }
 
 /** The facts block for the evaluator. */
 export function staticFacts(r: StaticReport): string {
   const mark = (s: StaticStatus) => (s === 'pass' ? '✓' : s === 'warn' ? '⚠' : s === 'fail' ? '✗' : '·');
-  const lines = r.checks.map((c) => `- ${c.label}${c.status === 'info' ? '' : ` ${mark(c.status)}`}: ${c.detail}`);
+  const lines = r.checks.map((c) => `- ${c.label}${c.status === 'info' || c.status === 'na' ? '' : ` ${mark(c.status)}`}: ${c.detail}`);
+  const kind = r.project && r.project !== 'notebook' ? `Project type (detected): ${PROJECT_LABEL[r.project]}${r.project_reason ? ` (${r.project_reason})` : ''}. Checks marked "not applicable" do not apply to it; never deduct for them.\n` : '';
   let out =
-    `Static checks (code READ the submission; nothing was run. These are heuristics and can be wrong: you may disagree, but say why in the reason):\n${lines.join('\n')}`;
+    `Static checks (code READ the submission; nothing was run. These are heuristics and can be wrong: you may disagree, but say why in the reason):\n${kind}${lines.join('\n')}`;
   if (r.prompts.length) {
     out += `\n\nPrompts found in the code (prompt design is assessed; judge clarity, role, constraints, grounding and injection defense):\n${r.prompts
       .map((p, i) => `[Prompt ${i + 1}] ${p.path}:${p.line_start}-${p.line_end}\n${p.text}`)

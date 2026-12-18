@@ -22,7 +22,7 @@ const isUuid = (id: string) => z.string().uuid().safeParse(id).success;
 const SAMPLES_DIR = new URL('../../../samples/', import.meta.url);
 
 /** Statuses that mean "submitted, result not out yet". */
-const WAITING = ['submitted', 'processing', 'ready_for_evaluation', 'evaluating', 'ai_draft_ready', 'under_review', 'manual_review', 'needs_manual_review'];
+const WAITING = ['submitted', 'processing', 'ready_for_evaluation', 'evaluating', 'ai_draft_ready', 'under_review', 'reviewed', 'manual_review', 'needs_manual_review'];
 
 interface StudentAssignment {
   id: string;

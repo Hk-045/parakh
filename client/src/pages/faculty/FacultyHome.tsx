@@ -6,14 +6,15 @@ import { api } from '@/lib/api'
 import type { AssignmentListItem } from '@/lib/assignments'
 import PageHeader from '@/components/PageHeader'
 import CohortTable from '@/components/CohortTable'
+import StatCard from '@/components/StatCard'
 import EmptyState from '@/components/EmptyState'
 import AssignmentTable from '@/components/AssignmentTable'
 import { TableSkeleton } from '@/components/LoadingSkeleton'
 import { Button } from '@/components/ui/button'
 import { cohortList, firstName, greeting } from '@/lib/greeting'
 
-// To-review / concerns / late cards, cohort "at a glance", "Coming up" and "Recent activity"
-// come back with their APIs (Steps 11+). No placeholder numbers.
+// Concerns / late cards, cohort "at a glance", "Coming up" and "Recent activity"
+// come back with their APIs. No placeholder numbers.
 export default function FacultyHome() {
   const { me } = useAuth()
   const navigate = useNavigate()
@@ -32,6 +33,7 @@ export default function FacultyHome() {
     <>
       <PageHeader title={`${greeting()}, ${firstName(profile.name)}`} subtitle={cohortList(cohorts.map((c) => c.name)) || 'No cohorts yet'} actions={create} />
       <div className="flex flex-col gap-6">
+        {list.data && <ToReview rows={list.data} />}
         {list.isPending ? (
           <TableSkeleton rows={3} cols={5} />
         ) : list.isError ? (
@@ -62,5 +64,24 @@ export default function FacultyHome() {
         />
       </div>
     </>
+  )
+}
+
+/** "To review": AI drafts and manual reviews waiting in my cohorts; opens the assignment with the most to look at first. */
+function ToReview({ rows }: { rows: AssignmentListItem[] }) {
+  const waiting = rows.filter((a) => a.status === 'published' && (a.to_review ?? 0) > 0)
+  const count = waiting.reduce((n, a) => n + (a.to_review ?? 0), 0)
+  const attention = waiting.reduce((n, a) => n + (a.needs_attention ?? 0), 0)
+  const first = [...waiting].sort((x, y) => (y.needs_attention ?? 0) - (x.needs_attention ?? 0) || (y.to_review ?? 0) - (x.to_review ?? 0))[0]
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <StatCard
+        label="To review"
+        value={count}
+        hint={count ? `${attention} flagged or low confidence · ${waiting.length} ${waiting.length === 1 ? 'assignment' : 'assignments'}` : 'Nothing is waiting for you'}
+        to={first ? `/faculty/review/${first.id}` : undefined}
+        action={first ? 'Start reviewing' : undefined}
+      />
+    </div>
   )
 }

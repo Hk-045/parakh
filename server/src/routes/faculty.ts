@@ -209,7 +209,16 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
             (select count(distinct cs.student_id) from public.assignment_cohorts ac
                join public.cohort_students cs on cs.cohort_id = ac.cohort_id
               where ac.assignment_id = a.id)::int as students,
-            (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest)::int as submitted
+            (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest)::int as submitted,
+            -- Review work in my cohorts: waiting for a person, AI drafts ready, and how many of those are flagged or low confidence.
+            (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
+                and s.status in ('ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review'))::int as to_review,
+            (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
+                and s.status = 'ai_draft_ready')::int as drafts_ready,
+            (select count(*) from public.submissions s left join public.evaluations e on e.submission_id = s.id
+              where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
+                and s.status in ('ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review')
+                and (e.confidence = 'low' or jsonb_array_length(coalesce(e.flags, '[]'::jsonb)) > 0 or s.status in ('needs_manual_review', 'manual_review')))::int as needs_attention
        from public.assignments a
       where a.created_by = $1
          or (a.status = 'published' and exists (select 1 from public.assignment_cohorts ac

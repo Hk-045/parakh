@@ -21,6 +21,7 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   flagged: { label: 'Flagged', tone: 'warning' },
   late: { label: 'Late', tone: 'warning' },
   under_review: { label: 'Under review', tone: 'warning' },
+  reviewed: { label: 'Reviewed', tone: 'success' },
   low_confidence: { label: 'Low confidence', tone: 'warning' },
   medium_confidence: { label: 'Medium confidence', tone: 'neutral' },
   high_confidence: { label: 'High confidence', tone: 'success' },

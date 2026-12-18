@@ -13,7 +13,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 
-interface Detail {
+export interface Detail {
   id: string
   receipt_code: string
   submitted_at: string
@@ -43,15 +43,15 @@ interface Detail {
   /** Dashboards: pictures of the pages the AI read (5-minute links) */
   pages: PagePicture[]
 }
-interface PagePicture {
+export interface PagePicture {
   page: number
   url: string | null
   width: number
   height: number
 }
 
-type Confidence = 'high' | 'medium' | 'low'
-interface Evidence {
+export type Confidence = 'high' | 'medium' | 'low'
+export interface Evidence {
   file?: string
   line_start?: number
   line_end?: number
@@ -61,9 +61,11 @@ interface Evidence {
   page?: number
   visual?: string
   sample?: number
+  /** A code check cited by its label, e.g. {check: "Data leakage"} */
+  check?: string
   quote?: string
 }
-interface Visual {
+export interface Visual {
   page: number
   type: string
   title: string
@@ -74,12 +76,12 @@ interface Visual {
   kpis: { label: string; value: string }[]
   issues: string[]
 }
-interface CrossCheck {
+export interface CrossCheck {
   total: number
   matched: number
   results: { label: string; expected: string; shown: string | null; page: number | null; status: 'match' | 'mismatch' | 'not_shown'; line: string }[]
 }
-interface Evaluation {
+export interface Evaluation {
   ai_result: {
     relevant: boolean
     relevance_note: string
@@ -106,7 +108,7 @@ interface Evaluation {
   ingestion_report: { cut_ratio?: number } | null
 }
 
-const FLAG_LABEL: Record<string, string> = {
+export const FLAG_LABEL: Record<string, string> = {
   prompt_injection: 'Prompt injection',
   not_relevant: 'May not match the assignment',
   incomplete: 'Incomplete',
@@ -118,16 +120,17 @@ const FLAG_LABEL: Record<string, string> = {
 }
 
 /** "src/app.js:12-18", "Q2", "Sales!B7", "page 2", "sample 1" */
-function evidenceLabel(e: Evidence): string {
+export function evidenceLabel(e: Evidence): string {
   if (e.file) return `${e.file}${e.line_start ? `:${e.line_start}${e.line_end && e.line_end !== e.line_start ? `-${e.line_end}` : ''}` : ''}`
   if (e.question) return e.question
   if (e.sheet) return `${e.sheet}${e.cell ? `!${e.cell}` : ''}`
   if (e.page) return `page ${e.page}${e.visual ? ` · ${e.visual}` : ''}`
   if (e.sample) return `sample ${e.sample}`
+  if (e.check) return e.check
   return 'evidence'
 }
 
-const fmt = (n: number) => String(Math.round(n * 100) / 100)
+export const fmt = (n: number) => String(Math.round(n * 100) / 100)
 
 /** Side panel for one submission (base of the Day 4 review workspace). */
 export default function SubmissionPanel({ submissionId, onClose }: { submissionId: string | null; onClose: () => void }) {
@@ -378,7 +381,7 @@ function AiDraft({ ev, onOpenPage }: { ev: Evaluation; onOpenPage?: (page: numbe
 }
 
 type CheckStatus = 'match' | 'mismatch' | 'error' | 'dialect_error' | 'empty'
-interface QuestionCheck {
+export interface QuestionCheck {
   label: string
   status: CheckStatus
   summary: string
@@ -390,7 +393,7 @@ interface QuestionCheck {
   got_preview: { columns: string[]; rows: unknown[][] } | null
   order_matters: boolean
 }
-interface SqlCheck {
+export interface SqlCheck {
   total: number
   matched: number
   results: QuestionCheck[]
@@ -453,7 +456,7 @@ function SqlChecks({ check }: { check: SqlCheck }) {
 }
 
 type ExcelStatus = 'pass' | 'warn' | 'fail' | 'skipped'
-interface ExcelCheckReport {
+export interface ExcelCheckReport {
   values_available: boolean
   total: number
   passed: number
@@ -473,14 +476,14 @@ const EXCEL_MARK: Record<ExcelStatus, { mark: string; tone: 'success' | 'warning
 }
 
 /** Workbook code checks: value checks, then structural checks, then the charts. */
-function ExcelChecks({ report }: { report: ExcelCheckReport }) {
+export function ExcelChecks({ report }: { report: ExcelCheckReport }) {
   const values = report.checks.filter((c) => c.kind === 'value')
   const structure = report.checks.filter((c) => c.kind === 'structure')
   const flagged = (id: string) => report.checks.find((c) => c.id === id && c.status !== 'pass')?.cells ?? []
   const typed = flagged('typed_numbers')
   const errors = flagged('error_cells')
   const row = (c: ExcelCheckReport['checks'][number]) => (
-    <li key={c.id} className="flex items-start gap-2 border-t px-3 py-2 first:border-t-0">
+    <li key={c.id} data-check={c.label.toLowerCase()} className="flex items-start gap-2 border-t px-3 py-2 first:border-t-0">
       <StatusBadge label={`${EXCEL_MARK[c.status].mark} ${EXCEL_MARK[c.status].label}`} tone={EXCEL_MARK[c.status].tone} className="mt-0.5 shrink-0" />
       <div className="min-w-0 text-sm">
         <span className="font-medium">{c.label}</span>
@@ -550,7 +553,7 @@ function ExcelChecks({ report }: { report: ExcelCheckReport }) {
 }
 
 /** Dashboards: the pages the AI read, as thumbnails. */
-function PageStrip({ pages, onOpen }: { pages: PagePicture[]; onOpen: (page: number) => void }) {
+export function PageStrip({ pages, onOpen }: { pages: PagePicture[]; onOpen: (page: number) => void }) {
   return (
     <section className="flex flex-col gap-2" aria-label="Pages read by the AI">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -585,7 +588,7 @@ const CROSS_MARK = {
 } as const
 
 /** Dashboards: KPI values the AI read, compared by code with the values computed from the dataset. */
-function CrossChecks({ check, onOpen }: { check: CrossCheck; onOpen: (page: number) => void }) {
+export function CrossChecks({ check, onOpen }: { check: CrossCheck; onOpen: (page: number) => void }) {
   return (
     <section className="flex flex-col gap-2" aria-label="KPI cross-check">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -621,7 +624,7 @@ function CrossChecks({ check, onOpen }: { check: CrossCheck; onOpen: (page: numb
 }
 
 /** Dashboards: what the AI saw in each visual. */
-function VisualsList({ visuals, onOpen }: { visuals: Visual[]; onOpen?: (page: number) => void }) {
+export function VisualsList({ visuals, onOpen }: { visuals: Visual[]; onOpen?: (page: number) => void }) {
   return (
     <div className="flex flex-col gap-1">
       <h4 className="text-[13px] font-semibold">Visuals the AI read</h4>
@@ -651,7 +654,7 @@ function VisualsList({ visuals, onOpen }: { visuals: Visual[]; onOpen?: (page: n
   )
 }
 
-function MiniTable({ title, data }: { title: string; data: { columns: string[]; rows: unknown[][] } }) {
+export function MiniTable({ title, data }: { title: string; data: { columns: string[]; rows: unknown[][] } }) {
   return (
     <div className="min-w-0">
       <div className="text-meta mb-1">{title}</div>
@@ -685,15 +688,17 @@ function MiniTable({ title, data }: { title: string; data: { columns: string[]; 
 
 // ---- Static checks (repos, code, notebooks): read by code, never run -------------------------------
 
-type StaticStatus = 'pass' | 'warn' | 'fail' | 'info'
+type StaticStatus = 'pass' | 'warn' | 'fail' | 'info' | 'na'
 interface StaticRef {
   file?: string
   line_start?: number
   line_end?: number
   cell?: number
 }
-interface StaticReport {
+export interface StaticReport {
   kind: 'repo' | 'notebook' | 'code'
+  project?: 'web' | 'cli' | 'library' | 'notebook'
+  project_reason?: string
   total: number
   passed: number
   checks: { id: string; group: string; label: string; status: StaticStatus; detail: string; refs: StaticRef[] }[]
@@ -701,7 +706,7 @@ interface StaticReport {
   cells: { cell: number; kind: 'error' | 'leakage' | 'out_of_order' | 'not_run'; detail: string }[]
   metrics: { cell: number; text: string }[]
 }
-interface NotebookCell {
+export interface NotebookCell {
   cell: number
   type: 'code' | 'markdown'
   execution_count: number | null
@@ -715,6 +720,7 @@ const STATIC_MARK: Record<StaticStatus, { mark: string; tone: 'success' | 'warni
   warn: { mark: '⚠', tone: 'warning', label: 'Check' },
   fail: { mark: '✗', tone: 'warning', label: 'Problem' },
   info: { mark: '·', tone: 'neutral', label: 'Info' },
+  na: { mark: '–', tone: 'neutral', label: 'Not applicable' },
 }
 const STATIC_GROUP: Record<string, string> = {
   structure: 'Structure',
@@ -728,7 +734,7 @@ const STATIC_GROUP: Record<string, string> = {
 const refLabel = (r: StaticRef) =>
   r.cell !== undefined ? `cell ${r.cell}` : `${r.file}${r.line_start ? `:${r.line_start}${r.line_end && r.line_end !== r.line_start ? `-${r.line_end}` : ''}` : ''}`
 
-function StaticChecks({ report }: { report: StaticReport }) {
+export function StaticChecks({ report }: { report: StaticReport }) {
   const groups = [...new Set(report.checks.map((c) => c.group))]
   return (
     <section className="flex flex-col gap-2" aria-label="Checked with code">
@@ -746,7 +752,7 @@ function StaticChecks({ report }: { report: StaticReport }) {
             {report.checks
               .filter((c) => c.group === g)
               .map((c) => (
-                <li key={c.id} className="flex items-start gap-2 border-t px-3 py-2 first:border-t-0">
+                <li key={c.id} data-check={c.label.toLowerCase()} className="flex items-start gap-2 border-t px-3 py-2 first:border-t-0">
                   <StatusBadge label={`${STATIC_MARK[c.status].mark} ${STATIC_MARK[c.status].label}`} tone={STATIC_MARK[c.status].tone} className="mt-0.5 shrink-0" />
                   <div className="min-w-0 text-sm">
                     <span className="font-medium">{c.label}</span>
@@ -786,7 +792,7 @@ function StaticChecks({ report }: { report: StaticReport }) {
   )
 }
 
-const CELL_FLAG: Record<StaticReport['cells'][number]['kind'], string> = {
+export const CELL_FLAG: Record<StaticReport['cells'][number]['kind'], string> = {
   error: 'Traceback',
   leakage: 'Leakage',
   out_of_order: 'Out of order',
@@ -843,14 +849,14 @@ function NotebookCells({ cells, report }: { cells: NotebookCell[]; report: Stati
 
 // ---- Safety stage: prompt injection + secrets ---------------------------------------------------------
 
-interface SafetyReport {
+export interface SafetyReport {
   injection: { kind: 'phrase' | 'html_comment' | 'zero_width' | 'base64'; at: string; snippet: string }[]
   secrets: { label: string; at: string; masked: string; advice: string }[]
   zero_width_removed: number
 }
 
 /** Shown first: a possible prompt injection (with where and what) and any committed keys, masked. */
-function SafetyFindings({ report }: { report: SafetyReport }) {
+export function SafetyFindings({ report }: { report: SafetyReport }) {
   const inj = report.injection
   if (!inj.length && !report.secrets.length) return null
   return (

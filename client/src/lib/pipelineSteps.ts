@@ -37,7 +37,7 @@ export interface EventsResponse {
   events: PipelineEvent[]
 }
 
-const AFTER_REVIEW = ['ai_draft_ready', 'under_review', 'released']
+const AFTER_REVIEW = ['ai_draft_ready', 'under_review', 'reviewed', 'released']
 const VERIFIED_TYPES: SubmissionType[] = ['sql', 'excel']
 const STATIC_TYPES: SubmissionType[] = ['github', 'notebook', 'code']
 
@@ -152,7 +152,7 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
       runningText: 'Scoring each rubric criterion, with a reason and evidence',
     },
     { key: 'draft', label: 'AI draft ready', done: draftReady, started: draftReady, hint: 'Your faculty gets the draft with all the evidence' },
-    { key: 'review', label: 'Faculty review', done: released, started: status === 'under_review' || status === 'ai_draft_ready', hint: 'Your faculty checks it and may adjust marks', runningText: 'Your faculty is reviewing it' },
+    { key: 'review', label: 'Faculty review', done: released, started: status === 'under_review' || status === 'ai_draft_ready' || status === 'reviewed', hint: 'Your faculty checks it and may adjust marks', runningText: 'Your faculty is reviewing it' },
     { key: 'released', label: 'Released to you', done: released, started: released, hint: 'Marks, feedback and next steps appear here' },
   )
 
@@ -193,7 +193,7 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
 /** No more changes expected without a person acting: stop polling. */
 export function isSettled(status: string | undefined, isLatest = true) {
   if (!status) return false
-  return !isLatest || ['released', 'needs_manual_review', 'manual_review', 'ai_draft_ready', 'under_review'].includes(status)
+  return !isLatest || ['released', 'needs_manual_review', 'manual_review', 'ai_draft_ready', 'under_review', 'reviewed'].includes(status)
 }
 
 export const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })

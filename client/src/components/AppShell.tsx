@@ -1,5 +1,5 @@
 import { createContext, useState, type ReactNode } from 'react'
-import { NavLink, useNavigate } from 'react-router'
+import { NavLink, useLocation, useNavigate } from 'react-router'
 import { Check, LogOut, Menu } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
 import { NAV } from '@/lib/nav'
@@ -106,6 +106,8 @@ function SidebarContent({ compact, onNavigate }: { compact?: boolean; onNavigate
 export default function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
+  // The review workspace uses the full width (three columns), without the page padding.
+  const fullBleed = useLocation().pathname.startsWith('/faculty/review/')
 
   return (
     <div className="min-h-screen">
@@ -131,7 +133,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           <PersonaSwitcher />
         </header>
         <HeaderSlotContext.Provider value={slot}>
-          <main className="max-w-[1360px] px-4 py-6 md:px-6 lg:px-10 lg:py-9">{children}</main>
+          <main className={fullBleed ? '' : 'max-w-[1360px] px-4 py-6 md:px-6 lg:px-10 lg:py-9'}>{children}</main>
         </HeaderSlotContext.Provider>
       </div>
     </div>

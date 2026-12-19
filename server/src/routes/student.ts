@@ -4,6 +4,7 @@ import { answerSecrets, guardDeep, hideAnswers } from '../lib/answer-guard.js';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { datasetBytes, datasetMime } from '../assignments/dataset.js';
+import { assignmentDatasetShape } from '../engines/excel/dataset-match.js';
 import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { env } from '../env.js';
@@ -309,7 +310,14 @@ async function checkRequest(req: Request, res: Response, a: StudentAssignment) {
   const { rows } = await pool.query(`select count(*)::int as n from public.sql_questions where assignment_id = $1`, [a.id]);
   const input: SubmissionInput = { type: a.submission_type, files: (req.files as Express.Multer.File[]) ?? [], ...parsed.data };
   const outcome = await runQuickChecks(
-    { submission_type: a.submission_type, sql_schema: a.sql_schema, sql_seed: a.sql_seed, question_count: rows[0].n, domain: a.domain },
+    {
+      submission_type: a.submission_type,
+      sql_schema: a.sql_schema,
+      sql_seed: a.sql_seed,
+      question_count: rows[0].n,
+      domain: a.domain,
+      dataset: a.submission_type === 'excel' ? await assignmentDatasetShape(a) : null,
+    },
     input,
   );
   return { outcome, input };

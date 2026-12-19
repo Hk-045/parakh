@@ -59,6 +59,14 @@ const pp = (a: Ai, over: Partial<Parameters<typeof postprocess>[0]> = {}) =>
   postprocess({ ai: a, rubric: RUBRIC, index: INDEX, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0, ...over });
 
 function unitChecks() {
+  // Round 3 P1-7: different dataset → correctness criteria 0 (AI's marks kept for faculty), others as marked.
+  {
+    const r = pp(ai(), { rubric: [{ id: 'c1', name: 'Formulas', max_marks: 4, category: 'correctness' }, { id: 'c2', name: 'Charts and layout', max_marks: 2, category: 'visuals' }], work: { differentDataset: '213 rows vs 40' }, codeFlags: [{ type: 'different_dataset', detail: 'Different dataset: the Data sheet has 213 rows; hr.xlsx has 40.', source: 'code' }] });
+    const c1 = r.criteria.find((c) => c.criterion_id === 'c1')!;
+    check('different dataset: correctness 0 with one plain reason, AI marks kept; visuals keep their marks; flagged, low',
+      c1.marks === 0 && c1.ai_marks === 3 && /different dataset \(213 rows vs 40\)/.test(c1.reason) && r.criteria.find((c) => c.criterion_id === 'c2')!.marks === 2 && r.total === 2 && r.confidence === 'low' && r.flags.filter((f) => f.type === 'different_dataset').length === 1,
+      `${c1.marks} ${r.total} ${r.confidence} ${JSON.stringify(r.flags)}`);
+  }
   // Round 2 P1: the unreadable cap lands only on criteria that rest on the unreadable part.
   {
     const rub = [

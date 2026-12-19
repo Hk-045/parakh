@@ -92,6 +92,8 @@ export interface WorkFacts {
   unreadableDetail?: string;
   /** SQL: questions whose output is typed in (reads no table), out of how many questions. They earn nothing anywhere. */
   hardcoded?: { labels: string[]; total: number };
+  /** Round 3 P1-7: the workbook uses another dataset ("213 rows vs 40"). Correctness criteria get 0; the rest stay. */
+  differentDataset?: string;
 }
 const emptyWork = (): WorkFacts => ({});
 
@@ -593,6 +595,23 @@ export function postprocess(input: PostprocessInput): StoredResult {
       c.lost_because = c.max_marks > 0 ? "This submission doesn't match the assignment." : '';
       c.confidence = 'low';
       c.notes.push(`set to 0 by code: off-topic submission (the AI gave ${c.ai_marks})`);
+    }
+  }
+  // Round 3 P1-7: another dataset. Nothing it computes can be checked against the assignment, so correctness
+  // criteria get 0 (the AI's marks kept for faculty); every other criterion is marked as usual.
+  const otherData = !offTopic ? input.work?.differentDataset : undefined;
+  if (otherData) {
+    for (const c of criteria) {
+      const r = rubric.find((x) => x.id === c.criterion_id);
+      if (!r || categoryFor(r.name, r.description ?? '', r.category) !== 'correctness') continue;
+      c.ai_marks = c.marks;
+      c.ai_reason = c.reason;
+      c.marks = 0;
+      c.level = levelFor(0, r.levels);
+      c.reason = withLevel(`The workbook uses a different dataset (${otherData}), so its results can't be checked against the assignment.`, c.level, r.levels);
+      c.lost_because = c.max_marks > 0 ? `The workbook uses a different dataset (${otherData}).` : '';
+      c.confidence = 'low';
+      c.notes.push(`set to 0 by code: different dataset (the AI gave ${c.ai_marks})`);
     }
   }
   // Required features: keep only citations to things the evaluator saw.

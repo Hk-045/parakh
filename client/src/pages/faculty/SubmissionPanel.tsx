@@ -132,6 +132,7 @@ export const FLAG_LABEL: Record<string, string> = {
   dialect: 'SQL dialect',
   external_links: 'Links to another workbook',
   hardcoded_output: 'Hardcoded output',
+  different_dataset: 'Different dataset',
   check_failed: 'Code check failed',
   incomplete: 'Incomplete',
   unreadable: 'Unreadable',
@@ -157,6 +158,7 @@ export function flagReason(f: { type: string; detail: string }): string {
     case 'dialect': return 'SQL dialect'
     case 'external_links': return 'external workbook'
     case 'hardcoded_output': return 'hardcoded output'
+    case 'different_dataset': return 'different dataset'
     case 'check_failed': return 'code check failed'
     case 'not_relevant': return 'may not match'
     default:

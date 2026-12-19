@@ -12,7 +12,8 @@ import { renderBundle } from './render.js';
 import type { Flag } from './schema.js';
 import { checkSqlAnswers, eventLine, schemaTables, type SqlCheckReport } from '../sql/compare.js';
 import { schemaColumns, sqlAnswerFacts, sqlFactsBlock } from '../sql/facts.js';
-import { checkWorkbook, excelEventLine, excelFacts, type ExcelCheckReport } from '../excel/checks.js';
+import { checkWorkbook, excelEventLine, excelFacts, readCells, type ExcelCheckReport } from '../excel/checks.js';
+import { assignmentDatasetShape, datasetMismatch, differentDatasetMessage } from '../excel/dataset-match.js';
 import { runStaticChecks, staticEventLine, staticFacts, type StaticReport } from '../static/index.js';
 import { safetyFacts, type SafetyReport } from '../../safety/index.js';
 import { formatIst } from '../../lib/time.js';
@@ -230,7 +231,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   }
 
   const [{ rows: [a] }, { rows: rubricRows }, { rows: questions }, { rows: overrides }] = await Promise.all([
-    pool.query(`select id, title, problem_statement, domain, submission_type, sql_schema, sql_seed, type_config, grader_notes, deadline from public.assignments where id = $1`, [s.assignment_id]),
+    pool.query(`select id, title, problem_statement, domain, submission_type, sql_schema, sql_seed, type_config, grader_notes, deadline, draft from public.assignments where id = $1`, [s.assignment_id]),
     pool.query(`select id, name, description, category, max_marks::float as max_marks, levels from public.rubric_criteria where assignment_id = $1 order by position, name`, [s.assignment_id]),
     pool.query(`select label, prompt, reference_query, order_matters, expected_output from public.sql_questions where assignment_id = $1 order by position, label`, [s.assignment_id]),
     pool.query(
@@ -275,13 +276,30 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   }
   let excelCheck: ExcelCheckReport | null = s.checks?.excel ?? null;
   const workbook = ((s.file_paths ?? []) as { path: string; name: string }[]).find((f) => /\.xlsx$/i.test(f.name));
+  // Round 3 P1-7: a workbook built on another dataset. One flag, one student message, one marks rule (postprocess).
+  let differentDataset: ReturnType<typeof datasetMismatch> = null;
+  if (s.type === 'excel' && workbook) {
+    try {
+      const shape = await assignmentDatasetShape(a);
+      if (shape) differentDataset = datasetMismatch((await readCells(await downloadSubmissionFile(workbook.path))).sheets, shape);
+    } catch (err) {
+      console.warn(`[evaluate] dataset match skipped for ${s.id}:`, (err as Error).message);
+    }
+    if (differentDataset) {
+      codeFlags.push({ type: 'different_dataset', detail: `Different dataset: ${differentDataset.detail}. Correctness criteria get 0; the rest are marked as usual.`, source: 'code' });
+      if (excelCheck) excelCheck = withoutValueChecks(excelCheck);
+    }
+  }
   if (s.type === 'excel' && workbook && !excelCheck) {
     await event(s.id, 'verify_started', 'Checking your workbook with code');
     try {
       const valueChecks = (a.type_config?.value_checks ?? []) as { label: string; expected: string; tolerance?: number }[];
       excelCheck = await checkWorkbook(await downloadSubmissionFile(workbook.path), valueChecks);
+      // Values from another dataset can't match: one "different dataset" line instead of a ✗ per value.
+      if (differentDataset) excelCheck = withoutValueChecks(excelCheck);
       await pool.query(`update public.evidence_bundles set checks = coalesce(checks, '{}'::jsonb) || jsonb_build_object('excel', $2::jsonb) where submission_id = $1`, [s.id, JSON.stringify(excelCheck)]);
       for (const c of excelCheck.checks) await event(s.id, 'verify_detail', excelEventLine(c), c.status === 'pass' ? 'success' : c.status === 'skipped' ? 'info' : 'warning');
+      if (differentDataset) await event(s.id, 'verify_detail', differentDatasetMessage(differentDataset), 'warning');
       await event(s.id, 'verify_done', `Verified with code · ${excelCheck.total} ${excelCheck.total === 1 ? 'check' : 'checks'}`, 'success');
     } catch (err) {
       console.error(`[evaluate] Excel check failed for ${s.id}:`, (err as Error).message);
@@ -439,7 +457,8 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     work: (() => {
       const w = workFacts(s.type, s.bundle);
       const typedIn = sqlCheck?.results.filter((x) => x.hardcoded).map((x) => x.label) ?? [];
-      return typedIn.length ? { ...(w ?? {}), hardcoded: { labels: typedIn, total: sqlCheck!.results.length } } : w;
+      const out = typedIn.length ? { ...(w ?? {}), hardcoded: { labels: typedIn, total: sqlCheck!.results.length } } : w;
+      return differentDataset ? { ...(out ?? {}), differentDataset: differentDataset.short } : out;
     })(),
   });
   if (safety?.secrets.length) {
@@ -609,4 +628,11 @@ export function staleCells(cells: { index: number; type: string; execution_count
     }
   }
   return out;
+}
+
+/** The value checks of a workbook on another dataset are not run (they can't match); structure checks stay. */
+function withoutValueChecks(r: ExcelCheckReport): ExcelCheckReport {
+  const checks = r.checks.map((c) => (c.kind === 'value' ? { ...c, status: 'skipped' as const, detail: 'Not checked: the workbook uses a different dataset.' } : c));
+  const counted = checks.filter((c) => c.status !== 'skipped');
+  return { ...r, checks, total: counted.length, passed: counted.filter((c) => c.status === 'pass').length };
 }

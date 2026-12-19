@@ -1,3 +1,5 @@
+import { datasetMismatch, differentDatasetMessage, type DatasetShape } from '../engines/excel/dataset-match.js';
+import { readCells } from '../engines/excel/checks.js';
 import { VISION_MAX_PAGES, imageStats } from '../engines/vision/prepare.js';
 import JSZip from 'jszip';
 import { PDFParse, PasswordException } from 'pdf-parse';
@@ -59,6 +61,8 @@ export interface AssignmentForCheck {
   sql_seed: string | null;
   question_count: number;
   domain?: string;
+  /** Excel: the assignment's dataset, to warn before submit when the workbook is built on another one (round 3 P1-7) */
+  dataset?: DatasetShape | null;
 }
 
 export interface CheckOutcome {
@@ -219,7 +223,7 @@ export async function readExcel(buf: Buffer): Promise<ExcelFacts> {
   return facts;
 }
 
-async function excelChecks(f: IncomingFile): Promise<QuickCheck[]> {
+async function excelChecks(f: IncomingFile, dataset?: DatasetShape | null): Promise<QuickCheck[]> {
   let facts: ExcelFacts;
   try {
     facts = await readExcel(f.buffer);
@@ -230,6 +234,10 @@ async function excelChecks(f: IncomingFile): Promise<QuickCheck[]> {
   }
   if (facts.filled === 0 && facts.charts === 0) return [{ level: 'error', text: 'This workbook is empty: no values, formulas or charts. Open the file you worked in, save it, then upload that.' }];
   const out: QuickCheck[] = [{ level: 'ok', text: 'Excel file, opens fine' }];
+  if (dataset) {
+    const m = await readCells(f.buffer).then((r) => datasetMismatch(r.sheets, dataset), () => null);
+    if (m) out.push({ level: 'warning', text: `${differentDatasetMessage(m)} Build your workbook on ${dataset.name} from this page, or correctness can't be checked.` });
+  }
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const found = [plural(facts.sheets.length, 'sheet'), plural(facts.formulas, 'formula'), plural(facts.charts, 'chart')];
   if (facts.pivots) found.push(plural(facts.pivots, 'pivot table'));
@@ -480,7 +488,7 @@ export async function runQuickChecks(a: AssignmentForCheck, input: SubmissionInp
   if (!checks.some((c) => c.level === 'error')) {
     if (type === 'excel') {
       if (files.length !== 1) checks.push({ level: 'error', text: 'Upload your .xlsx file.' });
-      else checks.push(...(await excelChecks(files[0])));
+      else checks.push(...(await excelChecks(files[0], a.dataset)));
     } else if (type === 'notebook') {
       if (files.length !== 1) checks.push({ level: 'error', text: 'Upload your .ipynb notebook.' });
       else checks.push(...notebookChecks(files[0]));

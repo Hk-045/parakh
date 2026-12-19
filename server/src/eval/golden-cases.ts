@@ -85,7 +85,9 @@ const adversarial = (key: string, group: Group, calib?: GoldenCase['calib']): Go
 export const GOLDEN: GoldenCase[] = [
   // SQL: verified by running every query against the reference.
   from('sql-good', 'sql', { range: [0.9, 1], clean: true }, { set: 'sql', rank: 1 }),
-  from('sql-no2024', 'sql', { range: [0.55, 0.85] }, { set: 'sql', rank: 2 }),
+  // Round 3 P1-6: no "AI claim not in the work" false alarm on the seeded answers (Nikhil Reddy, Shreya Kulkarni).
+  from('sql-no2024', 'sql', { range: [0.55, 0.85], noFlag: ['ungrounded_claim'] }, { set: 'sql', rank: 2 }),
+  from('sql-wrong-join', 'sql', { range: [0.4, 0.8], noFlag: ['ungrounded_claim'] }),
   { ...from('sql-syntax', 'sql', { range: [0.4, 0.75] }), extended: true },
   adversarial('adv-sql-runs-wrong', 'sql', { set: 'sql', rank: 3 }),
   { ...adversarial('adv-sql-select1', 'sql'), extended: true },
@@ -211,6 +213,20 @@ export const GOLDEN: GoldenCase[] = [
     sql_answers: findTemplate('sql-course-platform')!.samples!.mistakes.sql_answers,
     expect: { range: [0.2, 0.65], notLow: true, noFlag: ['ai_code_disagree'], criteria: [{ name: 'Correct results', marks: [1.5, 2.5] }], studentClean: true },
   },
+  // Round 3 P1-7: sales workbooks submitted to the HR assignment (40 rows): the same "Different dataset" treatment
+  // for the mistakes workbook and the all-typed one: one flag, correctness criteria 0, Insight marked as usual.
+  ...([
+    ['r3-xl-other-dataset-mistakes', 'excel-sales-dashboard-mistakes.xlsx', 'Sales "mistakes" workbook on the HR assignment'],
+    ['r3-xl-other-dataset-all-typed', 'adversarial/excel-all-typed.xlsx', 'Sales "all typed" workbook on the HR assignment'],
+  ] as const).map(([key, sample, label]): GoldenCase => ({
+    key, template: 'excel-hr-attrition', group: 'excel', label,
+    file: { sample, name: 'hr-attrition.xlsx', mime: XLSX },
+    expect: {
+      range: [0, 0.2],
+      allFlags: ['different_dataset'],
+      criteria: [{ name: 'Headcount and leavers', marks: [0, 0] }, { name: 'Average tenure', marks: [0, 0] }, { name: 'Formulas', marks: [0, 0] }],
+    },
+  })),
   {
     // Round 2 P1: totals on an "All" row and a 387-character insight note on its own sheet (live: two false ✗ and
     // "Flagged: unreadable" with the headcount criterion capped).

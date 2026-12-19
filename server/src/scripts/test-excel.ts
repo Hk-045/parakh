@@ -209,6 +209,23 @@ async function unitChecks() {
   const xl = await ingestExcel(v2Buf);
   const note = xl.sheets.find((x) => x.name === 'Insights')?.first_rows[0]?.cells.A ?? '';
   check('a 387-character insight cell reaches the AI in full (was cut at 100)', note.length === 387 && note.endsWith('first-year targets.'), `${note.length} chars`);
+
+  // Round 3 P1-7: one "different dataset" policy. The sales workbooks on a 40-row HR dataset all get the same verdict.
+  const { datasetMismatch, differentDatasetMessage } = await import('../engines/excel/dataset-match.js');
+  const { readCells } = await import('../engines/excel/checks.js');
+  const sales = { name: 'sales_data.xlsx', rows: 219, columns: ['order_id', 'order_date', 'region', 'product', 'quantity', 'amount'] };
+  const hr40 = { name: 'hr_attrition.xlsx', rows: 40, columns: ['employee_id', 'department', 'salary', 'left_company'] };
+  const sheetsOf = async (f: string) => (await readCells(await readFile(new URL(f, SAMPLES)))).sheets;
+  const goodS = await sheetsOf('excel-sales-dashboard-good.xlsx');
+  check('dataset match: the sales workbook on the sales dataset (213 cleaned of 219) is not a mismatch', datasetMismatch(goodS, sales) === null);
+  const verdicts = await Promise.all(['excel-sales-dashboard-mistakes.xlsx', 'adversarial/excel-all-typed.xlsx', 'excel-sales-dashboard-good.xlsx'].map(async (f) => datasetMismatch(await sheetsOf(f), hr40)));
+  check('dataset match: mistakes, all-typed and good sales workbooks on a 40-row dataset → the same "213 rows vs 40"', verdicts.every((v) => v?.short === '213 rows vs 40' && v.sheet === 'Data'), JSON.stringify(verdicts.map((v) => v?.short)));
+  check('dataset match: one student message', differentDatasetMessage(verdicts[0]!) === "Your Data sheet doesn't match the assignment dataset (213 rows vs 40).", differentDatasetMessage(verdicts[0]!));
+  check('dataset match: same columns, far fewer rows → mismatch', datasetMismatch(goodS, { ...sales, rows: 900 })?.short === '213 rows vs 900');
+  const { runQuickChecks } = await import('../submissions/checks.js');
+  const buf = await readFile(new URL('excel-sales-dashboard-mistakes.xlsx', SAMPLES));
+  const qc = await runQuickChecks({ submission_type: 'excel', sql_schema: null, sql_seed: null, question_count: 0, dataset: hr40 }, { type: 'excel', files: [{ originalname: 'dashboard.xlsx', buffer: buf, size: buf.length, mimetype: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' } as never] });
+  check('pre-submit: "Your Data sheet doesn\'t match the assignment dataset (213 rows vs 40)" as a warning (submit still allowed)', qc.ok && qc.checks.some((c) => c.level === 'warning' && c.text.startsWith("Your Data sheet doesn't match the assignment dataset (213 rows vs 40).")), JSON.stringify(qc.checks.map((c) => c.text)));
 }
 
 // ---------------------------------------------------------------------------

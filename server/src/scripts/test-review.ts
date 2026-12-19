@@ -51,7 +51,9 @@ async function fix1() {
   const r = runStaticChecks('code', ev, 'GenAI')!;
   const st = (id: string) => r.checks.find((c) => c.id === id)?.status;
   check('FIX 1: a CLI tool is detected as one (process.argv)', r.project === 'cli' && /process\.argv/.test(r.project_reason ?? ''), `${r.project} ${r.project_reason}`);
-  check('FIX 1: Routes, CRUD, Auth are "not applicable" on a CLI tool, never "missing"', st('routes') === 'na' && st('crud') === 'na' && st('auth') === 'na' && r.checks.filter((c) => c.status === 'na').every((c) => !c.missing));
+  // GenAI work has no CRUD/Auth rows at all (domain-aware); on any other CLI they are "na".
+  const naOrAbsent = (id: string) => st(id) === undefined || st(id) === 'na';
+  check('FIX 1: Routes, CRUD, Auth are "not applicable" on a CLI tool, never "missing"', st('routes') === 'na' && naOrAbsent('crud') && naOrAbsent('auth') && r.checks.filter((c) => c.status === 'na').every((c) => !c.missing));
   check('FIX 1: not-applicable checks are not counted', r.total === r.checks.filter((c) => c.status !== 'na').length);
   check('FIX 1: the exported SYSTEM_PROMPT in prompt.js is extracted', r.prompts.some((p) => p.path === 'prompt.js' && /three bullet points/.test(p.text)), r.prompts.map((p) => p.path).join());
   check('FIX 1: CLI argument checks count as input validation', st('validation') === 'pass');

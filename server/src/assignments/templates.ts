@@ -624,6 +624,49 @@ export const TEMPLATES: Template[] = [
       mistakes: { file: 'excel-hr-attrition-v2-good.xlsx' },
     },
   },
+  // Round 4 golden: the live AI-generated dashboard assignment on a 45-order sales file (2024 total ₹18.7 lakh). The full
+  // sales dashboard (213 orders, ₹1.16 Cr) submitted to it is another dataset: "Different dataset", KPI accuracy 0.
+  // No dataset file ships with it (the golden case only needs the expected values).
+  {
+    id: 'dashboard-sales-small',
+    name: 'Dashboard: small sales file (golden)',
+    summary: 'DA · PDF export or screenshots · read by AI vision · 20 marks',
+    hidden: true,
+    draft: {
+      title: 'Quarterly sales dashboard',
+      domain: 'DA',
+      submission_type: 'dashboard',
+      total_marks: 20,
+      problem_statement:
+        'Download sales_data.xlsx (45 orders of a small electronics shop in 2024) and build a one-page sales dashboard in Power BI or Tableau. ' +
+        'Show the key numbers as KPI cards and the revenue split by region and product, then write your key insights. Export it as PDF and upload it.',
+      type_notes: 'KPI cards: Total revenue 2024, Number of orders, Average order value, Top product by revenue, Top region by revenue. At least 3 visuals with clear titles.',
+      questions: [
+        { prompt: 'Add KPI cards for total revenue 2024, number of orders, average order value, top product and top region by revenue.', reference_query: '', order_matters: false },
+        { prompt: 'Add at least 3 visuals: revenue by region, revenue by product and one more of your choice.', reference_query: '', order_matters: false },
+        { prompt: 'Write 3 key insights backed by the numbers.', reference_query: '', order_matters: false },
+      ],
+      rubric: [
+        { name: 'KPI accuracy', category: 'correctness', description: 'The KPI numbers match the dataset.', max_marks: 6, levels: lv(6, 3, 'All KPIs are correct.', 'One or more KPIs are wrong.') },
+        { name: 'Chart choice', category: 'visuals', description: 'Each visual uses a chart type that suits its data.', max_marks: 5, levels: lv(5, 2.5, 'Every visual suits its data.', 'Some visuals are a poor fit.') },
+        { name: 'Readability', category: 'visuals', description: 'Every visual has a title, labelled axes and a clear legend.', max_marks: 4, levels: lv(4, 2, 'Clear titles, labels and legends.', 'Missing titles or labels.') },
+        { name: 'Insights', category: 'insights', description: 'Three specific insights backed by the numbers.', max_marks: 5, levels: lv(5, 2.5, 'Three specific, number-backed insights.', 'Generic or fewer insights.') },
+      ],
+      sql_schema: '',
+      sql_seed: '',
+      value_checks: [
+        { label: 'Total revenue 2024', expected: '1870000', tolerance: 1, question: 'Q1' },
+        { label: 'Number of orders', expected: '45', tolerance: 0, question: 'Q1' },
+        { label: 'Average order value', expected: '41555.56', tolerance: 0.01, question: 'Q1' },
+        { label: 'Top product by revenue', expected: 'Laptop', tolerance: 0, question: 'Q1' },
+        { label: 'Top region by revenue', expected: 'North', tolerance: 0, question: 'Q1' },
+      ],
+    },
+    samples: {
+      good: { file: 'dashboard-sales-good.pdf' },
+      mistakes: { file: 'dashboard-sales-good.pdf' },
+    },
+  },
 ];
 
 export const findTemplate = (id: string) => TEMPLATES.find((t) => t.id === id);

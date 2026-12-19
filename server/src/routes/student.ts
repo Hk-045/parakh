@@ -469,7 +469,7 @@ type Check = { label: string; status: string; detail: string };
 async function releasedResult(submissionId: string, assignmentId: string, cohortId: string | null, deadline: string, type: string) {
   const { rows } = await pool.query(
     `select e.id, e.final_result, e.ai_result, e.badge, e.released_at, e.concerns_close_at, e.total_final::float as total_final,
-            e.reviewed_at, e.released_by, rp.name as reviewed_by_name, lp.name as released_by_name, b.checks
+            e.reviewed_at, e.released_by, rp.name as reviewed_by_name, lp.name as released_by_name, e.rereleased_at, b.checks
        from public.evaluations e
        left join public.profiles rp on rp.id = e.reviewed_by
        left join public.profiles lp on lp.id = e.released_by
@@ -529,7 +529,7 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
     ? (checks.static.checks as any[]).filter((c) => c.status !== 'na' && c.status !== 'info').map((c) => ({ label: c.label, status: c.status, detail: c.detail }))
     : null;
   const cross = ai.cross_check
-    ? (ai.cross_check.results as any[]).map((r) => ({
+    ? (ai.cross_check.results as any[]).filter((r) => r.status !== 'not_run').map((r) => ({
         label: r.label,
         status: r.status === 'match' ? 'pass' : r.status === 'mismatch' ? 'fail' : 'warn',
         detail: afterDeadline ? r.line : r.status === 'not_shown' ? 'not shown on the dashboard' : `read as ${r.shown}${r.page ? ` on page ${r.page}` : ''}${r.status === 'match' ? ' ✓' : ' ✗'}`,
@@ -543,7 +543,7 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
         : checks.excel
           ? `Verified · ${checks.excel.total} checks`
           : 'Verified'
-      : ai.cross_check
+      : ai.cross_check?.total
         ? 'Read by AI · numbers checked'
         : checks.static
           ? `Read by AI · ${checks.static.total} code checks`
@@ -559,6 +559,7 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
     badge_label: badge,
     released_at: e.released_at,
     released_by_name: e.released_by_name,
+    rereleased_at: e.rereleased_at,
     // Honest wording: "Reviewed and released" only when a person saved a review.
     reviewed: !!e.reviewed_at,
     concerns_close_at: e.concerns_close_at,

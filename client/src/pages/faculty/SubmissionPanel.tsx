@@ -79,7 +79,7 @@ export interface Visual {
 export interface CrossCheck {
   total: number
   matched: number
-  results: { label: string; expected: string; shown: string | null; page: number | null; status: 'match' | 'mismatch' | 'not_shown'; line: string }[]
+  results: { label: string; expected: string; shown: string | null; page: number | null; status: 'match' | 'mismatch' | 'not_shown' | 'not_run'; line: string }[]
 }
 export interface Evaluation {
   ai_result: {
@@ -497,6 +497,7 @@ const CROSS_MARK = {
   match: { label: '✓ Matches', tone: 'success' },
   mismatch: { label: '✗ Differs', tone: 'warning' },
   not_shown: { label: '– Not shown', tone: 'neutral' },
+  not_run: { label: '– Not run', tone: 'neutral' },
 } as const
 
 /** Dashboards: KPI values the AI read, compared by code with the values computed from the dataset. */
@@ -506,7 +507,7 @@ export function CrossChecks({ check, onOpen }: { check: CrossCheck; onOpen: (pag
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[13px] font-semibold">KPI cross-check</h3>
         <span className="text-meta tabular-nums">
-          {check.matched} of {check.total} match the dataset
+          {check.total ? `${check.matched} of ${check.total} match the dataset` : 'Not run: different dataset'}
         </span>
       </div>
       <p className="text-meta">The AI read these numbers from the dashboard; code compared them with the expected values. Not a code verification of the dashboard.</p>

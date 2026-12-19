@@ -13,7 +13,7 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import ManualReviewTools, { OriginalWorkLinks } from './ManualReviewTools'
 import { FLAG_LABEL, evidenceLabel, flagReason, fmt, type Detail, type Evidence } from '../SubmissionPanel'
-import { formatIst } from '@/lib/deadline'
+import { formatIst, istTime, sameIstDay } from '@/lib/deadline'
 
 export interface RubricRow {
   id: string
@@ -85,6 +85,9 @@ export interface ReviewData {
     /** "Release after the deadline": goes out at this time */
     release_at?: string | null
     released_by_name: string | null
+    /** Round 4: set by a re-release; released_at stays the original time (the concern window counts from it) */
+    rereleased_at?: string | null
+    rereleased_by_name?: string | null
     concerns_close_at: string | null
   }
   /** An AI draft or a saved review exists, so it can be released as it is */
@@ -427,6 +430,11 @@ export default function MarkingPanel({
               <span>
                 Released {formatIst(data.review.released_at)}
                 {data.review.released_by_name ? ` by ${data.review.released_by_name}` : ''}
+                {data.review.rereleased_at
+                  ? ` · Updated ${sameIstDay(data.review.rereleased_at, data.review.released_at) ? `${istTime(Date.parse(data.review.rereleased_at))} IST` : formatIst(data.review.rereleased_at)}${
+                      data.review.rereleased_by_name && data.review.rereleased_by_name !== data.review.released_by_name ? ` by ${data.review.rereleased_by_name}` : ''
+                    }`
+                  : ''}
               </span>
               {data.submission.is_latest && edit && (
                 <>

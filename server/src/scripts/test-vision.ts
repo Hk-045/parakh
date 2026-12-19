@@ -20,7 +20,7 @@ const { runIngest } = await import('../ingest/index.js');
 const { runEvaluate, __test } = await import('../engines/evaluate/index.js');
 const { postprocess } = await import('../engines/evaluate/postprocess.js');
 const { aiVisionSchema } = await import('../engines/evaluate/schema.js');
-const { crossCheck, parseShown } = await import('../engines/vision/crosscheck.js');
+const { crossCheck, parseShown, kpiDatasetMismatch, notRunReport } = await import('../engines/vision/crosscheck.js');
 const { visionBlocks, imageStats, VISION_MAX_SIDE } = await import('../engines/vision/prepare.js');
 
 const API = (process.argv[2] || `http://localhost:${env.PORT}`).replace(/\/$/, '');
@@ -56,6 +56,14 @@ async function pdfWithPages(n: number): Promise<Buffer> {
   return Buffer.from(await doc.save());
 }
 const VALUE_CHECKS = findTemplate(TEMPLATE)!.draft.value_checks!;
+/** Round 4: a 45-row sales dataset (2024 total ₹18.7 lakh), as in the live AI-generated assignment. */
+const SMALL_CHECKS = [
+  { label: 'Total revenue 2024', expected: '1870000', tolerance: 1 },
+  { label: 'Number of orders', expected: '45', tolerance: 0 },
+  { label: 'Average order value', expected: '41555.56', tolerance: 0.01 },
+  { label: 'Top product by revenue', expected: 'Laptop', tolerance: 0 },
+  { label: 'Top region by revenue', expected: 'North', tolerance: 0 },
+];
 const GOOD_READINGS = [
   { label: 'Total revenue 2024', shown_as: '₹1,15,85,000', page: 1 },
   { label: 'Number of orders', shown_as: '213', page: 1 },
@@ -78,6 +86,14 @@ async function unitChecks() {
   const wrong = crossCheck([{ ...GOOD_READINGS[0], shown_as: '₹86,26,150' }, ...GOOD_READINGS.slice(1, 3), { label: 'top product', shown_as: 'laptop', page: 2 }], VALUE_CHECKS);
   const st = wrong.results.map((r) => r.status);
   check('cross-check: wrong total ✗, missing KPI "not shown", text match ignores case', st[0] === 'mismatch' && st[3] === 'match' && st[4] === 'not_shown' && wrong.matched === 3, `${st.join(',')} · ${wrong.results[0].line}`);
+
+  // Round 4: KPI totals far from the dataset's → a different dataset (same policy as workbooks).
+  const other = kpiDatasetMismatch(crossCheck([{ ...GOOD_READINGS[0], shown_as: '₹1.16 Cr' }, ...GOOD_READINGS.slice(1)], SMALL_CHECKS));
+  check('different dataset: ₹1.16 Cr and 213 orders on a 45-row dataset (₹18.7 lakh) → mismatch, about 5–6×', !!other && /5–6×/.test(other.short) && !/1870000|\b45\b/.test(other.short), JSON.stringify(other));
+  check('…one wrong KPI (₹86,26,150 vs 1.16 Cr) is a mismatch, not another dataset', kpiDatasetMismatch(wrong) === null);
+  check('…all KPIs right → no dataset mismatch', kpiDatasetMismatch(all) === null);
+  const nr = notRunReport(crossCheck(GOOD_READINGS, SMALL_CHECKS));
+  check('…value checks "not run": nothing counts as checked', nr.total === 0 && nr.matched === 0 && nr.results.every((r) => r.status === 'not_run'));
 
   // Confidence cap and badge (postprocess)
   const rubric = [
@@ -110,6 +126,11 @@ async function unitChecks() {
   check('a visual without its page is removed', noPage.criteria[0].evidence.length === 0 && /needs its page/.test(noPage.criteria[0].notes.join()));
   const disagree = pp(ai(), { crossChecked: 5, allMatch: false }, { 'kpi:Total revenue 2024': 'the dashboard shows ₹86,26,150, expected 11585000' });
   check('full marks citing the KPI card that differs → "AI and code check disagree", low', disagree.flags.some((f) => f.type === 'ai_code_disagree' && /86,26,150/.test(f.detail)) && disagree.confidence === 'low', JSON.stringify(disagree.flags).slice(0, 160));
+  // Round 4: "AI and code disagree" only on correctness criteria, on every engine: Chart choice / Layout cite the wrong KPI card → no flag.
+  const vis = postprocess({ ai: ai(), rubric: [{ id: 'c1', name: 'Chart choice', max_marks: 5, category: 'visuals' }, { id: 'c2', name: 'Layout', max_marks: 5 }], index, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0, vision: { crossChecked: 5, allMatch: false }, failedRefs: { 'kpi:Total revenue 2024': 'the dashboard shows ₹86,26,150, expected 11585000' } });
+  check('full marks on Chart choice / Layout citing the KPI card that differs → no "AI and code check disagree"', !vis.flags.some((f) => f.type === 'ai_code_disagree') && vis.criteria.every((c) => c.confidence !== 'low'), JSON.stringify(vis.flags).slice(0, 160));
+  const kpiAcc = postprocess({ ai: ai(), rubric: [{ id: 'c1', name: 'KPI accuracy', max_marks: 5 }, { id: 'c2', name: 'Layout', max_marks: 5 }], index, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0, vision: { crossChecked: 5, allMatch: false }, failedRefs: { 'kpi:Total revenue 2024': 'the dashboard shows ₹86,26,150, expected 11585000' } });
+  check('…but full marks on "KPI accuracy" citing it → disagreement', kpiAcc.flags.some((f) => f.type === 'ai_code_disagree' && /KPI accuracy/.test(f.detail)));
   check('schema: a vision answer needs visuals and kpi_readings', !aiVisionSchema.safeParse(ai()).success && aiVisionSchema.safeParse({ ...ai(), visuals: [], kpi_readings: [] }).success);
 
   // Page cap and image size
@@ -135,7 +156,7 @@ const ids = async () => ({
   cohort: (await pool.query(`select id from public.cohorts where is_demo and domain = 'DA' order by start_date limit 1`)).rows[0].id as string,
 });
 
-async function makeAssignment(valueChecks = true) {
+async function makeAssignment(valueChecks: boolean | typeof VALUE_CHECKS = true) {
   const t = findTemplate(TEMPLATE)!;
   const { fa, cohort } = await ids();
   const {
@@ -145,7 +166,7 @@ async function makeAssignment(valueChecks = true) {
         status, deadline, late_policy, late_penalty_pct_per_day, type_config, published_at, is_demo)
      values ($1, '[test-vision] Dashboard', $2, 'DA', 'dashboard', 'template', $3, $4, 'published', now() + interval '2 days', 'allow', 10, $5, now(), true)
      returning id`,
-    [fa, t.draft.problem_statement, { ...t.draft, origin: { source: 'template', template_id: t.id } }, t.draft.total_marks, JSON.stringify({ type_notes: t.draft.type_notes, value_checks: valueChecks ? t.draft.value_checks : [] })],
+    [fa, t.draft.problem_statement, { ...t.draft, origin: { source: 'template', template_id: t.id } }, t.draft.total_marks, JSON.stringify({ type_notes: t.draft.type_notes, value_checks: valueChecks === true ? t.draft.value_checks : valueChecks || [] })],
   );
   created.push(a.id);
   for (const [i, c] of t.draft.rubric.entries()) {
@@ -156,7 +177,7 @@ async function makeAssignment(valueChecks = true) {
 }
 
 /** One ingested latest submission of the given file on a dashboard assignment. */
-async function fixture(file: Buffer, name: string, mime: string, opts: { valueChecks?: boolean } = {}) {
+async function fixture(file: Buffer, name: string, mime: string, opts: { valueChecks?: boolean | typeof VALUE_CHECKS } = {}) {
   const assignmentId = await makeAssignment(opts.valueChecks ?? true);
   const { s1, cohort } = await ids();
   const path = `test-vision/${randomUUID()}-${name}`;
@@ -180,7 +201,7 @@ const evalRow = async (id: string) => (await pool.query(`select * from public.ev
 const stages = async (id: string) => (await pool.query(`select stage, message from public.evaluation_events where submission_id = $1 order by id`, [id])).rows;
 
 type Mock = Parameters<typeof __test.setMock>[0];
-const visionMock = (readings: typeof GOOD_READINGS, cite: object = { page: 1, visual: 'Monthly revenue line chart' }, marks?: number): Mock => ({ rubric }) => ({
+const visionMock = (readings: typeof GOOD_READINGS, cite: object = { page: 1, visual: 'Monthly revenue line chart' }, marks?: number, flags: { type: string; detail: string }[] = []): Mock => ({ rubric }) => ({
   relevance: 'relevant' as const,
   requirements: [],
   relevance_note: '',
@@ -189,7 +210,7 @@ const visionMock = (readings: typeof GOOD_READINGS, cite: object = { page: 1, vi
   strengths: [],
   improvements: [],
   confidence: 'high',
-  flags: [],
+  flags,
   visuals: [{ page: 1, type: 'line', title: 'Monthly revenue 2024', shows: 'revenue by month', labels_clear: true, legend_clear: true, filters: ['Year = 2024'], kpis: [], issues: [] }],
   kpi_readings: readings,
 });
@@ -229,6 +250,22 @@ async function flowChecks() {
   await runEvaluate(b2.submissionId);
   const b2e = await evalRow(b2.submissionId);
   check('full marks citing the wrong KPI card → "AI and code check disagree"', b2e.flags.some((f: { type: string }) => f.type === 'ai_code_disagree') && b2e.confidence === 'low');
+
+  // Round 4 live case: the full sales dashboard (213 orders, ₹1.16 Cr) on a 45-row sales assignment (₹18.7 lakh).
+  const od = await fixture(goodPdf, 'dashboard.pdf', 'application/pdf', { valueChecks: SMALL_CHECKS });
+  __test.setMock(visionMock([{ ...GOOD_READINGS[0], shown_as: '₹1.16 Cr' }, ...GOOD_READINGS.slice(1)], { page: 1, visual: 'Total revenue 2024 KPI card' }, 5, [
+    { type: 'suspicious', detail: 'The figures are 5–6× the dataset totals; the dashboard may have been built from a different dataset.' },
+  ]));
+  await runEvaluate(od.submissionId);
+  const ode = await evalRow(od.submissionId);
+  const odc = (name: string) => ode.ai_result.criteria.find((c: { name: string }) => c.name === name);
+  check('different dataset (dashboard): one "Different dataset" flag, no Suspicious, no "AI and code disagree"',
+    ode.flags.filter((f: { type: string }) => f.type === 'different_dataset').length === 1 && !ode.flags.some((f: { type: string }) => f.type === 'suspicious' || f.type === 'ai_code_disagree'), JSON.stringify(ode.flags).slice(0, 300));
+  check('…Accuracy 0 (correctness), Choice of visuals keeps its marks', odc('Accuracy').marks === 0 && /dashboard uses a different dataset/.test(odc('Accuracy').reason) && odc('Choice of visuals').marks === 5, `${odc('Accuracy').marks} ${odc('Choice of visuals').marks}`);
+  check('…value checks "not run"', ode.ai_result.cross_check.total === 0 && ode.ai_result.cross_check.results.every((r: { status: string }) => r.status === 'not_run'));
+  const ode2 = await stages(od.submissionId);
+  check('…one student line, the same wording as Excel: "Your dashboard doesn\'t match the assignment dataset (…)"',
+    ode2.filter((e) => e.stage === 'crosscheck_detail').length === 1 && /^Your dashboard doesn't match the assignment dataset \(its figures are/.test(ode2.find((e) => e.stage === 'crosscheck_detail')!.message), ode2.map((e) => e.message).join(' | ').slice(0, 300));
 
   // No value checks on the assignment → no cross-check → at most medium.
   const n = await fixture(goodPdf, 'dashboard.pdf', 'application/pdf', { valueChecks: false });

@@ -188,11 +188,13 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
     pool.query(
     `select e.id, e.ai_result, e.final_result, e.review_version, e.reviewed_at, rp.name as reviewed_by_name,
             e.released_at, e.concerns_close_at, lp.name as released_by_name, e.release_at,
+            e.rereleased_at, up.name as rereleased_by_name,
             b.bundle, b.type as bundle_type
        from public.submissions s
        left join public.evaluations e on e.submission_id = s.id
        left join public.profiles rp on rp.id = e.reviewed_by
        left join public.profiles lp on lp.id = e.released_by
+       left join public.profiles up on up.id = e.rereleased_by
        left join public.evidence_bundles b on b.submission_id = s.id
       where s.id = $1`,
     [s.id],
@@ -219,10 +221,12 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
           reviewed_by_name: r.reviewed_by_name,
           released_at: r.released_at,
           released_by_name: r.released_by_name,
+          rereleased_at: r.rereleased_at,
+          rereleased_by_name: r.rereleased_by_name,
           concerns_close_at: r.concerns_close_at,
           release_at: r.release_at,
         }
-      : { evaluation_id: null, version: 0, ai_result: null, final_result: null, reviewed_at: null, reviewed_by_name: null, released_at: null, released_by_name: null, concerns_close_at: null, release_at: null },
+      : { evaluation_id: null, version: 0, ai_result: null, final_result: null, reviewed_at: null, reviewed_by_name: null, released_at: null, released_by_name: null, rereleased_at: null, rereleased_by_name: null, concerns_close_at: null, release_at: null },
     releasable: s.is_latest && RELEASABLE.includes(s.status) && !!(r.final_result || r.ai_result),
     draft: draft ?? null,
     viewer: viewerOf(s.type, r.bundle, s),
@@ -728,9 +732,9 @@ reviewRouter.post('/faculty/review/:id/rerelease', async (req, res) => {
     const upd = await db.query(
       `update public.evaluations
           set final_result = $2, total_final = $3, penalty_applied = $4, review_version = review_version + 1,
-              reviewed_at = now(), reviewed_by = $5, released_by = $5, updated_at = now()
+              reviewed_at = now(), reviewed_by = $5, rereleased_at = now(), rereleased_by = $5, updated_at = now()
         where id = $1 and review_version = $6
-        returning review_version, released_at`,
+        returning review_version, released_at, rereleased_at`,
       [ev.id, JSON.stringify(finalResult), after, penalty, req.user!.id, body.version],
     );
     if (!upd.rowCount) throw new HttpError(409, 'Someone else changed this result a moment ago. Reload to see it.');
@@ -744,7 +748,7 @@ reviewRouter.post('/faculty/review/:id/rerelease', async (req, res) => {
       `/student/submissions/${s.id}`,
     ]);
     await db.query(`delete from public.review_drafts where submission_id = $1 and faculty_id = $2`, [s.id, req.user!.id]);
-    return { version: upd.rows[0].review_version, released_at: upd.rows[0].released_at, total_final: after, overrides: changed };
+    return { version: upd.rows[0].review_version, released_at: upd.rows[0].released_at, rereleased_at: upd.rows[0].rereleased_at, total_final: after, overrides: changed };
   });
   res.json({ status: 'released', ...out });
 });

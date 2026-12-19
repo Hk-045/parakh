@@ -227,6 +227,21 @@ export const GOLDEN: GoldenCase[] = [
       criteria: [{ name: 'Headcount and leavers', marks: [0, 0] }, { name: 'Average tenure', marks: [0, 0] }, { name: 'Formulas', marks: [0, 0] }],
     },
   })),
+  // Round 4 (1, 2): the full sales dashboard (213 orders, ₹1.16 Cr) on a 45-order sales assignment (₹18.7 lakh). Live it
+  // got "Suspicious: figures 5–6× the dataset" and a false "AI and code disagree" on Chart choice. Now: one "Different
+  // dataset" flag, KPI accuracy 0, value checks not run, Chart choice / Readability / Insights marked as usual.
+  {
+    key: 'r4-dash-other-dataset', template: 'dashboard-sales-small', group: 'dashboard',
+    label: 'Full sales dashboard (213 orders) on the 45-order sales assignment',
+    file: { sample: 'dashboard-sales-good.pdf', name: 'sales-dashboard.pdf', mime: 'application/pdf' },
+    insights_text: findTemplate('dashboard-sales-powerbi')!.samples!.good.insights_text,
+    expect: {
+      range: [0.3, 0.7],
+      allFlags: ['different_dataset'],
+      noFlag: ['ai_code_disagree', 'suspicious'],
+      criteria: [{ name: 'KPI accuracy', marks: [0, 0], reason: /dashboard uses a different dataset/ }, { name: 'Chart choice', marks: [3, 5] }],
+    },
+  },
   {
     // Round 2 P1: totals on an "All" row and a 387-character insight note on its own sheet (live: two false ✗ and
     // "Flagged: unreadable" with the headcount criterion capped).

@@ -5,7 +5,7 @@ import { pool } from '../../lib/db.js';
 import { generateStructured, spentToday, type AiMeta } from '../../lib/ai.js';
 import { downloadSubmissionFile } from '../../ingest/util.js';
 import { aiEvaluationSchema, aiVisionSchema, type AiEvaluation, type AiVisionEvaluation } from './schema.js';
-import { crossCheck, type CrossCheckReport } from '../vision/crosscheck.js';
+import { crossCheck, kpiDatasetMismatch, notRunReport, type CrossCheckReport } from '../vision/crosscheck.js';
 import { visionBlocks, type VisionPrepared } from '../vision/prepare.js';
 import { postprocess, type EvidenceIndex, type WorkFacts } from './postprocess.js';
 import { renderBundle } from './render.js';
@@ -428,11 +428,26 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
 
   // Dashboards: code compares the KPI values the AI read with the expected values (not shown to students before release).
   let cross: CrossCheckReport | null = null;
+  // Round 4: KPI totals far from the dataset's → built on another dataset. The Excel policy: one flag, one student
+  // message, correctness criteria 0, the value checks "not run" (so no ✗ per KPI and no false disagreement).
+  let otherDashboardData: ReturnType<typeof kpiDatasetMismatch> = null;
   if (isVision && valueChecks.length) {
     cross = crossCheck((data as AiVisionEvaluation).kpi_readings ?? [], valueChecks);
-    for (const r of cross.results) {
-      await event(s.id, 'crosscheck_detail', r.line, r.status === 'match' ? 'success' : 'warning');
-      if (r.status === 'mismatch') failedRefs[`kpi:${r.label}`] = `the dashboard shows ${r.shown}, expected ${r.expected}`;
+    otherDashboardData = kpiDatasetMismatch(cross);
+    if (otherDashboardData) {
+      const shape = await assignmentDatasetShape(a).catch(() => null);
+      codeFlags.push({
+        type: 'different_dataset',
+        detail: `Different dataset: ${otherDashboardData.detail}${shape ? `; ${shape.name} has ${shape.rows} rows` : ''}. Correctness criteria get 0; the rest are marked as usual.`,
+        source: 'code',
+      });
+      cross = notRunReport(cross);
+      await event(s.id, 'crosscheck_detail', differentDatasetMessage({ short: otherDashboardData.short }), 'warning');
+    } else {
+      for (const r of cross.results) {
+        await event(s.id, 'crosscheck_detail', r.line, r.status === 'match' ? 'success' : 'warning');
+        if (r.status === 'mismatch') failedRefs[`kpi:${r.label}`] = `the dashboard shows ${r.shown}, expected ${r.expected}`;
+      }
     }
   }
 
@@ -458,7 +473,8 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
       const w = workFacts(s.type, s.bundle);
       const typedIn = sqlCheck?.results.filter((x) => x.hardcoded).map((x) => x.label) ?? [];
       const out = typedIn.length ? { ...(w ?? {}), hardcoded: { labels: typedIn, total: sqlCheck!.results.length } } : w;
-      return differentDataset ? { ...(out ?? {}), differentDataset: differentDataset.short } : out;
+      if (differentDataset) return { ...(out ?? {}), differentDataset: differentDataset.short, differentDatasetIn: 'workbook' as const };
+      return otherDashboardData ? { ...(out ?? {}), differentDataset: otherDashboardData.short, differentDatasetIn: 'dashboard' as const } : out;
     })(),
   });
   if (safety?.secrets.length) {

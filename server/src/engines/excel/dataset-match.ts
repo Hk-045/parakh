@@ -80,6 +80,6 @@ export function datasetMismatch(sheets: Sheets, shape: DatasetShape): { sheet: s
   };
 }
 
-/** The one student-facing sentence (pipeline, pre-submit warning). */
-export const differentDatasetMessage = (m: { sheet: string; short: string }) =>
-  `Your ${m.sheet} sheet doesn't match the assignment dataset (${m.short}).`;
+/** The one student-facing sentence (pipeline, pre-submit warning), for a workbook sheet or a dashboard (Round 4). */
+export const differentDatasetMessage = (m: { sheet?: string; short: string }) =>
+  `Your ${m.sheet ? `${m.sheet} sheet` : 'dashboard'} doesn't match the assignment dataset (${m.short}).`;

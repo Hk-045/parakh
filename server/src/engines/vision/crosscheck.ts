@@ -12,7 +12,8 @@ export interface KpiReading {
   page: number;
 }
 
-export type CrossStatus = 'match' | 'mismatch' | 'not_shown';
+/** not_run: the dashboard is built on a different dataset, so its values can't match (Round 4) */
+export type CrossStatus = 'match' | 'mismatch' | 'not_shown' | 'not_run';
 
 export interface CrossCheckResult {
   label: string;
@@ -102,4 +103,39 @@ export function crossCheck(readings: KpiReading[], checks: ValueCheckInput[]): C
       : { ...base, status: 'mismatch', line: `KPI '${vc.label}' read as ${shown}${where} → expected ${vc.expected} ✗` };
   });
   return { checked_at: new Date().toISOString(), total: results.length, matched: results.filter((r) => r.status === 'match').length, results };
+}
+
+/** A KPI that is a total or count (not a rate, share or small average) is far off when it is 2× or more away. */
+const FAR = 2;
+
+/**
+ * Round 4: the same "Different dataset" policy as workbooks (excel/dataset-match.ts). Code cannot read the data behind
+ * a dashboard, so the signal is the KPI totals the AI read against the totals computed from the assignment's dataset:
+ * at least two totals 2× or more off, and they are at least half of the totals shown. One wrong KPI (a filter left
+ * on, a typo) is a mismatch, not another dataset. `short` never quotes an expected value (students may read it).
+ */
+export function kpiDatasetMismatch(report: CrossCheckReport): { short: string; detail: string } | null {
+  const totals = report.results
+    .filter((r) => r.shown && NUMERIC.test(r.expected) && Math.abs(Number(r.expected)) >= 10 && !/%/.test(r.shown))
+    .map((r) => ({ r, got: parseShown(r.shown!) }))
+    .filter((x): x is { r: CrossCheckResult; got: { value: number; step: number } } => !!x.got && x.got.value > 0 && Number(x.r.expected) > 0);
+  const far = totals
+    .map((x) => ({ ...x, ratio: x.got.value / Number(x.r.expected) }))
+    .filter((x) => x.ratio >= FAR || x.ratio <= 1 / FAR);
+  if (far.length < 2 || far.length * 2 < totals.length) return null;
+  const bigger = far.filter((x) => x.ratio > 1);
+  const side = bigger.length * 2 >= far.length ? bigger : far.filter((x) => x.ratio < 1);
+  const factors = side.map((x) => (x.ratio > 1 ? x.ratio : 1 / x.ratio));
+  const lo = Math.round(Math.min(...factors));
+  const hi = Math.round(Math.max(...factors));
+  const times = lo === hi ? `about ${lo}×` : `${lo}–${hi}×`;
+  const short = side[0].ratio > 1 ? `its figures are ${times} the dataset's` : `its figures are ${times} smaller than the dataset's`;
+  const listed = far.slice(0, 3).map((x) => `${x.r.label} shows ${x.r.shown}, expected ${x.r.expected}`).join('; ');
+  return { short, detail: `the dashboard's figures are ${side[0].ratio > 1 ? `${times} larger than` : `${times} smaller than`} the assignment dataset's (${listed})` };
+}
+
+/** Values from another dataset can't match: every KPI reads "not run" and nothing counts as checked. */
+export function notRunReport(report: CrossCheckReport): CrossCheckReport {
+  const results = report.results.map((r) => ({ ...r, status: 'not_run' as const, line: `KPI '${r.label}' not checked: the dashboard uses a different dataset –` }));
+  return { ...report, total: 0, matched: 0, results };
 }

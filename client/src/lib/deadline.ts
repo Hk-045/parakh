@@ -23,6 +23,9 @@ export const istClock = (iso: string) =>
 export const formatIstDate = (iso: string, withYear = false) =>
   new Date(Date.parse(iso)).toLocaleDateString('en-IN', { timeZone: ZONE, day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' as const } : {}) })
 
+/** Both moments fall on the same IST calendar day ("Released 20 Dec, 23:49 IST · Updated 23:52 IST"). */
+export const sameIstDay = (a: string, b: string) => istDay(Date.parse(a)) === istDay(Date.parse(b))
+
 /** "22 Dec, 23:59 IST": the exact moment, the same everywhere. */
 export function formatIst(iso: string): string {
   const t = Date.parse(iso)

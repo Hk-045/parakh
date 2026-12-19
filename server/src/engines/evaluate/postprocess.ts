@@ -94,6 +94,8 @@ export interface WorkFacts {
   hardcoded?: { labels: string[]; total: number };
   /** Round 3 P1-7: the workbook uses another dataset ("213 rows vs 40"). Correctness criteria get 0; the rest stay. */
   differentDataset?: string;
+  /** Round 4: what was built on it, for the student's reason (a dashboard gets the same policy as a workbook). */
+  differentDatasetIn?: 'workbook' | 'dashboard';
 }
 const emptyWork = (): WorkFacts => ({});
 
@@ -269,12 +271,12 @@ export const unprefixed = (note: string, label: string) => {
   return n;
 };
 
-/** A criterion that judges results (output, values, formulas, charts, logic), not how the work reads: readability,
- *  structure and documentation may rightly get full marks for a query whose output is wrong (final audit P1). */
+/** A criterion that judges results (correctness / accuracy: SQL results, Excel totals, dashboard KPI accuracy).
+ *  Only these can disagree with a code check. Chart choice, readability, layout, insights, code structure and
+ *  README may rightly get full marks on work whose numbers are wrong (final audit P1; Round 4: one rule on every engine). */
 export function judgesResults(r: { name: string; description?: string; category?: string | null }): boolean {
   if (/readab|structure|document|comment|naming|style|README/i.test(r.name)) return false;
-  const cat = categoryFor(r.name, r.description ?? '', r.category);
-  return cat !== 'documentation' && cat !== 'code_quality';
+  return categoryFor(r.name, r.description ?? '', r.category) === 'correctness';
 }
 
 export function criterionFamilies(r: { name: string; description?: string; category?: string | null }): string[] {
@@ -465,7 +467,11 @@ export function postprocess(input: PostprocessInput): StoredResult {
   // Relevance is decided by the relevance field (code adds its own flag), so the AI's not_relevant flag would be a duplicate.
   // Missing parts are not a flag either: they lose marks, show as "missing" in the requirements, and a largely
   // missing task is relevance "partial". (A required deployment that is missing is flagged by code.)
-  const aiFlags = (input.deploymentRequired ? ai.flags : ai.flags.filter((f) => !isDeploymentFlag(f))).filter((f) => f.type !== 'not_relevant' && f.type !== 'incomplete');
+  const aiFlags = (input.deploymentRequired ? ai.flags : ai.flags.filter((f) => !isDeploymentFlag(f)))
+    .filter((f) => f.type !== 'not_relevant' && f.type !== 'incomplete')
+    // Round 4: code already flags another dataset ("Different dataset"); the AI's own "suspicious: figures from a
+    // different dataset" would be a second, differently worded flag for the same thing.
+    .filter((f) => !(input.work?.differentDataset && f.type === 'suspicious' && /dataset|figures|data (?:set|source)|\d+\s*[–-]?\s*\d*\s*[×x]\b|times/i.test(f.detail)));
   const flags: Flag[] = [...aiFlags.map((f) => ({ type: f.type, detail: f.detail, source: 'ai' as const })), ...(input.codeFlags ?? [])];
   const confidenceReasons: string[] = [];
   const qs = input.questionStatus ?? {};
@@ -608,8 +614,9 @@ export function postprocess(input: PostprocessInput): StoredResult {
       c.ai_reason = c.reason;
       c.marks = 0;
       c.level = levelFor(0, r.levels);
-      c.reason = withLevel(`The workbook uses a different dataset (${otherData}), so its results can't be checked against the assignment.`, c.level, r.levels);
-      c.lost_because = c.max_marks > 0 ? `The workbook uses a different dataset (${otherData}).` : '';
+      const what = input.work?.differentDatasetIn === 'dashboard' ? 'dashboard' : 'workbook';
+      c.reason = withLevel(`The ${what} uses a different dataset (${otherData}), so its results can't be checked against the assignment.`, c.level, r.levels);
+      c.lost_because = c.max_marks > 0 ? `The ${what} uses a different dataset (${otherData}).` : '';
       c.confidence = 'low';
       c.notes.push(`set to 0 by code: different dataset (the AI gave ${c.ai_marks})`);
     }

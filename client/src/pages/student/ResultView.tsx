@@ -12,7 +12,7 @@ import CheckBadge from '@/components/CheckBadge'
 import { cn } from '@/lib/utils'
 import { formatWhen, type Receipt, type ResultEvidence, type StudentConcern, type StudentResult } from '@/lib/student'
 import { MiniTable, evidenceLabel, fmt } from '../faculty/SubmissionPanel'
-import { formatIstDate } from '@/lib/deadline'
+import { formatIst, formatIstDate } from '@/lib/deadline'
 
 const day = (iso: string) => formatIstDate(iso)
 const initials = (name: string) =>
@@ -53,6 +53,7 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
           <span className="text-[13px] text-muted-foreground">
             {r.reviewed ? 'Reviewed and released' : 'Released'}
             {by ? ` by ${by}` : ''} on {day(r.released_at)}.
+            {r.rereleased_at && ` Updated by your faculty on ${formatIst(r.rereleased_at)}.`}
             {r.cohort_average !== null && ` Cohort average: ${fmt(r.cohort_average)}`}
           </span>
           {late && (

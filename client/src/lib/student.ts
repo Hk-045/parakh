@@ -151,6 +151,8 @@ export interface StudentResult {
   badge_label: string
   released_at: string
   released_by_name: string | null
+  /** Round 4: the faculty changed the result after release (released_at stays the original time) */
+  rereleased_at?: string | null
   /** A faculty member saved a review (otherwise the AI draft was released as it was) */
   reviewed: boolean
   concerns_close_at: string | null

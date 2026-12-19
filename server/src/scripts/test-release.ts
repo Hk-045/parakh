@@ -263,6 +263,11 @@ async function api() {
   const ovr = await one(`select count(*)::int as n from public.overrides o join public.evaluations e on e.id = o.evaluation_id where e.submission_id = $1 and o.final_marks = $2`, [ids.riya, m2[0].marks]);
   const nt = await one(`select title from public.notifications where link = $1 order by created_at desc limit 1`, [`/student/submissions/${ids.riya}`]);
   check('re-release: an override row for the moved mark and a "Result updated" notification', ovr.n === 1 && nt?.title === `Result updated: ${a.title}`, `${ovr.n} ${nt?.title}`);
+  // Round 4: the original release time stays (the concern window counts from it); the update is shown apart.
+  const fr = (await call(fa, 'GET', `/faculty/review/${ids.riya}`)).json?.review;
+  check('re-release: released_at unchanged, rereleased_at set and later, faculty and student both get it',
+    fr?.released_at === rel.json?.released_at && !!fr?.rereleased_at && Date.parse(fr.rereleased_at) >= Date.parse(fr.released_at) && nu?.rereleased_at === fr.rereleased_at && !!fr.rereleased_by_name,
+    JSON.stringify({ released_at: fr?.released_at, before: rel.json?.released_at, rereleased_at: fr?.rereleased_at, student: nu?.rereleased_at }));
 
   // Audit P0-3b: "Release after the deadline" schedules; the worker releases at the deadline.
   const sch = await call(fa, 'POST', `/faculty/review/${ids.medium}/release`, { version: 0, when: 'after_deadline' });

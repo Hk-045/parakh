@@ -461,10 +461,13 @@ function SubmitPanel({
             </p>
           )}
 
-          <Button type="button" size="lg" className="h-11 text-[15px] font-semibold" onClick={submit} disabled={!hasInput || blocked || busy}>
-            {submitting && <Loader2 className="size-4 animate-spin" />}
-            {submitting ? 'Submitting…' : latest ? 'Submit again' : 'Submit for evaluation'}
-          </Button>
+          {/* Sticky so the main action stays on screen on short laptops and long forms (GenAI samples, insights). */}
+          <div className="sticky bottom-0 z-10 -mx-1 bg-card px-1 pt-1 pb-2">
+            <Button type="button" size="lg" className="h-11 w-full text-[15px] font-semibold" onClick={submit} disabled={!hasInput || blocked || busy}>
+              {submitting && <Loader2 className="size-4 animate-spin" />}
+              {submitting ? 'Submitting…' : latest ? 'Submit again' : 'Submit for evaluation'}
+            </Button>
+          </div>
           <p className="text-meta leading-relaxed">
             {latest
               ? `This replaces receipt #${latest.receipt_code}; only your latest submission is evaluated. `

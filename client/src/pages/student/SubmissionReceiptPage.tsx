@@ -84,6 +84,11 @@ export default function SubmissionReceiptPage() {
       ) : (
         back
       )}
+      {s.is_latest && status !== 'released' && status !== 'needs_manual_review' && (
+        <p className="mb-3 text-[15px] font-medium">
+          Your work is with {s.faculty_name ?? 'your faculty'}. You'll get a notification when marks are released.
+        </p>
+      )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <StatusBadge label={meta} tone="neutral" />
         {s.is_late ? <StatusBadge status="late" label={`Late · −${s.late_penalty_pct}% at release`} /> : <StatusBadge status="on_time" />}
@@ -215,7 +220,7 @@ function StepsCard({ pipeline, isLatest, loading, error }: { pipeline: Pipeline;
       : pipeline.phase === 'waiting'
         ? ['Your work was read', `Read in ${time ?? 'a moment'}. Waiting for AI evaluation, then your faculty reviews it. You can leave this page.`]
         : pipeline.phase === 'review'
-          ? ['Your work is with your faculty', 'The AI draft is ready. Your faculty checks it, and your marks appear here once they release them.']
+          ? ['AI draft ready', 'Your faculty checks it next. Your marks appear here once they release them.']
           : pipeline.phase === 'done'
             ? ['Your result is released', 'Your marks and feedback are ready.']
           : ['Your work is being checked', 'This usually takes about a minute. You can leave this page.']
@@ -242,10 +247,15 @@ function StepsCard({ pipeline, isLatest, loading, error }: { pipeline: Pipeline;
 
 function Activity({ events }: { events: { id: number; message: string; created_at: string }[] }) {
   if (events.length === 0) return null
+  // The step-by-step log is one click away; the steps card above already says where the work is.
   return (
-    <section className="flex flex-col gap-2.5 rounded-xl border bg-card px-5 py-4">
-      <h2 className="text-[15px] font-semibold">Activity</h2>
-      <ol className="font-mono text-xs leading-[1.9] text-[#34403A]">
+    <details className="group rounded-xl border bg-card px-5 py-4">
+      <summary className="cursor-pointer text-[15px] font-semibold marker:text-muted-foreground">
+        <span className="group-open:hidden">Show details</span>
+        <span className="hidden group-open:inline">Hide details</span>
+        <span className="text-meta font-normal"> · {events.length} {events.length === 1 ? 'step' : 'steps'} logged</span>
+      </summary>
+      <ol className="mt-2.5 font-mono text-xs leading-[1.9] text-[#34403A]">
         {events.map((e) => (
           <li key={e.id} className="flex gap-2">
             <span className="shrink-0 text-[#66726B] tabular-nums">{clock(e.created_at)}</span>
@@ -253,7 +263,7 @@ function Activity({ events }: { events: { id: number; message: string; created_a
           </li>
         ))}
       </ol>
-    </section>
+    </details>
   )
 }
 

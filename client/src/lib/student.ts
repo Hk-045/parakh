@@ -94,6 +94,8 @@ export interface Receipt {
   manual_review_reason: string | null
   sample_outputs: SamplePair[] | null
   cohort_name: string | null
+  /** A faculty member of this cohort, to say who the work is with. */
+  faculty_name?: string | null
   domain: string
   files: { index: number; name: string; size: number; mime: string }[]
   assignment_id: string

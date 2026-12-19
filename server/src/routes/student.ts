@@ -408,7 +408,9 @@ studentRouter.get('/student/submissions/:id', async (req, res) => {
             s.manual_review_reason, s.sample_outputs, s.cohort_id, s.resubmit_requested_at, s.resubmit_reason,
             a.id as assignment_id, a.title, a.deadline, a.late_policy, a.late_penalty_pct_per_day::float as late_penalty_pct_per_day,
             a.total_marks::float as total_marks, a.domain,
-            (select c.name from public.cohorts c where c.id = s.cohort_id) as cohort_name
+            (select c.name from public.cohorts c where c.id = s.cohort_id) as cohort_name,
+            (select p.name from public.cohort_faculty cf join public.profiles p on p.id = cf.faculty_id
+              where cf.cohort_id = s.cohort_id order by (p.id = a.created_by) desc, p.name limit 1) as faculty_name
        from public.submissions s join public.assignments a on a.id = s.assignment_id
       where s.id = $1 and s.student_id = $2`,
     [req.params.id, req.user!.id],

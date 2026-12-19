@@ -166,6 +166,7 @@ async function apiChecks() {
     rows.length === 2 && rows[0].is_latest === false && rows[1].is_latest === true && rows[1].id === second.body.id && rows[1].status === 'submitted');
   const receipt = await s1.json('GET', `/student/submissions/${second.body.id}`);
   check('receipt: my submission with time and answers', receipt.status === 200 && receipt.body.receipt_code === second.body.receipt_code && receipt.body.sql_answers?.length === 5);
+  check('receipt: names who the work is with (a faculty of the cohort)', typeof receipt.body.faculty_name === 'string' && receipt.body.faculty_name.length > 0, receipt.body.faculty_name);
   const notMine = await s2.json('GET', `/student/submissions/${second.body.id}`);
   check("receipt: another student can't see it (404)", notMine.status === 404);
   const facList = await fa.json('GET', '/faculty/assignments');

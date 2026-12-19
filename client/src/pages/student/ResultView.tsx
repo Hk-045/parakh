@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { splitFirstSentence } from '@/lib/sentence'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Loader2, Paperclip } from 'lucide-react'
@@ -102,7 +103,7 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
               {c.reason && (
                 <p className="leading-relaxed text-[#34403A]">
                   {c.adjusted && <span className="text-[13px] font-medium text-muted-foreground">First reading: </span>}
-                  {c.reason}
+                  <BoldFirst text={c.reason} />
                 </p>
               )}
               {c.evidence.length > 0 && <EvidenceLine evidence={c.evidence} />}
@@ -376,5 +377,16 @@ function ConcernForm({ submissionId, criterionId, name, r, onDone }: { submissio
         {r.concern_reply_hint && <span className="text-meta">{r.concern_reply_hint}</span>}
       </div>
     </div>
+  )
+}
+
+/** The first sentence of a reason in bold, the rest as normal text. */
+function BoldFirst({ text }: { text: string }) {
+  const [head, rest] = splitFirstSentence(text)
+  return (
+    <>
+      <span className="font-semibold text-foreground">{head}</span>
+      {rest && ` ${rest}`}
+    </>
   )
 }

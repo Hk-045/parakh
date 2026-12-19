@@ -177,7 +177,7 @@ const sourcePath = (a: { type_config?: { source_file?: SourceFile } | null }) =>
 /** Audit P0-5: code builds the AI's dataset file and computes the value checks from its rows. */
 async function attachAiDataset(ownerId: string, draft: DraftDoc, dataset: AiDataset): Promise<void> {
   try {
-    const r = await storeAiDataset(ownerId, draft.submission_type, dataset);
+    const r = await storeAiDataset(ownerId, draft.submission_type, dataset, draft.questions.map((q) => q.prompt));
     if (!r) return;
     draft.dataset = r.meta;
     if (draft.submission_type !== 'notebook' && r.checks.length) draft.value_checks = r.checks;
@@ -510,7 +510,7 @@ facultyRouter.post('/faculty/assignments/:id/dataset', async (req, res) => {
   // Expected values come from the new file. Checks with no recipe (typed by faculty or from a template) stay; faculty review them.
   let recomputed = 0;
   if (draft.submission_type !== 'notebook' && specs.length) {
-    const checks = computeChecks(table, specs);
+    const checks = computeChecks(table, specs, draft.questions.map((q) => q.prompt));
     recomputed = checks.length;
     const byLabel = new Map(checks.map((c) => [c.label, c]));
     const specLabels = new Set(specs.map((x) => x.label));

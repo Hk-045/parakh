@@ -42,7 +42,7 @@ By submission type
 - dashboard: Students submit a Power BI or Tableau PDF export or screenshots, plus written insights. type_notes lists the required visuals, filters and KPIs. Rubric ideas: correct numbers, right chart choice, clarity and layout, insights backed by data.
 - code: Students upload scripts or paste code. type_notes lists the required functions or behaviour and sample inputs/outputs.
 - For every type except sql: reference_query is "" and order_matters is false, and sql_schema and sql_seed are "".
-- dataset: for excel, dashboard and notebook, the data students download. file_name like "hr_attrition.xlsx" (notebook: ".csv"). columns: 4-10 snake_case names. rows: 40-120 realistic rows (Indian context), each with one value per column, written as text; numbers without commas or currency signs; dates as YYYY-MM-DD. Include what the task needs (e.g. a few duplicates or blanks if the task asks for cleaning). value_checks (excel and dashboard only; [] for notebook): 3-5 checks of numbers the student must get right, each one {label, op, column, by, where_column, where_equals}: op is sum, average, min, max or count of a column, or top (the value of "by" with the largest sum of "column"); use where_column/where_equals for a filter, "" otherwise. Code computes every expected value from the rows; never write expected values yourself. The task text must name the dataset file and its columns, never the answers. For other types: file_name "", columns [], rows [], value_checks [].`;
+- dataset: for excel, dashboard and notebook, the data students download. file_name like "hr_attrition.xlsx" (notebook: ".csv"). columns: 4-10 snake_case names. rows: 40-120 realistic rows (Indian context), each with one value per column, written as text; numbers without commas or currency signs; dates as YYYY-MM-DD. Include what the task needs (e.g. a few duplicates or blanks if the task asks for cleaning). value_checks (excel and dashboard only; [] for notebook): one check for each value a question asks the student to compute, and nothing else (never a value no question asks for), each one {label, question, op, column, by, where_column, where_equals}: question is the number of the question that asks for it ("Q2"); op is sum, average, min, max or count of a column, share (the percentage of rows matching the filter, e.g. attrition rate), or top (the value of "by" with the largest sum of "column"); use where_column/where_equals for a filter, "" otherwise. Each question that asks for a number says how to round it (e.g. "rounded to 1 decimal place", "as a percentage with 1 decimal"); code rounds the expected value the same way. Code computes every expected value from the rows; never write expected values yourself. The task text must name the dataset file and its columns, never the answers. For other types: file_name "", columns [], rows [], value_checks [].`;
 
 const TYPE_LABEL: Record<SubmissionType, string> = {
   sql: 'SQL (one query per question)',
@@ -106,13 +106,23 @@ function mockAnswer(i: Pick<GenerateInput, 'prompt' | 'submission_type' | 'total
     type_notes: i.prompt.includes('[mock:hints]') ? `${base.type_notes}\nQ2 needs 100.0 (not integer division) and ROUND(..., 1).` : base.type_notes,
     grader_notes: '',
     // Row order counts when the reference query ends with ORDER BY (faculty can change it per question).
-    questions: base.questions.map((q) => (sql ? { ...q, order_matters: hasOuterOrderBy(q.reference_query) } : { ...q, reference_query: '', order_matters: false })),
+    questions: sql
+      ? base.questions.map((q) => ({ ...q, order_matters: hasOuterOrderBy(q.reference_query) }))
+      : needsDataset(i.submission_type)
+        ? MOCK_DATA_QUESTIONS.map((prompt) => ({ prompt, reference_query: '', order_matters: false }))
+        : base.questions.map((q) => ({ ...q, reference_query: '', order_matters: false })),
     rubric,
     sql_schema: sql ? base.sql_schema : '',
     sql_seed: sql ? base.sql_seed : '',
     dataset: sql || !needsDataset(i.submission_type) ? { file_name: '', columns: [], rows: [], value_checks: [] } : mockDataset(i.submission_type),
   };
 }
+
+const MOCK_DATA_QUESTIONS = [
+  'Find the total monthly salary of all employees.',
+  'How many employees left the company?',
+  'Which department has the highest total monthly salary?',
+];
 
 /** Mock dataset: 24 employees, with checks whose answers code computes (total salary, headcount, top department). */
 function mockDataset(type: string): AiDataset {
@@ -123,9 +133,9 @@ function mockDataset(type: string): AiDataset {
     columns: ['employee_id', 'department', 'monthly_salary', 'left_company'],
     rows,
     value_checks: [
-      { label: 'Total monthly salary', op: 'sum', column: 'monthly_salary', by: '', where_column: '', where_equals: '' },
-      { label: 'Employees who left', op: 'count', column: '', by: '', where_column: 'left_company', where_equals: 'Yes' },
-      { label: 'Top department by salary', op: 'top', column: 'monthly_salary', by: 'department', where_column: '', where_equals: '' },
+      { label: 'Total monthly salary', question: 'Q1', op: 'sum', column: 'monthly_salary', by: '', where_column: '', where_equals: '' },
+      { label: 'Employees who left', question: 'Q2', op: 'count', column: '', by: '', where_column: 'left_company', where_equals: 'Yes' },
+      { label: 'Top department by salary', question: 'Q3', op: 'top', column: 'monthly_salary', by: 'department', where_column: '', where_equals: '' },
     ],
   };
 }
@@ -137,7 +147,7 @@ export async function generateDraft(i: GenerateInput): Promise<{ draft: DraftDoc
     user: userMessage(i),
     schema: aiDraftSchema,
     maxTokens: 32000,
-    check: (d) => [...draftProblems(toDraftDoc(d, i)), ...datasetProblems(i.submission_type, d.dataset)],
+    check: (d) => [...draftProblems(toDraftDoc(d, i)), ...datasetProblems(i.submission_type, d.dataset, d.questions.map((q) => q.prompt))],
     mock: () => mockAnswer(i),
   });
   return { draft: toDraftDoc(data, i), meta, dataset: data.dataset };
@@ -240,7 +250,7 @@ export async function convertDocument(i: ConvertInput): Promise<{ draft: DraftDo
     schema: aiConvertSchema,
     maxTokens: 32000,
     // Not an assignment -> accept the answer (no retry) and report it below.
-    check: (d) => (d.document_is_assignment ? draftProblems(convertToDraftDoc(d, i)) : []),
+    check: (d) => (d.document_is_assignment ? [...draftProblems(convertToDraftDoc(d, i)), ...datasetProblems(i.submission_type, d.dataset, d.questions.map((q) => q.prompt))] : []),
     mock: () => mockConvert(i),
   });
   if (!data.document_is_assignment) {

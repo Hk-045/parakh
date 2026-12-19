@@ -19,8 +19,11 @@ export const needsDataset = (type: string) => (DATA_TYPES as readonly string[]).
 /** What to compute for one value check. The AI picks these; code computes the expected value. */
 export const valueCheckSpecSchema = z.object({
   label: z.string(),
-  /** sum / average / min / max of a numeric column, count of rows, or the top value of `by` ranked by the sum of `column` */
-  op: z.enum(['sum', 'average', 'min', 'max', 'count', 'top']),
+  /** The question that asks for this exact value ("Q2"). A check no question asks for is never saved. */
+  question: z.string(),
+  /** sum / average / min / max of a numeric column, count of rows, share of rows (a percentage: rows matching the filter / all rows),
+   *  or the top value of `by` ranked by the sum of `column` */
+  op: z.enum(['sum', 'average', 'min', 'max', 'count', 'share', 'top']),
   column: z.string(),
   /** top only: the column whose value is the answer (e.g. product); else "" */
   by: z.string(),
@@ -51,7 +54,7 @@ export const datasetMetaSchema = z.object({
   preview: z.array(z.array(z.union([z.string(), z.number(), z.null()]))).max(5),
   source: z.enum(['ai', 'faculty', 'template']),
   /** How the value checks were computed, so a replaced file can be checked again */
-  specs: z.array(valueCheckSpecSchema).max(20).optional(),
+  specs: z.array(valueCheckSpecSchema.extend({ question: z.string().default('') })).max(20).optional(),
 });
 export type DatasetMeta = z.infer<typeof datasetMetaSchema>;
 
@@ -71,7 +74,7 @@ export function tableFromAi(d: AiDataset): Table {
 }
 
 /** Problems that make the AI try again (too few rows, checks on columns that don't exist). */
-export function datasetProblems(type: string, d: AiDataset): string[] {
+export function datasetProblems(type: string, d: AiDataset, questions?: string[]): string[] {
   if (!needsDataset(type)) return [];
   const p: string[] = [];
   const t = tableFromAi(d);
@@ -80,30 +83,79 @@ export function datasetProblems(type: string, d: AiDataset): string[] {
   if (t.rows.length < 20) p.push(`dataset needs at least 20 complete rows (got ${t.rows.length}); every row has one value per column.`);
   if (type !== 'notebook') {
     for (const s of d.value_checks) {
-      const r = computeCheck(t, s);
+      if (questions && !asksFor(s, questions)) {
+        p.push(`value check "${s.label}" is not asked for by question "${s.question}": every value check must be a value one of the questions asks for, linked with that question's number (Q1, Q2 ...). Drop checks no question asks for.`);
+        continue;
+      }
+      const r = computeCheck(t, s, questions ?? []);
       if (r === null) p.push(`value check "${s.label}" cannot be computed from the dataset (check its op, column, by and filter).`);
     }
   }
   return p;
 }
 
-const colIndex = (t: Table, name: string) => t.columns.findIndex((c) => c.toLowerCase() === name.trim().toLowerCase());
-const round2 = (n: number) => Math.round(n * 100) / 100;
+/** Words a label and a question share, with common short forms made equal (avg = average, dept = department). */
+const SYN: Record<string, string> = { avg: 'average', mean: 'average', dept: 'department', departments: 'department', no: 'count', num: 'count', number: 'count', pct: 'percent', '%': 'percent', percentage: 'percent', emp: 'employee', employees: 'employee', staff: 'employee', yrs: 'years', year: 'years', rate: 'percent' };
+const STOP = new Set(['the', 'and', 'for', 'of', 'in', 'all', 'each', 'per', 'by', 'what', 'which', 'how', 'many', 'much', 'total', 'value', 'find', 'show', 'calculate', 'compute', 'is', 'to', 'a', 'an', 'with', 'your', 'answer', 'cell', 'sheet', 'rounded', 'round', 'decimal', 'decimals', 'places', 'place']);
+export const words = (s: string) =>
+  s.toLowerCase().replace(/%/g, ' % ').split(/[^a-z0-9%]+/).filter(Boolean).map((w) => SYN[w] ?? w).filter((w) => !STOP.has(w));
 
-/** One expected value from the table, or null when the spec does not fit the table. */
-export function computeCheck(t: Table, s: ValueCheckSpec): ValueCheck | null {
+/** How a question wants a number rounded: decimals, and whether it is a percentage. Default 2 decimals. */
+export function roundingFor(question: string): { decimals: number; percent: boolean } {
+  const q = question.toLowerCase();
+  const percent = /%|\bper ?cent|\bpercentage\b|\brate\b/.test(q);
+  const n = q.match(/\b(\d|one|two|three)\s*(?:decimal|dp\b|d\.p\.)/)?.[1];
+  const decimals =
+    n !== undefined ? ({ one: 1, two: 2, three: 3 } as Record<string, number>)[n] ?? Number(n)
+    : /nearest whole|whole number|nearest integer|no decimals|0 decimal/.test(q) ? 0
+    : 2;
+  return { decimals, percent };
+}
+
+/** The question a spec points at ("Q2" -> its text), or null when it names none of the assignment's questions. */
+export function questionFor(spec: Pick<ValueCheckSpec, 'question'>, questions: string[]): string | null {
+  const m = spec.question.trim().match(/^q?\s*(\d+)$/i);
+  if (!m) return null;
+  return questions[Number(m[1]) - 1] ?? null;
+}
+
+/** A check is kept only when its question exists and talks about the same thing (shares a word with the label). */
+export function asksFor(spec: Pick<ValueCheckSpec, 'question' | 'label'>, questions: string[]): boolean {
+  const q = questionFor(spec, questions);
+  if (q === null) return false;
+  const qw = new Set(words(q));
+  return words(spec.label).some((w) => qw.has(w));
+}
+
+const colIndex = (t: Table, name: string) => t.columns.findIndex((c) => c.toLowerCase() === name.trim().toLowerCase());
+
+/** One expected value from the table, or null when the spec does not fit the table.
+ *  `questions` (the task's question texts) set the rounding: the expected value is rounded the way the question asks,
+ *  with half a unit of tolerance (1 decimal -> 0.05, whole number -> 0.5, a percentage with 1 decimal -> 0.0005 on the fraction). */
+export function computeCheck(t: Table, s: ValueCheckSpec, questions: string[] = []): ValueCheck | null {
+  const q = questionFor(s, questions);
+  const { decimals, percent } = roundingFor(q ?? '');
+  const link = q !== null ? { question: `Q${s.question.trim().match(/\d+/)![0]}` } : {};
+  const all = t.rows;
   let rows = t.rows;
   if (s.where_column.trim()) {
     const w = colIndex(t, s.where_column);
     if (w === -1) return null;
     rows = rows.filter((r) => String(r[w] ?? '').toLowerCase() === s.where_equals.trim().toLowerCase());
   }
-  if (s.op === 'count') return { label: s.label, expected: String(rows.length), tolerance: 0 };
+  if (s.op === 'count') return { label: s.label, expected: String(rows.length), tolerance: 0, ...link };
+  if (s.op === 'share') {
+    if (!s.where_column.trim() || !all.length) return null;
+    // A percentage: the question's decimals apply to the percent, so the fraction gets two more.
+    const d = q !== null ? decimals : 1;
+    const f = rows.length / all.length;
+    return { label: s.label, expected: (Math.round(f * 10 ** (d + 2)) / 10 ** (d + 2)).toFixed(d + 2), tolerance: 0.5 / 10 ** (d + 2), percent: true, ...link };
+  }
   const c = colIndex(t, s.column);
   if (c === -1) return null;
   const nums = rows.map((r) => r[c]).filter((v): v is number => typeof v === 'number');
   if (!nums.length) return null;
-  const decimals = nums.some((n) => !Number.isInteger(n));
+  const decimalsIn = nums.some((n) => !Number.isInteger(n));
   if (s.op === 'top') {
     const b = colIndex(t, s.by);
     if (b === -1) return null;
@@ -111,16 +163,22 @@ export function computeCheck(t: Table, s: ValueCheckSpec): ValueCheck | null {
     for (const r of rows) if (typeof r[c] === 'number' && r[b] !== null) sums.set(String(r[b]), (sums.get(String(r[b])) ?? 0) + (r[c] as number));
     const sorted = [...sums.entries()].sort((x, y) => y[1] - x[1]);
     if (!sorted.length || (sorted[1] && sorted[1][1] === sorted[0][1])) return null; // a tie has no single answer
-    return { label: s.label, expected: sorted[0][0], tolerance: 0 };
+    return { label: s.label, expected: sorted[0][0], tolerance: 0, ...link };
   }
   const value =
     s.op === 'sum' ? nums.reduce((a, b) => a + b, 0) : s.op === 'average' ? nums.reduce((a, b) => a + b, 0) / nums.length : s.op === 'min' ? Math.min(...nums) : Math.max(...nums);
-  const v = round2(value);
-  const expected = s.op === 'average' || decimals ? v.toFixed(2) : String(v);
-  return { label: s.label, expected, tolerance: s.op === 'average' || decimals ? 0.01 : s.op === 'sum' ? 1 : 0 };
+  // An exact whole number stays as it is; anything else is rounded the way the question asks (default 2 decimals).
+  const tolerance = 0.5 / 10 ** decimals;
+  if (Number.isInteger(value) && !decimalsIn) return { label: s.label, expected: String(value), tolerance, ...link };
+  return { label: s.label, expected: value.toFixed(decimals), tolerance, ...link };
 }
 
-export const computeChecks = (t: Table, specs: ValueCheckSpec[]) => specs.map((s) => computeCheck(t, s)).filter((v): v is ValueCheck => !!v);
+/** Checks for the task. With questions given, a check no question asks for is dropped (final audit P1). */
+export const computeChecks = (t: Table, specs: ValueCheckSpec[], questions?: string[]) =>
+  specs
+    .filter((s) => !questions || asksFor(s, questions))
+    .map((s) => computeCheck(t, s, questions ?? []))
+    .filter((v): v is ValueCheck => !!v);
 
 const csvCell = (v: Cell) => (v === null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
 export const tableCsv = (t: Table) => [t.columns, ...t.rows].map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
@@ -207,7 +265,7 @@ export function datasetMeta(t: Table, name: string, source: DatasetMeta['source'
 }
 
 /** Builds the file from the AI's rows, stores it, and returns the draft's dataset record and computed checks. */
-export async function storeAiDataset(ownerId: string, type: string, d: AiDataset): Promise<{ meta: DatasetMeta; checks: ValueCheck[] } | null> {
+export async function storeAiDataset(ownerId: string, type: string, d: AiDataset, questions: string[]): Promise<{ meta: DatasetMeta; checks: ValueCheck[] } | null> {
   if (!needsDataset(type)) return null;
   const t = tableFromAi(d);
   if (t.rows.length === 0) return null;
@@ -215,8 +273,8 @@ export async function storeAiDataset(ownerId: string, type: string, d: AiDataset
   const path = `${ownerId}/datasets/${randomUUID()}/${name}`;
   const file = await tableFile(t, name);
   await uploadSource(path, file.buffer, file.mime);
-  const specs = type === 'notebook' ? [] : d.value_checks;
-  return { meta: datasetMeta(t, name, 'ai', path, specs), checks: computeChecks(t, specs) };
+  const specs = type === 'notebook' ? [] : d.value_checks.filter((x) => asksFor(x, questions));
+  return { meta: datasetMeta(t, name, 'ai', path, specs), checks: computeChecks(t, specs, questions) };
 }
 
 /** The dataset file's bytes: from storage, or a template's built-in file under samples/. */

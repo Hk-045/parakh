@@ -84,7 +84,7 @@ export const draftDocSchema = aiDraftSchema.extend({
   sql_seed: z.string().max(200_000),
   /** Excel: answers the code looks for in the workbook. Dashboards: KPI values the AI reading is cross-checked with. Optional. */
   value_checks: z
-    .array(z.object({ label: z.string().max(120), expected: z.string().max(200), tolerance: z.number().min(0).max(1e9) }))
+    .array(z.object({ label: z.string().max(120), expected: z.string().max(200), tolerance: z.number().min(0).max(1e9), question: z.string().max(10).optional(), percent: z.boolean().optional() }))
     .max(20)
     .optional(),
   /** How the draft was made, shown on the editor's left panel. */

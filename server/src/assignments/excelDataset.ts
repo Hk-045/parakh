@@ -20,6 +20,10 @@ export interface ValueCheck {
   expected: string;
   /** Numbers only: allowed absolute difference */
   tolerance: number;
+  /** The question that asks for this value ("Q2"). AI-made checks always have one (final audit P1). */
+  question?: string;
+  /** The expected value is a fraction shown as a percentage (0.6 = 60%); a student's 60 or 60% also counts. */
+  percent?: boolean;
 }
 
 export const DATASET_FILE = 'sales_data.xlsx';

@@ -262,6 +262,7 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
                 <table className="w-full text-sm">
                   <thead className="bg-muted text-left text-[13px] text-muted-foreground">
                     <tr>
+                      <th className="w-20 px-2 py-1.5 font-medium">Question</th>
                       <th className="px-2 py-1.5 font-medium">Label</th>
                       <th className="w-40 px-2 py-1.5 font-medium">Expected</th>
                       <th className="w-28 px-2 py-1.5 font-medium">Tolerance</th>
@@ -275,10 +276,14 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
                       return (
                         <tr key={i} className="border-t">
                           <td className="px-2 py-1.5">
+                            <Input aria-label={`Value check ${i + 1} question`} placeholder="Q1" value={v.question ?? ''} onChange={(e) => setV({ question: e.target.value.toUpperCase().slice(0, 4) })} />
+                          </td>
+                          <td className="px-2 py-1.5">
                             <Input aria-label={`Value check ${i + 1} label`} value={v.label} onChange={(e) => setV({ label: e.target.value })} />
                           </td>
                           <td className="px-2 py-1.5">
                             <Input aria-label={`Value check ${i + 1} expected value`} value={v.expected} onChange={(e) => setV({ expected: e.target.value })} className="tabular-nums" />
+                            {v.percent && <span className="mt-0.5 block text-[12px] text-muted-foreground">A fraction: 0.6 = 60%</span>}
                           </td>
                           <td className="px-2 py-1.5">
                             <Input

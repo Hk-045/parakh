@@ -15,6 +15,7 @@ const { supabaseAdmin } = await import('../lib/supabase.js');
 const { SUBMISSION_BUCKET } = await import('../lib/storage.js');
 const { createClient } = await import('@supabase/supabase-js');
 const { findTemplate } = await import('../assignments/templates.js');
+const { computeChecks, roundingFor } = await import('../assignments/dataset.js');
 const { salesValueChecks, cleanOrders } = await import('../assignments/excelDataset.js');
 const { runIngest } = await import('../ingest/index.js');
 const { runEvaluate, __test } = await import('../engines/evaluate/index.js');
@@ -113,7 +114,43 @@ async function unitChecks() {
   check('labelled answer wrong → ✗ with the cell and its formula', w.status === 'fail' && w.cells[0] === 'Calc!D1' && /holds 500 \(=SUM\(A1:A2\)\+A3-100\)/.test(w.detail), w.detail);
   const elsewhere = await checkWorkbook(await book([{ name: 'Calc', cells: [...calc({ total: ['D1', 500, '=SUM(A1:A2)'] }), ['F5', 600, '=SUM(A1:A3)']] }]), vc);
   const e = elsewhere.checks.find((c) => c.label === 'Total revenue')!;
-  check('right number elsewhere but the labelled answer is wrong → still ✗ (says where it appears)', e.status === 'fail' && /appear in Calc!F5/.test(e.detail), e.detail);
+  check('right number elsewhere but the labelled answer is wrong → still ✗, one plain message (no "does appear ... but not as the answer")',
+    e.status === 'fail' && e.cells[0] === 'Calc!D1' && !/appear/.test(e.detail), e.detail);
+
+  // Final audit P1: table lookup (row label x column header), never a header as the answer, question rounding.
+  const hr = await checkWorkbook(await book([{ name: 'Summary', cells: [
+    ['A1', 'Department'], ['B1', 'Headcount'], ['C1', 'Leavers'], ['D1', 'Avg tenure (years)'],
+    ['A2', 'Sales'], ['B2', 6, '=COUNTIF(A1:A3,"x")'], ['C2', 4, '=COUNTIFS(A1:A3,"x")'], ['D2', 1.4, '=AVERAGEIFS(A1:A3,A1:A3,">0")'],
+    ['A3', 'IT'], ['B3', 9, '=COUNTIF(A1:A3,"y")'], ['C3', 5, '=COUNTIFS(A1:A3,"y")'], ['D3', 1.4, '=AVERAGEIFS(A1:A3,A1:A3,">0")'],
+    ['A6', 'Average tenure of all employees'], ['B6', 1.39, '=AVERAGE(A1:A3)'],
+  ] }]), [
+    { label: 'IT headcount', expected: '9', tolerance: 0, question: 'Q1' },
+    { label: 'Average tenure', expected: '1.4', tolerance: 0.05, question: 'Q2' },
+  ]);
+  const itH = hr.checks.find((c) => c.label === 'IT headcount')!;
+  check('table lookup: "IT" x "Headcount" reads B3 (not the header C1 "Leavers")', itH.status === 'pass' && itH.found?.ref === 'Summary!B3', itH.detail);
+  const ten = hr.checks.find((c) => c.label === 'Average tenure')!;
+  check('rounding: 1.39 passes a 1-decimal check of 1.4 (tolerance 0.05)', ten.status === 'pass', ten.detail);
+  const hdr = await checkWorkbook(await book([{ name: 'S', cells: [['A1', 'Leavers'], ['B1', 'Count'], ['A2', 'All'], ['B2', 'n/a']] }]), [{ label: 'Leavers', expected: '12', tolerance: 0 }]);
+  check('a header or text cell is never taken as a number answer', hdr.checks[0].status === 'fail' && !/holds Count/.test(hdr.checks[0].detail), hdr.checks[0].detail);
+  const pct = await checkWorkbook(await book([{ name: 'S', cells: [['A1', 'Attrition rate'], ['B1', 0.6, '=C1/D1']] }]), [{ label: 'Attrition rate', expected: '0.600', tolerance: 0.0005, percent: true }]);
+  const pct2 = await checkWorkbook(await book([{ name: 'S', cells: [['A1', 'Attrition rate'], ['B1', 60, '=C1/D1*100']] }]), [{ label: 'Attrition rate', expected: '0.600', tolerance: 0.0005, percent: true }]);
+  check('percent: 0.6 and 60 both match an expected 60.0%', pct.checks[0].status === 'pass' && pct2.checks[0].status === 'pass', `${pct.checks[0].detail} | ${pct2.checks[0].detail}`);
+  const rr = [roundingFor('Average tenure in years, rounded to 1 decimal place.'), roundingFor('Attrition rate as a percentage with 1 decimal.'), roundingFor('How many employees left?'), roundingFor('Total salary to the nearest whole number.')];
+  check('rounding read from the question (1 dp, % 1 dp, default 2, whole)', rr[0].decimals === 1 && rr[1].percent && rr[1].decimals === 1 && rr[2].decimals === 2 && rr[3].decimals === 0, JSON.stringify(rr));
+  const tbl = { columns: ['dept', 'tenure', 'left'], rows: [['IT', 1, 'Yes'], ['IT', 2, 'No'], ['HR', 1.17, 'Yes'], ['HR', 1.4, 'Yes'], ['Ops', 1.38, 'No']] as any[] };
+  const qs = ['How many employees are there in IT?', 'What is the average tenure of all employees in years, rounded to 1 decimal place?', 'What is the attrition rate as a percentage with 1 decimal?'];
+  const specs = [
+    { label: 'Average tenure', question: 'Q2', op: 'average' as const, column: 'tenure', by: '', where_column: '', where_equals: '' },
+    { label: 'Attrition rate', question: 'Q3', op: 'share' as const, column: '', by: '', where_column: 'left', where_equals: 'Yes' },
+    { label: 'Total tenure of everyone', question: '', op: 'sum' as const, column: 'tenure', by: '', where_column: '', where_equals: '' },
+    { label: 'Average salary', question: 'Q1', op: 'average' as const, column: 'tenure', by: '', where_column: '', where_equals: '' },
+  ];
+  const ccq = computeChecks(tbl, specs, qs);
+  check('computed checks: rounded as the question asks, with question links',
+    ccq.length === 2 && ccq[0].expected === '1.4' && ccq[0].tolerance === 0.05 && ccq[0].question === 'Q2' && ccq[1].expected === '0.600' && ccq[1].percent === true && Math.abs(ccq[1].tolerance - 0.0005) < 1e-12,
+    JSON.stringify(ccq));
+  check('a check no question asks for is dropped (no link, or a question about something else)', !ccq.some((c) => /Total tenure|salary/.test(c.label)), JSON.stringify(ccq.map((c) => c.label)));
   const tolOk = await checkWorkbook(await book([{ name: 'Calc', cells: calc() }]), [{ label: 'Total revenue', expected: '600.4', tolerance: 0.5 }]);
   const tolBad = await checkWorkbook(await book([{ name: 'Calc', cells: calc() }]), [{ label: 'Total revenue', expected: '600.4', tolerance: 0.1 }]);
   check('tolerance: 600 vs 600.4 passes at ±0.5, fails at ±0.1', tolOk.checks[0].status === 'pass' && tolBad.checks[0].status === 'fail');
@@ -230,7 +267,7 @@ async function flowChecks() {
   await runEvaluate(mis.submissionId);
   __test.setMock(null);
   const me = await evalRow(mis.submissionId);
-  check('the AI gets "Verified facts" with the wrong total (Calc!I2 ✗) and the untitled chart', /Verified facts/.test(facts) && /Total revenue 2024 \(expected 11585000\): Calc!I2 next to/.test(facts) && /\(no title\)/.test(facts) && /Calc!D12/.test(facts), facts.split('\n').find((l) => l.includes('Total revenue')));
+  check('the AI gets "Verified facts" with the wrong total (Calc!I2 ✗) and the untitled chart', /Verified facts/.test(facts) && /Total revenue 2024 \(expected 11585000\): Calc!I2 \(next to/.test(facts) && /\(no title\)/.test(facts) && /Calc!D12/.test(facts), facts.split('\n').find((l) => l.includes('Total revenue')));
   check('full marks citing the ✗ value check → low confidence + "AI and code check disagree"', me.flags.some((f: { type: string; detail: string }) => f.type === 'ai_code_disagree' && /AI and code check disagree/.test(f.detail) && /Total revenue 2024/.test(f.detail)) && me.confidence === 'low', JSON.stringify(me.flags).slice(0, 200));
   check('badge verified; {check} evidence kept', me.badge === 'verified' && me.ai_result.criteria[0].evidence.some((e: { check?: string }) => e.check === 'Total revenue 2024'));
   const ev = await stages(mis.submissionId);

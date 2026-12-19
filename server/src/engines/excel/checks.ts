@@ -13,6 +13,8 @@ export interface ValueCheckInput {
   label: string;
   expected: string;
   tolerance?: number;
+  question?: string;
+  percent?: boolean;
 }
 
 export type ExcelStatus = 'pass' | 'warn' | 'fail' | 'skipped';
@@ -146,7 +148,12 @@ export function rangeCells(range: string): { sheet: string; refs: string[] } | n
   return { sheet, refs };
 }
 
-const tokens = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
+/** Words of a label, with short forms made equal (avg = average, dept = department, # = count). Short words like "IT" count. */
+const SYN: Record<string, string> = { avg: 'average', mean: 'average', dept: 'department', no: 'count', num: 'count', number: 'count', '#': 'count', pct: 'percent', '%': 'percent', percentage: 'percent', rate: 'percent', employees: 'employee', emp: 'employee', staff: 'employee', headcount: 'headcount', yrs: 'years', year: 'years' };
+const STOP = new Set(['the', 'and', 'for', 'of', 'in', 'all', 'each', 'per', 'by', 'a', 'an', 'to', 'is', 'value', 'total']);
+export const labelWords = (s: string) =>
+  s.toLowerCase().replace(/[%#]/g, (m) => ` ${m} `).split(/[^a-z0-9%#]+/).filter(Boolean).map((w) => SYN[w] ?? w).filter((w) => !STOP.has(w));
+const letters = (n: number) => { let t = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) t = String.fromCharCode(65 + ((n - 1) % 26)) + t; return t; };
 
 export async function checkWorkbook(buf: Buffer, valueChecks: ValueCheckInput[]): Promise<ExcelCheckReport> {
   const { sheets, zip } = await readCells(buf);
@@ -175,55 +182,91 @@ export async function checkWorkbook(buf: Buffer, valueChecks: ValueCheckInput[])
     }
     const num = NUMERIC.test(vc.expected);
     const tol = Math.max(vc.tolerance ?? 0, 1e-9);
+    const isNum = (c: Cell) => c.value !== null && NUMERIC.test(c.value);
+    // A percentage check (expected 0.6) also accepts 60, the same number written as a percent.
     const match = (c: Cell) =>
-      num ? c.value !== null && NUMERIC.test(c.value) && Math.abs(Number(c.value) - Number(vc.expected)) <= tol : c.value!.trim().toLowerCase() === vc.expected.trim().toLowerCase();
-    // 1. The student's own labelled answer: the value next to a cell that reads like the check's label.
-    const want = tokens(vc.label);
-    const labelled = answerCells
-      .filter((c) => !NUMERIC.test(c.value!))
-      .map((c) => ({ c, score: want.length ? want.filter((t) => tokens(c.value!).includes(t)).length / want.length : 0 }))
-      .filter((x) => x.score >= 0.6)
-      .sort((a, b) => b.score - a.score);
-    let answer: { label: Cell; cell: Cell } | null = null;
-    for (const { c: label } of labelled) {
-      const row = rowOf(label.ref);
-      const col = colOf(label.ref);
-      const next = answerCells
-        .filter((c) => c !== label && c.sheet === label.sheet && ((rowOf(c.ref) === row && colOf(c.ref) > col && colOf(c.ref) <= col + 3) || (colOf(c.ref) === col && rowOf(c.ref) === row + 1)))
-        .sort((a, b) => rowOf(a.ref) - rowOf(b.ref) || colOf(a.ref) - colOf(b.ref))[0];
-      if (next) {
-        answer = { label, cell: next };
-        break;
+      num
+        ? isNum(c) && (Math.abs(Number(c.value) - Number(vc.expected)) <= tol || (!!vc.percent && Math.abs(Number(c.value) - Number(vc.expected) * 100) <= tol * 100))
+        : c.value!.trim().toLowerCase() === vc.expected.trim().toLowerCase();
+    // Answer cells hold a number for a number check; a text check's answer is text that is not itself a header or label.
+    const answerable = (c: Cell) => (num ? isNum(c) : !isNum(c));
+    const want = labelWords(vc.label);
+    const byPos = new Map(answerCells.map((c) => [`${c.sheet}!${c.ref}`, c]));
+    const textCells = answerCells.filter((c) => !isNum(c));
+    const cover = (cells: Cell[]) => {
+      const have = new Set(cells.flatMap((c) => labelWords(c.value!)));
+      return want.length ? want.filter((w) => have.has(w)).length / want.length : 0;
+    };
+
+    const within = (part: string[], share: number) => part.length > 0 && part.filter((w) => want.includes(w)).length / part.length >= share;
+    // A labelled answer: the first answer-like cell right of (up to 3 columns) or below a label cell.
+    const nextTo = (minScore: number) => {
+      const labelled = textCells
+        .map((c) => ({ c, score: cover([c]) }))
+        .filter((x) => x.score >= minScore)
+        .sort((a, b) => b.score - a.score);
+      for (const { c: label } of labelled) {
+        const row = rowOf(label.ref);
+        const col = colOf(label.ref);
+        const next = answerCells
+          .filter((c) => c !== label && c.sheet === label.sheet && answerable(c) && cover([c]) < 0.6 &&
+            ((rowOf(c.ref) === row && colOf(c.ref) > col && colOf(c.ref) <= col + 3) || (colOf(c.ref) === col && rowOf(c.ref) === row + 1)))
+          .sort((a, b) => rowOf(a.ref) - rowOf(b.ref) || colOf(a.ref) - colOf(b.ref))[0];
+        if (next) return { cell: next, why: `next to "${label.value}"` };
       }
-    }
-    const found = (best: Cell, extra = '') => {
-      const via = best.formula ? 'formula' : 'typed';
-      const where = cellRef(best.sheet, best.ref);
+      return null;
+    };
+    // Table lookup: a row label and a column header that together name the check ("IT" x "Headcount" -> B3).
+    // Each must be about the check: every word of the row label and most of the header's are in the check's label.
+    const table = () => {
+      let pick: { cell: Cell; why: string } | null = null;
+      let best = 0;
+      for (const row of textCells) {
+        const rw = labelWords(row.value!);
+        if (!within(rw, 1)) continue;
+        for (const head of textCells) {
+          if (head === row || head.sheet !== row.sheet || rowOf(head.ref) >= rowOf(row.ref) || colOf(head.ref) <= colOf(row.ref)) continue;
+          const hw = labelWords(head.value!);
+          if (!within(hw, 0.6) || !hw.some((w) => want.includes(w) && !rw.includes(w))) continue;
+          const score = cover([row, head]);
+          const cell = byPos.get(`${row.sheet}!${letters(colOf(head.ref))}${rowOf(row.ref)}`);
+          if (score >= 0.6 && score > best && cell && answerable(cell)) {
+            best = score;
+            pick = { cell, why: `row "${row.value}" × column "${head.value}"` };
+          }
+        }
+      }
+      return pick;
+    };
+    // An exact label first, then the table, then a looser label.
+    const answer = nextTo(1) ?? table() ?? nextTo(0.6);
+    const found = (cell: Cell, why = '') => {
+      const via = cell.formula ? 'formula' : 'typed';
+      const where = cellRef(cell.sheet, cell.ref);
       checks.push({
         ...base,
         status: via === 'formula' ? 'pass' : 'warn',
-        detail: (via === 'formula' ? `found in ${where} (formula ${best.formula}) ✓` : `found in ${where}, but typed in, not a formula ⚠`) + extra,
+        detail: (via === 'formula' ? `found in ${where}${why ? ` (${why})` : ''}, formula ${cell.formula} ✓` : `found in ${where}${why ? ` (${why})` : ''}, but typed in, not a formula ⚠`),
         cells: [where],
-        found: { ref: where, via, formula: best.formula, value: best.value! },
+        found: { ref: where, via, formula: cell.formula, value: cell.value! },
       });
     };
-    const hits = answerCells.filter(match);
-    const elsewhere = hits.find((c) => c.formula) ?? hits[0];
-    if (answer && match(answer.cell)) return found(answer.cell);
+    if (answer && match(answer.cell)) return found(answer.cell, answer.why);
     if (answer) {
-      // The labelled answer is wrong, even if the right number happens to appear somewhere else.
+      // The student's own answer cell is wrong. One plain message: where, what it holds, and how.
       const where = cellRef(answer.cell.sheet, answer.cell.ref);
-      const also = elsewhere ? ` The expected value does appear in ${cellRef(elsewhere.sheet, elsewhere.ref)}${elsewhere.formula ? ` (${elsewhere.formula})` : ''}, but not as the answer.` : '';
       checks.push({
         ...base,
         status: 'fail',
-        detail: `${where} next to "${answer.label.value}" holds ${fmt(answer.cell.value!)}${answer.cell.formula ? ` (${answer.cell.formula})` : ' (typed)'} ✗.${also}`,
+        detail: `${where} (${answer.why}) holds ${fmt(answer.cell.value!)}${answer.cell.formula ? ` (${answer.cell.formula})` : ' (typed)'} ✗`,
         cells: [where],
         found: null,
       });
       return;
     }
-    // 2. No labelled answer: the value anywhere in the workbook, formula cells first.
+    // 3. Last resort: the value anywhere in the workbook, formula cells first.
+    const hits = answerCells.filter((c) => answerable(c) && match(c));
+    const elsewhere = hits.find((c) => c.formula) ?? hits[0];
     if (elsewhere) return found(elsewhere);
     checks.push({ ...base, status: 'fail', detail: 'not found in the workbook ✗', cells: [], found: null });
   });

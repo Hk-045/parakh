@@ -44,6 +44,10 @@ export interface ValueCheck {
   label: string
   expected: string
   tolerance: number
+  /** The question that asks for this value ("Q2") */
+  question?: string
+  /** Expected is a fraction shown as a percentage (0.6 = 60%) */
+  percent?: boolean
 }
 /** The draft's dataset (set by the server): Excel, dashboard and notebook assignments */
 export interface DatasetMeta {

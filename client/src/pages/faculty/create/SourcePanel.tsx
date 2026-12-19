@@ -275,7 +275,7 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
               {busy === t.id ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : <ChevronRight className="size-4 text-muted-foreground" />}
             </button>
           ))}
-          <p className="text-meta">Each template is complete, including SQL schema, sample data and reference queries.</p>
+          <p className="text-meta">Each template is complete, including the SQL tables, sample data and model answers.</p>
         </div>
       )}
     </section>

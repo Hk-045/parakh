@@ -291,7 +291,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
         await event(s.id, 'static_started', s.type === 'notebook' ? 'Reading your notebook (nothing is run)' : 'Reading your code (nothing is run)');
         await pool.query(`update public.evidence_bundles set checks = coalesce(checks, '{}'::jsonb) || jsonb_build_object('static', $2::jsonb) where submission_id = $1`, [s.id, JSON.stringify(staticCheck)]);
         for (const c of staticCheck.checks) await event(s.id, 'static_detail', staticEventLine(c), c.status === 'pass' ? 'success' : c.status === 'info' || c.status === 'unverified' ? 'info' : 'warning');
-        await event(s.id, 'static_done', `Checked with code · ${staticCheck.total} static ${staticCheck.total === 1 ? 'check' : 'checks'}`, 'success');
+        await event(s.id, 'static_done', `Read with code · ${staticCheck.total} ${staticCheck.total === 1 ? 'check' : 'checks'} (nothing was run)`, 'success');
       }
     } catch (err) {
       // Heuristics only: if they break, the AI judges alone (no flag; nothing was promised).

@@ -262,7 +262,7 @@ function postprocessUnits() {
   const full = pp(ai([6, 3]), missing);
   check(
     'full marks where a static check says "missing" → that criterion medium, overall medium, NO flag',
-    full.criteria[0].confidence === 'medium' && full.criteria[1].confidence === 'high' && full.confidence === 'medium' && full.flags.length === 0 && /static checks found: Data leakage/.test(full.criteria[0].notes.join()),
+    full.criteria[0].confidence === 'medium' && full.criteria[1].confidence === 'high' && full.confidence === 'medium' && full.flags.length === 0 && /code checks found: Data leakage/.test(full.criteria[0].notes.join()),
     `${full.criteria.map((c) => c.confidence)} ${full.confidence} flags=${full.flags.length}`,
   );
   const partial = pp(ai([3, 3]), missing);
@@ -341,7 +341,7 @@ async function flowChecks() {
   const e = (await pool.query(`select * from public.evaluations where submission_id = $1`, [m.submissionId])).rows[0];
   const ev = (await pool.query(`select stage, message from public.evaluation_events where submission_id = $1 order by id`, [m.submissionId])).rows as { stage: string; message: string }[];
   const done = ev.find((x) => x.stage === 'static_done');
-  check('pipeline: static_started → one static_detail per check → "Checked with code · 10 static checks"', !!ev.find((x) => x.stage === 'static_started') && ev.filter((x) => x.stage === 'static_detail').length === 10 && done?.message === 'Checked with code · 10 static checks', done?.message);
+  check('pipeline: static_started → one static_detail per check → "Read with code · 10 checks"', !!ev.find((x) => x.stage === 'static_started') && ev.filter((x) => x.stage === 'static_detail').length === 10 && done?.message === 'Read with code · 10 checks (nothing was run)', done?.message);
   check('never "Verified with code" for a notebook', !ev.some((x) => x.stage === 'verify_done' || /Verified with code/.test(x.message)));
   check('the AI gets the static checks as facts (leakage, traceback)', /Static checks \(code READ the submission; nothing was run/.test(facts) && /Cell 6: scaler\.fit_transform\(X\)/.test(facts) && /Cell 3: traceback KeyError/.test(facts));
   const feat = e.ai_result.criteria.find((c: { name: string }) => c.name === 'Feature preparation');
@@ -370,7 +370,7 @@ async function apiChecks(m: { submissionId: string; assignmentId: string }) {
   const id = m.submissionId;
   const seen = [await get(s1, `/submissions/${id}/events`), await get(s1, `/student/submissions/${id}`), await get(s1, `/student/assignments/${m.assignmentId}`)];
   const leak = seen.filter((r) => /static_detail|static_check|→ leakage|fit_transform\(X\)|traceback KeyError|Data leakage|Execution order|ai_result|total_ai|notebook_cells/.test(r.text));
-  check('student before release: only "Checked with code · 10 static checks", no check details or marks', seen.every((r) => r.status === 200) && leak.length === 0 && /Checked with code · 10 static checks/.test(seen[0].text), leak[0]?.text.slice(0, 200));
+  check('student before release: only "Read with code · 10 checks", no check details or marks', seen.every((r) => r.status === 200) && leak.length === 0 && /Read with code · 10 checks/.test(seen[0].text), leak[0]?.text.slice(0, 200));
   const panel = JSON.parse((await get(fa, `/faculty/submissions/${id}`)).text);
   check(
     'faculty panel: static checks, flagged cells and the notebook cell list',

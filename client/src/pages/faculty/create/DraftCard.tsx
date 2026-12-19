@@ -119,7 +119,7 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
 
         <Block
           title="Questions"
-          hint={sql ? 'Reference query for each' : undefined}
+          hint={sql ? 'Model answer for each' : undefined}
           action={
             sql && !readOnly && onCheckQueries ? (
               <Button type="button" variant="outline" size="sm" onClick={onCheckQueries} disabled={checking}>
@@ -158,7 +158,7 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
                 {sql && (
                   <div className="ml-9 flex flex-col gap-1.5">
                     <Label htmlFor={`d-ref-${i}`} className="text-xs text-muted-foreground">
-                      Reference query (SQLite)
+                      Model answer (SQLite query)
                     </Label>
                     <Textarea
                       id={`d-ref-${i}`}
@@ -198,7 +198,7 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
         </Block>
 
         {sql && (
-          <Block title="Database" hint="Students see the tables; reference queries run on this data">
+          <Block title="Database" hint="Students see the tables; the model answers run on this data">
             {origin?.sample_data_ai_generated && !readOnly && (
               <p role="note" className="flex items-start gap-2 rounded-md bg-status-warning-bg px-3 py-2 text-[13px] text-status-warning-fg">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" />

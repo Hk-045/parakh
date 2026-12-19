@@ -90,8 +90,8 @@ async function stepChecks() {
     label('sql') === 'Verified with code' && label('excel') === 'Verified with code' && label('notebook') === 'Checked with code' && label('github') === 'Checked with code' && label('code') === 'Checked with code' && sqlSteps.includes('reading,safety,') && nbSteps.includes('reading,safety,'),
     `${sqlSteps} | ${nbSteps}`,
   );
-  const nbDone = buildPipeline('notebook', 'evaluating', [...base, ev(3, 'ingest_started'), ev(4, 'ingest_done'), ev(5, 'static_started'), ev(6, 'static_done', 'Checked with code · 10 static checks'), ev(7, 'ai_started')]).steps.find((s) => s.key === 'verified')!
-  check('steps: notebook static step done from its own events: "10 static checks · We read your notebook; we don\'t run it."', nbDone.state === 'done' && nbDone.detail === "10 static checks · We read your notebook; we don't run it.", nbDone.detail)
+  const nbDone = buildPipeline('notebook', 'evaluating', [...base, ev(3, 'ingest_started'), ev(4, 'ingest_done'), ev(5, 'static_started'), ev(6, 'static_done', 'Read with code · 10 checks (nothing was run)'), ev(7, 'ai_started')]).steps.find((s) => s.key === 'verified')!
+  check('steps: notebook static step done from its own events: "10 checks · We read your notebook; we don\'t run it."', nbDone.state === 'done' && nbDone.detail === "10 checks · We read your notebook; we don't run it.", nbDone.detail)
   const ready = buildPipeline('sql', 'ready_for_evaluation', [...base, ev(3, 'ingest_started'), ev(4, 'ingest_detail', '5 of 5 queries parsed'), ev(5, 'safety_started'), ev(6, 'safety_done', 'Safety checks done · nothing found'), ev(7, 'ingest_done')]);
   const after = ready.steps.slice(4);
   check('steps: ready for evaluation stops after Reading; nothing later is done', doneKeys(ready).join() === 'submitted,validated,reading,safety' && ready.phase === 'waiting');
@@ -106,7 +106,7 @@ async function stepChecks() {
   check('steps: "Step X of N" counts the safety step (sql 9 steps)', sp(buildPipeline('sql', 'submitted', base)).length === 9, sp(buildPipeline('sql', 'submitted', base)).join());
   const failed = buildPipeline('excel', 'needs_manual_review', [...base, ev(3, 'ingest_started'), ev(4, 'ingest_failed', 'x')]);
   check('steps: manual review stops on Reading, later steps upcoming', failed.phase === 'stopped' && failed.steps[2].state === 'stopped' && failed.steps.slice(3).every((s) => s.state === 'upcoming'));
-  const released = buildPipeline('notebook', 'released', [...base, ev(5, 'safety_done'), ev(3, 'static_started'), ev(4, 'static_done', 'Checked with code · 10 static checks')]);
+  const released = buildPipeline('notebook', 'released', [...base, ev(5, 'safety_done'), ev(3, 'static_started'), ev(4, 'static_done', 'Read with code · 10 checks (nothing was run)')]);
   check('steps: released → all done', released.phase === 'done' && released.steps.every((s) => s.state === 'done'));
   const releasedNoChecks = buildPipeline('notebook', 'released', base);
   check('steps: released without static-check events → that step is never ticked', releasedNoChecks.phase === 'done' && releasedNoChecks.steps.find((s) => s.key === 'verified')?.state !== 'done');

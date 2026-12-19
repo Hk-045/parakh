@@ -43,7 +43,7 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   processing: { label: 'Processing', tone: 'neutral' },
   ready_for_evaluation: { label: 'Ready for evaluation', tone: 'neutral' },
   evaluating: { label: 'Evaluating', tone: 'neutral' },
-  ai_read: { label: 'AI-read', tone: 'neutral' },
+  ai_read: { label: 'Read by AI', tone: 'neutral' },
   neutral: { label: '', tone: 'neutral' },
 }
 

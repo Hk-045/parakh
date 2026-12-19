@@ -1,16 +1,17 @@
 import type * as React from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Eye, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
+import { Eye, Info, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import StatusBadge from '@/components/StatusBadge'
-import CheckBadge from '@/components/CheckBadge'
+import { AI_READ_TIP, VERIFIED_TIP } from '@/components/CheckBadge'
+import { splitFirstSentence } from '@/lib/sentence'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import ManualReviewTools, { OriginalWorkLinks } from './ManualReviewTools'
-import { FLAG_LABEL, evidenceLabel, fmt, type Detail, type Evidence } from '../SubmissionPanel'
+import { FLAG_LABEL, evidenceLabel, flagReason, fmt, type Detail, type Evidence } from '../SubmissionPanel'
 import { formatIst, formatIstDate } from '@/lib/deadline'
 
 export interface RubricRow {
@@ -215,12 +216,14 @@ export default function MarkingPanel({
         </span>
       </div>
       {ai && (
-        <div className="flex flex-wrap gap-1">
-          <CheckBadge kind={ai.badge} crossChecked={!!ai.cross_check?.total} staticChecks={ai.static_checks?.total} />
+        // At most two badges: confidence and the most important flag. How it was checked is plain text with an ⓘ.
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <ConfidenceBadge confidence={ai.confidence} reasons={ai.confidence_reasons} />
+          {topFlag(ai.flags) && <StatusBadge label={`Flagged: ${flagReason(topFlag(ai.flags)!)}`} tone="warning" />}
+          <MethodNote verified={ai.badge === 'verified'} />
         </div>
       )}
-      {/* What code checked, as a fact of its own: "4 of 5 outputs matched" is not the AI's confidence. */}
+      {/* What code checked, as a fact of its own: "4 of 5 answers correct" is not the AI's confidence. */}
       {codeFact(detail) && <p className="text-meta tabular-nums">{codeFact(detail)}</p>}
       {t.pct > 0 && (
         <p className="rounded-lg bg-status-warning-bg px-3 py-2 text-[13px] text-status-warning-fg tabular-nums">
@@ -287,7 +290,6 @@ export default function MarkingPanel({
           ))}
         </ul>
       )}
-      {ai && ai.confidence !== 'high' && ai.confidence_reasons.length > 0 && <p className="text-meta">Confidence lowered: {ai.confidence_reasons.join('; ')}.</p>}
       {manual && (
         <p className="rounded-lg bg-status-warning-bg px-3 py-2.5 text-[13px] text-status-warning-fg">
           <span className="font-semibold">Needs manual review.</span> There is no AI draft{data.submission.manual_review_reason ? ` (${data.submission.manual_review_reason})` : ''}. Mark each criterion from the rubric, read it again, or ask the student to submit again.
@@ -325,7 +327,7 @@ export default function MarkingPanel({
           <h3 className="font-semibold">
             Requirements from the task{' '}
             <span className="font-normal text-muted-foreground">
-              · {ai.requirements.filter((q) => q.status === 'found').length} of {ai.requirements.length} found (AI-read)
+              · {ai.requirements.filter((q) => q.status === 'found').length} of {ai.requirements.length} found (read by AI)
             </span>
           </h3>
           <ul className="flex flex-col gap-1">
@@ -497,8 +499,7 @@ function CriterionRow({
         {edited && <StatusBadge label={`Edited · AI ${fmt(ai!.marks)} → you ${fmt(shown!)}`} tone="neutral" className="h-5 text-[11px]" />}
         {ai && ai.confidence !== 'high' && <StatusBadge status={`${ai.confidence}_confidence`} className="h-5 text-[11px]" />}
       </div>
-      {ai ? <p className="text-[13px] leading-relaxed text-[#34403A]">{ai.reason}</p> : <p className="text-meta">{r.description}</p>}
-      {ai?.ai_reason && <p className="text-meta">AI's own reading ({fmt(ai.ai_marks ?? 0)} / {fmt(r.max_marks)}): {ai.ai_reason}</p>}
+      {ai ? <ReasonBlock ai={ai} max={r.max_marks} /> : <p className="text-meta">{r.description}</p>}
       {ai && ai.evidence.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {ai.evidence.map((e, i) => (
@@ -514,7 +515,6 @@ function CriterionRow({
           ))}
         </div>
       )}
-      {ai && ai.notes.length > 0 && <p className="text-meta">Checked by code: {ai.notes.join('; ')}</p>}
       {noteOpen ? (
         <DraftTextarea
           rows={2}
@@ -676,17 +676,17 @@ function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking 
 /** The code check's own result, kept apart from confidence. */
 function codeFact(d: Detail | undefined): string | null {
   if (!d) return null
-  if (d.sql_check) return `Code check: ${d.sql_check.matched} of ${d.sql_check.total} outputs matched the reference.`
+  if (d.sql_check) return `${d.sql_check.matched} of ${d.sql_check.total} answers correct (checked by running them).`
   const cross = d.evaluation?.ai_result?.cross_check
-  if (cross?.total) return `KPI cross-check: ${cross.matched} of ${cross.total} values match the dataset.`
-  if (d.excel_check?.total) return `Code check: ${d.excel_check.passed} of ${d.excel_check.total} Excel checks passed.`
+  if (cross?.total) return `${cross.matched} of ${cross.total} dashboard numbers match the data (checked by code).`
+  if (d.excel_check?.total) return `${d.excel_check.passed} of ${d.excel_check.total} workbook checks passed (checked by code).`
   return null
 }
 
 const CONFIDENCE_RULE =
-  "How sure the AI draft is, rolled up by code: start from the AI's own rating, take the lowest criterion, " +
-  'drop to low on any flag (hidden instruction, off-topic, AI and code disagree, missing evidence), ' +
-  'and cap at medium for AI-read dashboards and partial matches. It says nothing about the marks themselves.'
+  "How sure the AI draft is. It takes the least sure criterion, drops to low when anything is flagged (a hidden instruction, " +
+  'off-topic work, the AI and the code check disagreeing, missing evidence), and is at most medium for dashboards ' +
+  'and partial matches. It says nothing about whether the marks are high or low.'
 
 /** Confidence badge with the roll-up rule and this draft's reasons in a tooltip. */
 function ConfidenceBadge({ confidence, reasons }: { confidence: 'high' | 'medium' | 'low'; reasons: string[] }) {
@@ -699,8 +699,63 @@ function ConfidenceBadge({ confidence, reasons }: { confidence: 'high' | 'medium
       </TooltipTrigger>
       <TooltipContent className="max-w-72 text-[12px] leading-snug">
         <p>{CONFIDENCE_RULE}</p>
-        {reasons.length > 0 && <p className="mt-1.5 font-medium">Here: {reasons.join('; ')}.</p>}
+        {reasons.length > 0 && <p className="mt-1.5 font-medium">Why it is {confidence} here: {reasons.join('; ')}.</p>}
       </TooltipContent>
     </Tooltip>
+  )
+}
+
+/** The one flag worth a badge: hidden instruction first, then off-topic, disagreement, then any other. */
+const FLAG_ORDER = ['prompt_injection', 'off_topic', 'ai_code_disagree', 'hardcoded_output', 'unreadable', 'external_links', 'dialect']
+function topFlag(flags: { type: string; detail: string }[]): { type: string; detail: string } | undefined {
+  const real = flags.filter((f) => f.type !== 'partial_match' || flags.length === 1)
+  return [...real].sort((a, b) => rank(a.type) - rank(b.type))[0]
+  function rank(t: string) {
+    const i = FLAG_ORDER.indexOf(t)
+    return i === -1 ? FLAG_ORDER.length : i
+  }
+}
+
+/** "Checked by running" / "Read by AI" as plain text with an ⓘ, not another badge. */
+function MethodNote({ verified }: { verified: boolean }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" className="inline-flex items-center gap-1 rounded text-meta hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+          {verified ? 'Checked by running' : 'Read by AI'}
+          <Info className="size-3.5" aria-hidden />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64 text-[12px] leading-snug">{verified ? VERIFIED_TIP : AI_READ_TIP}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** First sentence of the AI reason as a bold headline; the rest behind "Show more". */
+function ReasonBlock({ ai, max }: { ai: AiCriterion; max: number }) {
+  const [open, setOpen] = useState(false)
+  const [head, rest] = splitFirstSentence(ai.reason)
+  const more = !!rest || !!ai.ai_reason || ai.notes.length > 0
+  return (
+    <div className="text-[13px] leading-relaxed text-[#34403A]">
+      <p>
+        <span className="font-semibold text-foreground">{head}</span>
+        {more && !open && (
+          <button type="button" onClick={() => setOpen(true)} className="ml-1.5 text-[12px] text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            Show more
+          </button>
+        )}
+      </p>
+      {open && (
+        <div className="mt-1 flex flex-col gap-1">
+          {rest && <p>{rest}</p>}
+          {ai.ai_reason && <p className="text-meta">AI's own reading ({fmt(ai.ai_marks ?? 0)} / {fmt(max)}): {ai.ai_reason}</p>}
+          {ai.notes.length > 0 && <p className="text-meta">Checked by code: {ai.notes.join('; ')}</p>}
+          <button type="button" onClick={() => setOpen(false)} className="self-start text-[12px] text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            Show less
+          </button>
+        </div>
+      )}
+    </div>
   )
 }

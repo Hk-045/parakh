@@ -58,6 +58,8 @@ export default function EvidenceViewer({ viewer, detail, focus }: { viewer: View
   // {check: "Data leakage"}: scroll to that check in the lists below the work.
   useEffect(() => {
     if (!focus?.check) return
+    // The check lists start closed: open them so the check can be shown.
+    checksRef.current?.querySelectorAll('details[data-checks]').forEach((d) => ((d as HTMLDetailsElement).open = true))
     const el = checksRef.current?.querySelector(`[data-check="${CSS.escape(focus.check.toLowerCase())}"]`) ?? checksRef.current
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [focus])

@@ -284,7 +284,7 @@ export default function AssignmentEditorPage() {
         if (!fresh) return
         const states = questionChecks(docRef.current!, fresh)
         const bad = states.findIndex((c) => c.status === 'error' || c.status === 'unchecked')
-        if (bad !== -1) throw new Error(`Q${bad + 1}'s reference query fails. Fix it, then publish.`)
+        if (bad !== -1) throw new Error(`Q${bad + 1}'s model answer fails. Fix it, then publish.`)
       }
       const r = await api<{ students: number }>(`/faculty/assignments/${id}/publish`, {
         method: 'POST',
@@ -339,7 +339,7 @@ export default function AssignmentEditorPage() {
           {busy ? <DraftingPlaceholder mode={placeholderMode(busy)} /> : (
             <section className="flex min-h-[320px] flex-col items-center justify-center rounded-xl border border-dashed bg-card px-6 text-center">
               <h2 className="font-semibold">The draft appears here</h2>
-              <p className="text-meta mt-1 max-w-sm">Title, questions, rubric and, for SQL, a sample database with a reference query for each question. Everything stays editable.</p>
+              <p className="text-meta mt-1 max-w-sm">Title, questions, rubric and, for SQL, a sample database with a model answer for each question. Everything stays editable.</p>
             </section>
           )}
         </div>
@@ -371,7 +371,7 @@ export default function AssignmentEditorPage() {
   const blockedReason = !totalOk
     ? 'Rubric marks must add up to the total.'
     : firstError !== -1
-      ? `Fix Q${firstError + 1}'s reference query.`
+      ? `Fix Q${firstError + 1}'s model answer.`
       : problems.length
       ? problems[0]
       : save === 'error'
@@ -597,7 +597,7 @@ function ChecksPanel({
     },
     {
       ok: doc.questions.length > 0,
-      text: `${doc.questions.length} ${doc.questions.length === 1 ? 'question' : 'questions'}${sql ? ', each with a reference query' : ''}.`,
+      text: `${doc.questions.length} ${doc.questions.length === 1 ? 'question' : 'questions'}${sql ? ', each with a model answer' : ''}.`,
     },
   ]
   const others = problems.filter((p) => !/add up to/.test(p))
@@ -632,7 +632,7 @@ function ChecksPanel({
             )}
             <span>
               <b className="font-semibold">
-                {ok} of {n} reference queries verified.
+                {ok} of {n} model answers checked: they run and return rows.
               </b>{' '}
               {errors > 0 && <span className="text-status-error-fg">{errors} failed; fix before publishing. </span>}
               {warnings > 0 && <span className="text-status-warning-fg">{warnings} weak (0 or 1 row). </span>}

@@ -513,10 +513,10 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
           ? `Verified · ${checks.excel.total} checks`
           : 'Verified'
       : ai.cross_check
-        ? 'AI-read · cross-checked'
+        ? 'Read by AI · numbers checked'
         : checks.static
-          ? `AI-read · ${checks.static.total} static checks`
-          : 'AI-read';
+          ? `Read by AI · ${checks.static.total} code checks`
+          : 'Read by AI';
 
   return {
     total: f.total,
@@ -563,7 +563,7 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
     cohort_average: avg.n >= COHORT_AVERAGE_MIN ? Math.round(avg.avg * 10) / 10 : null,
     sql,
     checks: excel ?? cross ?? stat,
-    checks_title: excel ? 'Checked with code' : cross ? 'KPI cross-check' : stat ? 'Static checks' : null,
+    checks_title: excel ? 'Checked with code' : cross ? 'Dashboard numbers checked' : stat ? 'Code checks (nothing was run)' : null,
     // Security findings (values masked at ingestion). Prompt-injection details stay with faculty.
     security: ((checks.safety?.secrets ?? []) as any[]).map((x) => ({ label: x.label, at: x.at, masked: x.masked, advice: x.advice })),
   };

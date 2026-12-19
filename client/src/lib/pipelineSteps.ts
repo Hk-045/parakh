@@ -130,11 +130,11 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
       started: !!first('static_started'),
       optional: true,
       at: staticDone?.created_at,
-      detail: staticDone ? `${staticDone.message.replace(/^Checked with code · /, '')} · ${readLine}` : undefined,
+      detail: staticDone ? `${staticDone.message.replace(/^(Checked|Read) with code · /, '').replace(/ \(nothing was run\)$/, '')} · ${readLine}` : undefined,
       // Each check's result reaches students only after release: the API holds static_detail back.
       items: all('static_detail').map((e) => e.message),
-      hint: aiFinished ? 'Not run for this submission' : `Up next: static checks. ${readLine}`,
-      runningText: `Running static checks. ${readLine}`,
+      hint: aiFinished ? 'Not run for this submission' : `Up next: code reads your files for common problems. ${readLine}`,
+      runningText: `Code is reading your files for common problems. ${readLine}`,
     })
   }
   if (type === 'dashboard') {

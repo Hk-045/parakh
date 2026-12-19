@@ -407,7 +407,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
     if (marks === r.max_marks && input.staticMissing?.length) {
       const rel = relatedMissing(r, kept, input.staticMissing);
       if (rel.length) {
-        notes.push(`full marks, but static checks found: ${rel.map((m) => `${m.label} (${m.detail})`).join('; ')}`.slice(0, 400));
+        notes.push(`full marks, but code checks found: ${rel.map((m) => `${m.label} (${m.detail})`).join('; ')}`.slice(0, 400));
         confidence = lower(confidence, 'medium');
         staticDoubts.push(r.name);
       }
@@ -527,7 +527,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
   }
   if (staticDoubts.length && confidence === 'high') {
     confidence = 'medium';
-    confidenceReasons.push(`full marks on ${staticDoubts.map((n) => `"${n}"`).join(', ')} although a static check found something missing`);
+    confidenceReasons.push(`full marks on ${staticDoubts.map((n) => `"${n}"`).join(', ')} although a code check found something missing`);
   }
   const lowCriteria = criteria.filter((c) => c.confidence === 'low').length;
   if (lowCriteria) {

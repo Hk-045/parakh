@@ -646,14 +646,18 @@ const refLabel = (r: StaticRef) =>
 export function StaticChecks({ report }: { report: StaticReport }) {
   const groups = [...new Set(report.checks.map((c) => c.group))]
   return (
-    <section className="flex flex-col gap-2" aria-label="Checked with code">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[13px] font-semibold">Checked with code</h3>
-        <span className="text-meta tabular-nums">
-          {report.passed} of {report.total} static checks found
+    // Closed by default: one click away ("Show checks (12)"). An evidence chip that points at a check opens it.
+    <details className="group flex flex-col gap-2" aria-label="What code found in the files" data-checks>
+      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-[13px] hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        <span className="font-semibold">
+          <span className="group-open:hidden">Show checks ({report.total})</span>
+          <span className="hidden group-open:inline">Hide checks</span>
         </span>
-      </div>
-      <p className="text-meta">Code read the {report.kind === 'notebook' ? 'notebook' : 'files'} without running anything. These are hints for you and the AI, not proof.</p>
+        <span className="text-meta tabular-nums">
+          {report.passed} of {report.total} look fine
+        </span>
+      </summary>
+      <p className="mt-2 text-meta">Code read the {report.kind === 'notebook' ? 'notebook' : 'files'} without running anything. These are hints for you and the AI, not proof.</p>
       {groups.map((g) => (
         <div key={g} className="flex flex-col gap-1">
           <span className="text-meta">{STATIC_GROUP[g] ?? g}</span>
@@ -683,7 +687,7 @@ export function StaticChecks({ report }: { report: StaticReport }) {
       ))}
       {report.prompts.length > 0 && (
         <div className="flex flex-col gap-1">
-          <span className="text-meta">Prompts ({report.prompts.length}) · prompt design is part of the marks</span>
+          <span className="text-meta">Prompts in the code ({report.prompts.length}) · prompt design is part of the marks</span>
           <ul className="flex flex-col gap-2">
             {report.prompts.map((p, i) => (
               <li key={i} className="rounded-lg border">
@@ -697,7 +701,7 @@ export function StaticChecks({ report }: { report: StaticReport }) {
           </ul>
         </div>
       )}
-    </section>
+    </details>
   )
 }
 

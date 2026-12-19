@@ -4,6 +4,7 @@
 // worker (main, or a test server on JOB_QUEUE=test) ever takes them, and leftovers from other suites
 // never change the counts.
 // The last part submits through the API (if it is running) and waits for its worker to finish ingestion.
+import { deleteTestAssignments } from './testCleanup.js';
 import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import JSZip from 'jszip';
@@ -218,6 +219,11 @@ async function ingesterChecks() {
 
   // Dashboard
   const dash = await ingestDashboard([{ name: 'd.pdf', path: 'x/d.pdf', mime: 'application/pdf', size: 1, buffer: makePdf(['Revenue by region', 'North 120'] ) }], 'North leads.');
+  // The page pictures it saved go too (a test leaves no files behind).
+  {
+    const st = await import('../lib/storage.js');
+    await st.removeFrom(st.SUBMISSION_BUCKET, await st.listUnder(st.SUBMISSION_BUCKET, 'x'));
+  }
   check('dashboard: PDF pages counted and text read', dash.pages === 1 && /Revenue/.test(dash.pdf_text_excerpt ?? ''), dash.summary);
   const tooMany = await rejects(
     ingestDashboard(Array.from({ length: 21 }, (_, i) => ({ name: `${i}.png`, path: `p/${i}.png`, mime: 'image/png', size: 1, buffer: png(10, 10) })), ''),
@@ -411,7 +417,7 @@ async function main() {
     await apiFlowCheck();
   } finally {
     await pool.query(`delete from public.jobs where queue = $1`, [QUEUE]);
-    for (const id of cleanup.assignments) await pool.query(`delete from public.assignments where id = $1`, [id]);
+    await deleteTestAssignments(cleanup.assignments);
     await pool.end();
   }
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll job checks passed');

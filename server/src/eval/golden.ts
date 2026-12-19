@@ -161,7 +161,7 @@ try {
     }
   }
 } finally {
-  if (created.length) await pool.query(`delete from public.assignments where id = any($1)`, [created]).catch((e) => console.warn('cleanup:', (e as Error).message));
+  if (created.length) await (await import('../scripts/testCleanup.js')).deleteTestAssignments(created).catch((e) => console.warn('cleanup:', (e as Error).message));
   if (stored.length) await removeFrom(SUBMISSION_BUCKET, stored).catch((e) => console.warn('cleanup:', (e as Error).message));
   api?.child?.kill();
 }

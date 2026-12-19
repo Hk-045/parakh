@@ -67,7 +67,7 @@ async function main() {
   }
 
   // ---- Real data that the reset must never touch: a real cohort and a file outside demo/.
-  const realCohort = (await one(`insert into public.cohorts (name, domain, program, start_date, is_demo) values ('[test-seed] Real cohort', 'DA', 'ioi', now(), false) returning id`)).id;
+  const realCohort = (await one(`insert into public.cohorts (name, domain, program, start_date, is_demo, is_test) values ('[test-seed] Real cohort', 'DA', 'ioi', now(), false, false) returning id`)).id;
   const realFile = `test-seed-real/${realCohort}/keep.txt`;
   await uploadTo(SUBMISSION_BUCKET, realFile, Buffer.from('real data'), 'text/plain', true);
 

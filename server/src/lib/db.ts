@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { env } from '../env.js';
 import { current } from './timing.js';
+import { TEST_PROCESS } from './testData.js';
 
 // Direct Postgres connection (Supabase session pooler). Used for migrations, seed,
 // multi-statement transactions and the jobs worker (FOR UPDATE SKIP LOCKED).
@@ -22,7 +23,10 @@ export const pool = new pg.Pool({
   keepAlive: true,
   // Scripts (tests, seed) still exit when they are done; the API stays up because it listens.
   allowExitOnIdle: true,
-});
+  // Test processes mark everything they create as test data (see testData.ts). Awaited before the
+  // connection is handed out, so no query runs before it.
+  ...(TEST_PROCESS ? { onConnect: (client: pg.PoolClient) => client.query(`set app.is_test = 'on'`) } : {}),
+} as pg.PoolConfig);
 
 /** Opens a few connections up front, so the first page after a start does not pay for them. */
 export async function warmPool(n = 3) {

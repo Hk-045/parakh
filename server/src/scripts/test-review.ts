@@ -353,7 +353,7 @@ async function main() {
     console.log('— API');
     await apiChecks();
   } finally {
-    if (created.length) await pool.query(`delete from public.assignments where id = any($1)`, [created]);
+    if (created.length) await (await import('./testCleanup.js')).deleteTestAssignments(created);
     await pool.end();
   }
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll review checks passed');

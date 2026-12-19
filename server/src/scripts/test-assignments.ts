@@ -207,6 +207,21 @@ async function apiChecks(startedAt: Date) {
   const fixed = await fa('PUT', `/faculty/assignments/${id}/draft`, draft);
   check('fixed draft saves with no problems', fixed.status === 200 && fixed.body.problems.length === 0);
 
+  // Audit P0-2: a model answer's output in the task text blocks publishing, with a clear message.
+  const run = await fa('POST', `/faculty/assignments/${id}/check-sql`);
+  const answers = (run.body.results as any[]).flatMap((r, i) => (r.sample_rows ?? []).flat().filter((v: unknown) => typeof v === 'number' && Math.abs(v) >= 10 && !(v >= 1900 && v <= 2100) && !draft.sql_seed.includes(String(v))).map((v: number) => ({ v, q: i + 1 })));
+  check('check-sql returns problems too (none for the template)', Array.isArray(run.body.problems) && run.body.problems.length === 0, JSON.stringify(run.body.problems));
+  if (answers.length) {
+    const { v, q } = answers[0];
+    const leaky = { ...structuredClone(draft), problem_statement: `${draft.problem_statement} Hint: the answer to Q${q} is ${Number(v).toLocaleString('en-IN')}.` };
+    const lsave = await fa('PUT', `/faculty/assignments/${id}/draft`, leaky);
+    const leak = (lsave.body.problems as string[]).find((p) => p.startsWith('Answer shown to students:'));
+    check('a model answer in the task description is reported in "Checked before you publish"', !!leak && leak.includes('the task description') && leak.includes(`Q${q}'s model answer`), JSON.stringify(lsave.body.problems));
+    const blocked = await fa('POST', `/faculty/assignments/${id}/publish`, { cohort_ids: [da.id], deadline: future, late_policy: 'penalty' });
+    check('publish is blocked while the task text gives away an answer (400)', blocked.status === 400 && /Answer shown to students/.test(blocked.body.error), blocked.body.error);
+    await fa('PUT', `/faculty/assignments/${id}/draft`, draft);
+  } else check('the template has numeric answers to test the leak check with', false);
+
   const foreign = await fa('POST', `/faculty/assignments/${id}/publish`, { cohort_ids: [otherCohort.id], deadline: future, late_policy: 'penalty' });
   check("faculty cannot publish to another faculty's cohort (403)", foreign.status === 403, foreign.body.error);
 
@@ -253,19 +268,23 @@ async function apiChecks(startedAt: Date) {
 
   await uploadChecks();
 
-  // Cleanup: everything faculty A/B created during this run (and the files they uploaded).
+}
+
+/** Cleanup: everything faculty A/B created during this run (and the files they uploaded). Only is_test rows,
+ *  so a live user's work in the same minutes is never touched. */
+async function cleanup(startedAt: Date) {
   const { rows: files } = await pool.query(
-    `select type_config->'source_file'->>'path' as path from public.assignments where created_at >= $1
+    `select type_config->'source_file'->>'path' as path from public.assignments where is_test and created_at >= $1
         and created_by in (select id from public.profiles where email in ('faculty.a@parakh.demo', 'faculty.b@parakh.demo'))`,
     [startedAt],
   );
   await removeSources(files.map((f) => f.path));
   await pool.query(
-    `delete from public.notifications where type = 'assignment_published' and created_at >= $1`,
+    `delete from public.notifications where is_test and type = 'assignment_published' and created_at >= $1`,
     [startedAt],
   );
   const del = await pool.query(
-    `delete from public.assignments where created_at >= $1
+    `delete from public.assignments where is_test and created_at >= $1
         and created_by in (select id from public.profiles where email in ('faculty.a@parakh.demo', 'faculty.b@parakh.demo'))`,
     [startedAt],
   );
@@ -276,7 +295,11 @@ async function main() {
   const startedAt = new Date(Date.now() - 1000);
   unitChecks();
   await templateSqlCheck();
-  await apiChecks(startedAt);
+  try {
+    await apiChecks(startedAt);
+  } finally {
+    await cleanup(startedAt);
+  }
   await pool.end();
   console.log(failures ? `\n${failures} check(s) failed.` : '\nAll assignment checks passed.');
   process.exit(failures ? 1 : 0);

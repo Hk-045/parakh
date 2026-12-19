@@ -135,3 +135,56 @@ export function draftProblems(d: DraftDoc): string[] {
   }
   return p;
 }
+
+/** Marker on answer-leak problems, so the editor shows them as errors (they block publishing). */
+export const LEAK_PREFIX = 'Answer shown to students:';
+
+/**
+ * Audit P0-2: the task text must never hand out the model answers. Looks for the numbers the model answers
+ * produce (SQL reference query outputs; Excel/dashboard value checks) in everything a student reads: title,
+ * task description, questions and rubric. Numbers that are part of the sample data itself (inputs, not answers),
+ * years and small counts are not counted. `sqlRows[i]` = the output rows of Q(i+1)'s reference query.
+ */
+export function answerLeaks(d: DraftDoc, sqlRows?: (unknown[][] | undefined)[]): string[] {
+  const secrets: { n: number; source: string }[] = [];
+  const seedNums = new Set((d.sql_seed.match(/-?\d+(?:\.\d+)?/g) ?? []).map((x) => Number(x)));
+  const add = (v: unknown, source: string) => {
+    const raw = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '';
+    if (!/^-?[\d,]+(?:\.\d+)?$/.test(raw)) return;
+    const n = Number(raw.replace(/,/g, ''));
+    if (!Number.isFinite(n) || Math.abs(n) < 10 || (Number.isInteger(n) && n >= 1900 && n <= 2100) || seedNums.has(n)) return;
+    if (!secrets.some((s) => s.n === n)) secrets.push({ n, source });
+  };
+  if (d.submission_type === 'sql') (sqlRows ?? []).forEach((rows, i) => (rows ?? []).forEach((row) => row.forEach((c) => add(c, `Q${i + 1}'s model answer`))));
+  if (d.submission_type === 'excel' || d.submission_type === 'dashboard') {
+    (d.value_checks ?? []).forEach((v) => add(v.expected, `the value check "${v.label.trim()}"`));
+  }
+  if (!secrets.length) return [];
+
+  const places: { where: string; text: string }[] = [
+    { where: 'the title', text: d.title },
+    { where: 'the task description', text: d.problem_statement },
+    ...d.questions.map((q, i) => ({ where: `Q${i + 1}'s text`, text: q.prompt })),
+    ...d.rubric.flatMap((c) => [
+      { where: `the rubric "${c.name.trim()}"`, text: `${c.name} ${c.description}` },
+      ...c.levels.map((l) => ({ where: `the rubric "${c.name.trim()}" (${l.label})`, text: l.description })),
+    ]),
+  ];
+  const out: string[] = [];
+  for (const p of places) {
+    for (const m of p.text.matchAll(/(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?![\w])/g)) {
+      const n = Number(m[0].replace(/,+$/, '').replace(/,/g, ''));
+      // Exact, or the answer rounded to a whole number ("54,390" for 54389.67).
+      const hit = secrets.find((s) => Math.abs(s.n - n) < 0.005 || (!Number.isInteger(s.n) && Math.abs(s.n) >= 100 && Math.round(s.n) === n));
+      if (hit) {
+        const msg = `${LEAK_PREFIX} ${p.where} contains ${m[0].replace(/,+$/, '')}, which is ${hit.source}. Remove it so students work it out.`;
+        if (!out.includes(msg)) out.push(msg);
+      }
+    }
+  }
+  return out;
+}
+
+/** Output rows saved by "Check queries" (first rows only), in question order, for the editor's leak check. */
+export const sqlCheckRows = (check: { results?: { sample_rows?: unknown[][] }[] } | null | undefined) =>
+  (check?.results ?? []).map((r) => r.sample_rows);

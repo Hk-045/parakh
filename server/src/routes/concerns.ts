@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { hideTest } from '../lib/testData.js';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -194,7 +195,7 @@ concernsRouter.get('/faculty/concerns', async (req, res) => {
        join public.assignments a on a.id = s.assignment_id
        join public.profiles p on p.id = c.student_id
        left join public.cohorts co on co.id = s.cohort_id
-      where s.cohort_id = any($1)
+      where s.cohort_id = any($1)${hideTest('a')}
       order by (c.status = 'resolved'), case when c.status = 'resolved' then -extract(epoch from c.resolved_at) else extract(epoch from c.created_at) end
       limit 300`,
     [mine],

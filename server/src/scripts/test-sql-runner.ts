@@ -152,9 +152,13 @@ async function apiChecks(startedAt: Date) {
   );
   check('Q6 expected output is the single count', rows[5]?.expected_output?.row_count === 1 && rows[5].expected_output.rows[0][0] === 4);
 
-  await pool.query(`delete from public.notifications where type = 'assignment_published' and created_at >= $1`, [startedAt]);
+}
+
+/** Only rows this test process made (is_test), so a live user's work in the same minutes is never touched. */
+async function cleanup(startedAt: Date) {
+  await pool.query(`delete from public.notifications where is_test and type = 'assignment_published' and created_at >= $1`, [startedAt]);
   const del = await pool.query(
-    `delete from public.assignments where created_at >= $1 and created_by = (select id from public.profiles where email = 'faculty.a@parakh.demo')`,
+    `delete from public.assignments where is_test and created_at >= $1 and created_by = (select id from public.profiles where email = 'faculty.a@parakh.demo')`,
     [startedAt],
   );
   console.log(`      cleaned up ${del.rowCount} test assignment(s)`);
@@ -189,7 +193,13 @@ async function main() {
   await runnerChecks();
   await errorLineChecks();
   const reachable = await fetch(`${API}/api/health`).then((r) => r.ok).catch(() => false);
-  if (reachable) await apiChecks(startedAt);
+  if (reachable) {
+    try {
+      await apiChecks(startedAt);
+    } finally {
+      await cleanup(startedAt);
+    }
+  }
   else {
     failures++;
     console.log(`FAIL  API not reachable at ${API}; start it to run the publish checks`);

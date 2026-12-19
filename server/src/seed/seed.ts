@@ -135,6 +135,13 @@ export async function resetDemoData(): Promise<ResetSummary> {
   let story: StorySummary | undefined;
   try {
     await client.query('begin');
+    // Demo data is never test data, even when a test run triggers the reset (see lib/testData.ts).
+    await client.query(`select set_config('app.is_test', 'off', true)`);
+
+    // Test leftovers (rows a test run made and could not clean up) go too; cascades take their submissions.
+    await client.query(`delete from public.assignments where is_test`);
+    await client.query(`delete from public.cohorts where is_test`);
+    await client.query(`delete from public.notifications where is_test`);
 
     // Data created by demo accounts, or marked demo. Cascades remove dependent rows
     // (memberships, assignment links, rubric, submissions -> evaluations -> events/overrides/concerns, jobs).

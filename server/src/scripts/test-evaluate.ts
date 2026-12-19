@@ -548,6 +548,8 @@ async function flowChecks() {
   check(`budget reached → one "${PAUSED_MESSAGE}" event (not repeated)`, paused.length === 1 && paused[0].message === PAUSED_MESSAGE, String(paused.length));
   check('…status stays ready_for_evaluation, no AI call', (await sub(b.submissionId)).status === 'ready_for_evaluation' && !(await evalRow(b.submissionId)));
   __test.setBudget(null);
+  // The budget notices this check sent are test data: remove them.
+  await pool.query(`delete from public.notifications where is_test and type = 'eval_paused' and created_at > now() - interval '1 hour'`);
   await runEvaluate(b.submissionId);
   check('budget available again → evaluates', (await sub(b.submissionId)).status === 'ai_draft_ready');
 
@@ -661,7 +663,7 @@ async function main() {
     console.log('— Worker switch');
     await workerSwitchChecks();
   } finally {
-    if (created.length) await pool.query(`delete from public.assignments where id = any($1)`, [created]);
+    if (created.length) await (await import('../scripts/testCleanup.js')).deleteTestAssignments(created);
     await pool.end();
   }
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll evaluation checks passed');

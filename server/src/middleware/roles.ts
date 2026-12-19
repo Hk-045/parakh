@@ -1,4 +1,5 @@
 import { pool } from '../lib/db.js';
+import { hideTest } from '../lib/testData.js';
 import { HttpError, type AuthUser } from './auth.js';
 
 /**
@@ -23,6 +24,8 @@ export async function getVisibleCohortIds(user: AuthUser): Promise<string[]> {
     sql = `select cohort_id as id from public.cohort_students where student_id = $1`;
     params = [user.id];
   }
+  // Test cohorts (lib/testData.ts) never reach the live product.
+  sql = `select v.id from (${sql}) v join public.cohorts c on c.id = v.id where true${hideTest('c')}`;
   const { rows } = await pool.query<{ id: string }>(sql, params);
   return rows.map((r) => r.id);
 }

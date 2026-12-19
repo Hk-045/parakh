@@ -232,7 +232,7 @@ async function main() {
 }
 
 async function cleanup() {
-  if (assignments.length) await pool.query(`delete from public.assignments where id = any($1)`, [assignments]);
+  if (assignments.length) await (await import('./testCleanup.js')).deleteTestAssignments(assignments);
   if (cohorts.length) await pool.query(`delete from public.cohorts where id = any($1)`, [cohorts]);
 }
 

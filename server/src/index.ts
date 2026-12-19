@@ -12,6 +12,7 @@ import { concernsRouter } from './routes/concerns.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { analyticsRouter } from './routes/analytics.js';
 import { timing } from './lib/timing.js';
+import { TEST_PROCESS } from './lib/testData.js';
 import { warmPool } from './lib/db.js';
 import { evaluateHandler, ingestHandler, startWorker } from './jobs/worker.js';
 import { releaseDue } from './routes/review.js';
@@ -23,7 +24,7 @@ app.use(cors({ origin: allowedOrigins, exposedHeaders: ['Server-Timing'] }));
 app.use(express.json({ limit: '2mb' }));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'parakh-api', time: new Date().toISOString(), ai: env.AI_MOCK === '1' ? 'mock' : 'live' });
+  res.json({ ok: true, service: 'parakh-api', time: new Date().toISOString(), ai: env.AI_MOCK === '1' ? 'mock' : 'live', test_data: TEST_PROCESS });
 });
 
 app.use('/api', meRouter);

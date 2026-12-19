@@ -321,7 +321,7 @@ async function main() {
     console.log('— API');
     await apiChecks(mistakes);
   } finally {
-    if (created.length) await pool.query(`delete from public.assignments where id = any($1)`, [created]);
+    if (created.length) await (await import('./testCleanup.js')).deleteTestAssignments(created);
     if (uploaded.length) await supabaseAdmin.storage.from(SUBMISSION_BUCKET).remove(uploaded);
     await pool.end();
   }

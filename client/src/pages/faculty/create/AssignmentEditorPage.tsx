@@ -164,7 +164,7 @@ export default function AssignmentEditorPage() {
         method: 'POST',
         body: JSON.stringify({ source: 'prompt', ...input }),
       })
-      toast.success(`AI draft ready in ${Math.round(r.ai.ms / 1000)}s`)
+      toast.success('Draft ready')
       queryClient.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
       navigate(`/faculty/assignments/${r.id}`, { replace: !!id })
       return r.id
@@ -191,7 +191,7 @@ export default function AssignmentEditorPage() {
       if (id) form.append('replace_id', id)
       form.append('file', file)
       const r = await api<{ id: string; ai: AiMeta }>('/faculty/assignments/upload', { method: 'POST', body: form })
-      toast.success(`Draft ready from ${input.file.name} in ${Math.round(r.ai.ms / 1000)}s`)
+      toast.success(`Draft ready from ${input.file.name}`)
       queryClient.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
       if (id) {
         // Same assignment, new content: fetch it first, then let the load effect take the fresh copy.
@@ -246,7 +246,7 @@ export default function AssignmentEditorPage() {
       // The server drops the uploaded original when the draft is regenerated from a description.
       queryClient.setQueryData<AssignmentDetail>(['faculty', 'assignment', id], (old) => (old ? { ...old, source_file: null } : old))
       queryClient.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
-      toast.success(`New AI draft ready in ${Math.round(r.ai.ms / 1000)}s`)
+      toast.success('New draft ready')
     } catch (e) {
       toast.error((e as Error).message, { duration: 10000 })
     } finally {
@@ -261,8 +261,9 @@ export default function AssignmentEditorPage() {
     try {
       await flush()
       if (dirtyRef.current) throw new Error("Couldn't save the latest changes. Check your connection and try again.")
-      const r = await api<SqlCheck>(`/faculty/assignments/${id}/check-sql`, { method: 'POST' })
+      const r = await api<SqlCheck & { problems?: string[] }>(`/faculty/assignments/${id}/check-sql`, { method: 'POST' })
       setSqlCheck(r)
+      if (r.problems) setProblems(r.problems)
       return r
     } catch (e) {
       toast.error((e as Error).message)
@@ -642,12 +643,22 @@ function ChecksPanel({
             </span>
           </li>
         )}
-        {others.map((p) => (
-          <li key={p} className="flex items-start gap-2 text-[13px]">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-warning-fg" />
-            <span>{p}</span>
-          </li>
-        ))}
+        {others.map((p) =>
+          p.startsWith(LEAK_PREFIX) ? (
+            // An answer in the task text blocks publishing (audit P0-2): red, with the value picked out.
+            <li key={p} className="flex items-start gap-2 rounded-md bg-status-error-bg px-2 py-1.5 text-[13px] text-status-error-fg">
+              <CircleX className="mt-0.5 size-4 shrink-0" />
+              <span>
+                <b className="font-semibold">Gives away an answer.</b> <LeakText text={p.slice(LEAK_PREFIX.length).trim()} />
+              </span>
+            </li>
+          ) : (
+            <li key={p} className="flex items-start gap-2 text-[13px]">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-warning-fg" />
+              <span>{p}</span>
+            </li>
+          ),
+        )}
       </ul>
       {sql && (
         <Button type="button" variant="outline" size="sm" className="self-start" onClick={onCheckQueries} disabled={checking}>
@@ -655,17 +666,26 @@ function ChecksPanel({
           {checking ? 'Checking…' : 'Check queries'}
         </Button>
       )}
-      {ai && (
-        <p className="text-meta border-t pt-2">
-          AI draft by {ai.model} in {Math.round(ai.ms / 1000)}s{ai.attempts > 1 ? ', after one retry' : ''}.
-        </p>
-      )}
       {ai?.fallback_used && (
         <p className="rounded-md bg-status-warning-bg px-2.5 py-1.5 text-[13px] text-status-warning-fg">
           The main model declined part of this request, so a fallback model drafted it. Review it closely.
         </p>
       )}
     </section>
+  )
+}
+
+/** Must match the server's marker (server/src/assignments/draft.ts LEAK_PREFIX). */
+const LEAK_PREFIX = 'Answer shown to students:'
+
+/** "the task description contains 4970, which is Q3's model answer": the place and the number in bold. */
+function LeakText({ text }: { text: string }) {
+  const m = text.match(/^(.*?) contains (\S+), (.*)$/)
+  if (!m) return <>{text}</>
+  return (
+    <>
+      <b className="font-semibold">{m[1].charAt(0).toUpperCase() + m[1].slice(1)}</b> contains <mark className="rounded bg-white/70 px-1 font-semibold tabular-nums text-inherit">{m[2]}</mark>, {m[3]}
+    </>
   )
 }
 

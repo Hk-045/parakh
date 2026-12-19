@@ -70,13 +70,51 @@ export function hideAnswers(text: string, s: AnswerSecrets, sql = false): string
   }
   if (s.numbers.length) {
     // A number token, not part of a word or label ("Q4", "sk-2", "v1.2"): "3540", "3,540", "₹1,15,85,000", "54389.67".
-    out = out.replace(/(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?![\w])/g, (m) => {
-      const trail = m.match(/,+$/)?.[0] ?? '';
-      const core = trail ? m.slice(0, -trail.length) : m;
+    // A currency sign or unit in front goes with the number, so the text never reads "₹the expected value".
+    out = out.replace(/(?:(?:₹|\$|Rs\.?|INR)\s?)?(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?![\w])/g, (m) => {
+      const num = m.replace(/^(?:₹|\$|Rs\.?|INR)\s?/, '');
+      const trail = num.match(/,+$/)?.[0] ?? '';
+      const core = trail ? num.slice(0, -trail.length) : num;
       const n = toNumber(core);
       return s.numbers.some((x) => Math.abs(x - n) < 0.005) ? HIDDEN + trail : m;
     });
   }
   for (const w of s.words) out = out.replace(new RegExp(`(?<![\\w])${escape(w)}(?![\\w])`, 'gi'), HIDDEN);
-  return out;
+  return tidy(out);
+}
+
+/** One plain phrase, never a stutter: "the expected value (the expected value)" or "the expected value and the expected value". */
+function tidy(t: string): string {
+  if (!t.includes(HIDDEN)) return t;
+  const h = escape(HIDDEN);
+  return t
+    .replace(new RegExp(`${h}\\s*\\(\\s*${h}\\s*\\)`, 'g'), HIDDEN)
+    .replace(new RegExp(`${h}(?:\\s*(?:,|/|and|or|-|–)\\s*${h})+`, 'g'), 'the expected values')
+    .replace(/the expected values?\s*%/g, (m) => m.replace(/\s*%$/, ''))
+    // "expected 4970" → not "expected the expected value"
+    .replace(/\b(e)xpected:?\s+(?=the expected value)/gi, (_m, e: string) => (e === 'E' ? '\u0000' : ''))
+    .replace(/\u0000the/g, 'The');
+}
+
+/** Keys that hold an expected answer: before the deadline they never reach a student, whatever object they sit in. */
+const ANSWER_KEYS = new Set(['expected', 'expected_rows', 'expected_preview', 'expected_output', 'expected_value', 'reference_query', 'model_answer', 'first_diff', 'missing']);
+
+/**
+ * The whole student response, made safe before the deadline (audit P0-3): every string is passed through
+ * hideAnswers (criterion reasons, evidence quotes and tooltips, chips, feedback, check details, notes) and every
+ * answer-holding key is emptied. `keep` names keys whose text is the student's own (their output, their message).
+ */
+export function guardDeep<T>(value: T, s: AnswerSecrets, sql: boolean, keep: ReadonlySet<string> = new Set()): T {
+  const walk = (v: unknown, key?: string): unknown => {
+    // Ids and timestamps are never answer text, and a UUID segment or "18:29" must not be touched.
+    if (key && (keep.has(key) || /(?:^id|_id|_at|_until)$/.test(key))) return v;
+    if (key && ANSWER_KEYS.has(key)) return v === null || v === undefined ? v : null;
+    if (typeof v === 'string') return hideAnswers(v, s, sql);
+    if (Array.isArray(v)) return v.map((x) => walk(x));
+    if (v && typeof v === 'object' && !(v instanceof Date)) {
+      return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, walk(x, k)]));
+    }
+    return v;
+  };
+  return walk(value) as T;
 }

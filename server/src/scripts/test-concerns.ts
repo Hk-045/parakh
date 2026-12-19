@@ -230,8 +230,8 @@ async function cleanup() {
   await removeFrom(SUBMISSION_BUCKET, rows.map((r) => r.attachment_path)).catch(() => undefined);
   const { rows: cs } = await pool.query(`select c.id from public.concerns c join public.evaluations e on e.id = c.evaluation_id where e.submission_id = any($1)`, [subs]);
   const links = [...subs.map((s) => `/student/submissions/${s}`), ...cs.map((c) => `/faculty/concerns/${c.id}`)];
-  await pool.query(`delete from public.notifications where link = any($1)`, [links]);
-  if (created.length) await pool.query(`delete from public.assignments where id = any($1)`, [created]);
+  await pool.query(`delete from public.notifications where is_test and link = any($1)`, [links]);
+  if (created.length) await (await import('./testCleanup.js')).deleteTestAssignments(created);
 }
 
 try {

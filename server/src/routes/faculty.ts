@@ -1,4 +1,5 @@
 import { categoryFor } from '../lib/categories.js';
+import { hideTest } from '../lib/testData.js';
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -6,7 +7,7 @@ import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { getVisibleCohortIds } from '../middleware/roles.js';
-import { DOMAINS, SUBMISSION_TYPES, draftDocSchema, draftProblems, rubricTotal, type DraftDoc } from '../assignments/draft.js';
+import { DOMAINS, SUBMISSION_TYPES, answerLeaks, draftDocSchema, draftProblems, rubricTotal, sqlCheckRows, type DraftDoc } from '../assignments/draft.js';
 import { TEMPLATES, findTemplate } from '../assignments/templates.js';
 import { convertDocument, generateDraft } from '../assignments/generate.js';
 import { checkReferenceQueries, type SqlCheck } from '../assignments/sqlcheck.js';
@@ -154,7 +155,7 @@ async function loadVisible(req: Request, id: string) {
             a.late_penalty_pct_per_day::float as late_penalty_pct_per_day, a.type_config, (a.created_by = $2) as mine,
             coalesce((select array_agg(ac.cohort_id) from public.assignment_cohorts ac where ac.assignment_id = a.id), '{}') as cohort_ids
        from public.assignments a
-      where a.id = $1
+      where a.id = $1${hideTest('a')}
         and (a.created_by = $2 or (a.status = 'published' and exists (
               select 1 from public.assignment_cohorts ac where ac.assignment_id = a.id and ac.cohort_id = any($3))))`,
     [id, req.user!.id, cohortIds],
@@ -223,9 +224,9 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
                 and s.status in ('ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review')
                 and (e.confidence = 'low' or jsonb_path_exists(coalesce(e.flags, '[]'::jsonb), '$[*] ? (@.type != "partial_match")') or s.status in ('needs_manual_review', 'manual_review')))::int as needs_attention
        from public.assignments a
-      where a.created_by = $1
+      where (a.created_by = $1
          or (a.status = 'published' and exists (select 1 from public.assignment_cohorts ac
-                                                where ac.assignment_id = a.id and ac.cohort_id = any($2)))
+                                                where ac.assignment_id = a.id and ac.cohort_id = any($2))))${hideTest('a')}
       order by (a.status = 'draft') desc, a.deadline asc nulls last, a.updated_at desc`,
     [req.user!.id, cohortIds],
   );
@@ -326,7 +327,7 @@ facultyRouter.get('/faculty/assignments/:id', async (req, res) => {
     source_file: file ? { name: file.name, mime: file.mime, size: file.size, pages: file.pages ?? null } : null,
     ai: a.type_config?.ai ?? null,
     sql_check: a.type_config?.sql_check ?? null,
-    problems: a.draft ? draftProblems(a.draft) : [],
+    problems: a.draft ? editorProblems(a.draft, a.type_config?.sql_check) : [],
   });
 });
 
@@ -366,7 +367,7 @@ facultyRouter.put('/faculty/assignments/:id/draft', async (req, res) => {
     [a.id, draft, draft.title.trim() || 'Untitled assignment', draft.problem_statement, draft.domain, draft.submission_type, draft.total_marks],
   );
   if (rows.length === 0) throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
-  res.json({ updated_at: rows[0].updated_at, problems: draftProblems(draft), rubric_total: rubricTotal(draft) });
+  res.json({ updated_at: rows[0].updated_at, problems: editorProblems(draft, a.type_config?.sql_check), rubric_total: rubricTotal(draft) });
 });
 
 /** Replace the draft with a new AI draft. */
@@ -400,8 +401,17 @@ facultyRouter.post('/faculty/assignments/:id/check-sql', async (req, res) => {
     `update public.assignments set type_config = coalesce(type_config, '{}'::jsonb) || jsonb_build_object('sql_check', $2::jsonb) where id = $1`,
     [a.id, JSON.stringify(check)],
   );
-  res.json(check);
+  res.json({ ...check, problems: editorProblems(draft, check) });
 });
+
+/** The editor's list: rule problems, then answers the task text gives away (audit P0-2; these block publishing). */
+function editorProblems(draft: DraftDoc, sqlCheck: unknown): string[] {
+  try {
+    return [...draftProblems(draft), ...answerLeaks(draft, sqlCheckRows(sqlCheck as never))];
+  } catch {
+    return draftProblems(draft);
+  }
+}
 
 facultyRouter.delete('/faculty/assignments/:id', async (req, res) => {
   const a = await loadOwn(req, req.params.id);
@@ -438,6 +448,10 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
       throw new HttpError(400, `Q${failed + 1}'s reference query fails: ${sqlRun.check.results[failed].message} Fix it, then publish.`);
     }
   }
+
+  // Audit P0-2: the task text may not give away a model answer (full outputs here, not only the first rows).
+  const leaks = answerLeaks(draft, sqlRun?.outputs.map((o) => (o.ok ? o.rows : undefined)));
+  if (leaks.length) throw new HttpError(400, `Fix these before publishing: ${leaks.join(' ')}`);
 
   const deadline = new Date(body.deadline);
   if (deadline.getTime() < Date.now() + 5 * 60_000) throw new HttpError(400, 'Pick a deadline at least a few minutes in the future.');

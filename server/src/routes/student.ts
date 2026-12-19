@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { answerSecrets, hideAnswers } from '../lib/answer-guard.js';
+import { hideTest } from '../lib/testData.js';
+import { answerSecrets, guardDeep, hideAnswers } from '../lib/answer-guard.js';
 import { readFile } from 'node:fs/promises';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -58,7 +59,7 @@ async function loadForStudent(req: Request, id: string): Promise<StudentAssignme
             a.sql_schema, a.sql_seed, a.type_config, a.draft, a.status,
             coalesce((select array_agg(ac.cohort_id) from public.assignment_cohorts ac
                        where ac.assignment_id = a.id and ac.cohort_id = any($2)), '{}') as my_cohort_ids
-       from public.assignments a where a.id = $1`,
+       from public.assignments a where a.id = $1${hideTest('a')}`,
     [id, mine],
   );
   if (rows.length === 0) throw new HttpError(404, 'Assignment not found. It may have been removed by a demo reset.');
@@ -103,7 +104,7 @@ studentRouter.get('/student/assignments', async (req, res) => {
               where s.assignment_id = a.id and s.student_id = $1 and s.is_latest and e.released_at is not null
               order by e.released_at desc limit 1) as result
        from public.assignments a
-      where a.status = 'published'
+      where a.status = 'published'${hideTest('a')}
         and exists (select 1 from public.assignment_cohorts ac where ac.assignment_id = a.id and ac.cohort_id = any($2))
       order by a.deadline asc`,
     [me, mine],
@@ -412,7 +413,7 @@ studentRouter.get('/student/submissions/:id', async (req, res) => {
             (select p.name from public.cohort_faculty cf join public.profiles p on p.id = cf.faculty_id
               where cf.cohort_id = s.cohort_id order by (p.id = a.created_by) desc, p.name limit 1) as faculty_name
        from public.submissions s join public.assignments a on a.id = s.assignment_id
-      where s.id = $1 and s.student_id = $2`,
+      where s.id = $1 and s.student_id = $2${hideTest('a')}`,
     [req.params.id, req.user!.id],
   );
   if (rows.length === 0) throw new HttpError(404, 'Submission not found. It may have been removed by a demo reset.');
@@ -484,7 +485,7 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
           chip: r.chip,
           summary: afterDeadline || r.status === 'error' || r.status === 'dialect_error' || r.status === 'empty' || r.status === 'match'
             ? r.summary
-            : `your output doesn't match the expected output (you returned ${r.got_rows ?? 0} ${r.got_rows === 1 ? 'row' : 'rows'}). The expected rows open after the deadline.`,
+            : `your output doesn't match the expected output (you returned ${r.got_rows ?? 0} ${r.got_rows === 1 ? 'row' : 'rows'}).`,
           got_rows: r.got_rows,
           got_preview: r.got_preview,
           error: r.error ?? null,
@@ -520,7 +521,7 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
           ? `Read by AI · ${checks.static.total} code checks`
           : 'Read by AI';
 
-  return {
+  const result = {
     total: f.total,
     max_total: f.max_total,
     penalty_pct: f.penalty_pct ?? 0,
@@ -569,7 +570,13 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
     // Security findings (values masked at ingestion). Prompt-injection details stay with faculty.
     security: ((checks.safety?.secrets ?? []) as any[]).map((x) => ({ label: x.label, at: x.at, masked: x.masked, advice: x.advice })),
   };
+  // Before the deadline, nothing in the response carries an expected value: evidence (the tooltips), chips,
+  // check details and feedback included, not only the reasons (audit P0-3). Redaction happens here, never in the UI.
+  return secrets ? guardDeep(result, secrets, type === 'sql', STUDENT_OWN) : result;
 }
+
+/** Text in a released result that is the student's own: their output and their concern messages. */
+const STUDENT_OWN = new Set(['got_preview', 'got_rows', 'message']);
 
 /** My released results, newest first (the Results page). */
 studentRouter.get('/student/results', async (req, res) => {

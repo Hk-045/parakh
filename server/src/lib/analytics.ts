@@ -1,4 +1,5 @@
 import { pool } from './db.js';
+import { hideTest } from './testData.js';
 import { CATEGORIES, CATEGORY_LABEL, categoryFor, type Category } from './categories.js';
 
 /**
@@ -114,7 +115,7 @@ async function pairRows(cohortIds: string[], range: Range | null): Promise<PairR
        join public.profiles p on p.id = cs.student_id
        left join public.submissions s on s.assignment_id = a.id and s.student_id = cs.student_id and s.is_latest
        left join public.evaluations e on e.submission_id = s.id
-      where a.status = 'published' and ac.cohort_id = any($1::uuid[])
+      where a.status = 'published' and ac.cohort_id = any($1::uuid[])${hideTest('a')}
         and ($2::timestamptz is null or a.published_at >= $2) and ($3::timestamptz is null or a.published_at < $3)`,
     [cohortIds, range?.from ?? null, range?.to ?? null],
   );
@@ -150,7 +151,7 @@ async function criterionRows(cohortIds: string[], range: Range | null): Promise<
        join public.evaluations e on e.submission_id = s.id
        cross join lateral jsonb_array_elements(coalesce(e.final_result->'criteria', '[]'::jsonb)) c
        left join public.rubric_criteria rc on rc.id::text = c->>'criterion_id'
-      where a.status = 'published' and ac.cohort_id = any($1::uuid[])
+      where a.status = 'published' and ac.cohort_id = any($1::uuid[])${hideTest('a')}
         and ($2::timestamptz is null or a.published_at >= $2) and ($3::timestamptz is null or a.published_at < $3)`,
     [cohortIds, range?.from ?? null, range?.to ?? null],
   );
@@ -181,7 +182,7 @@ async function concernRows(cohortIds: string[], range: Range | null): Promise<Co
        join public.submissions s on s.id = e.submission_id
        join public.assignments a on a.id = s.assignment_id
        join public.assignment_cohorts ac on ac.assignment_id = a.id and ac.cohort_id = s.cohort_id
-      where ac.cohort_id = any($1::uuid[])
+      where ac.cohort_id = any($1::uuid[])${hideTest('a')}
         and ($2::timestamptz is null or a.published_at >= $2) and ($3::timestamptz is null or a.published_at < $3)`,
     [cohortIds, range?.from ?? null, range?.to ?? null],
   );
@@ -470,7 +471,7 @@ export async function headList(cohortIds: string[], days: number, kind: ListKind
          join public.submissions s on s.id = e.submission_id
          join public.assignments a on a.id = s.assignment_id
          join public.profiles p on p.id = co.student_id
-        where s.cohort_id = any($1::uuid[]) and a.published_at >= $2 and a.published_at < $3
+        where s.cohort_id = any($1::uuid[]) and a.published_at >= $2 and a.published_at < $3${hideTest('a')}
         order by co.created_at desc`,
       [cohortIds, current.from, current.to],
     );

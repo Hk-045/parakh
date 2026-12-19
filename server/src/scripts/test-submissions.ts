@@ -2,6 +2,7 @@
 // Run: npm run test:submissions -w server [-- http://localhost:4000]
 // Needs the API running. Creates its own demo assignments (straight in the database, so deadlines can be
 // in the past) and removes them, their submissions and files at the end. Uses GitHub (GITHUB_TOKEN) for repo checks.
+import { deleteTestAssignments } from './testCleanup.js';
 import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { env } from '../env.js';
@@ -228,8 +229,8 @@ async function cleanup() {
     [created],
   );
   await removeFrom(SUBMISSION_BUCKET, rows.map((r) => r.path));
-  const del = await pool.query(`delete from public.assignments where id = any($1)`, [created]);
-  console.log(`      cleaned up ${del.rowCount} test assignment(s) and ${rows.length} file(s)`);
+  const del = await deleteTestAssignments(created);
+  console.log(`      cleaned up ${del} test assignment(s) and ${rows.length} file(s)`);
 }
 
 async function main() {

@@ -1,6 +1,7 @@
 // Step 13 checks: live pipeline events endpoint, access rules, the "after" cursor, no internal
 // error text for students, the faculty side panel, and the step builder (no fake "done" steps).
 // Run: npm run test:pipeline -w server [-- http://localhost:4000]   (needs the API running)
+import { deleteTestAssignments } from './testCleanup.js';
 import { createClient } from '@supabase/supabase-js';
 import { env } from '../env.js';
 import { pool } from '../lib/db.js';
@@ -206,7 +207,7 @@ async function main() {
     console.log('— Events API');
     await apiChecks();
   } finally {
-    for (const id of created) await pool.query(`delete from public.assignments where id = $1`, [id]);
+    await deleteTestAssignments(created);
     await pool.end();
   }
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll pipeline checks passed');

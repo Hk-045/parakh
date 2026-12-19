@@ -54,6 +54,9 @@ function units() {
   const fix = hideAnswers("Add WHERE o.order_date BETWEEN '2024-01-01' AND '2024-12-31' to Q2. Q1 uses GROUP BY r.region_name correctly.", sec, true);
   check('answer guard: the exact SQL fix for a wrong question is hidden; a right one stays',
     !fix.includes("BETWEEN '2024-01-01'") && fix.includes('the right clause (shown after the deadline) to Q2') && fix.includes('GROUP BY r.region_name'), fix);
+  check('answer guard: a currency sign goes with the hidden number ("₹4,970" → "the expected value")',
+    hideAnswers('Q4 shows ₹4,970 and Rs. 3540.', sec, true) === 'Q4 shows the expected value and the expected value.'.replace('the expected value and the expected value', 'the expected values'), hideAnswers('Q4 shows ₹4,970 and Rs. 3540.', sec, true));
+  check('answer guard: one phrase, never a stutter', hideAnswers('Expected 4970 (4,970.00).', sec, true) === 'The expected value.', hideAnswers('Expected 4970 (4,970.00).', sec, true));
   check('answer guard: question numbers, years and small counts are never touched', hideAnswers('Q4 in 2024: 3 of 5 rows.', sec, true) === 'Q4 in 2024: 3 of 5 rows.');
 }
 
@@ -91,14 +94,14 @@ async function fixture() {
     matched: 1,
     results: [
       { label: 'Q1', status: 'match', chip: '✓', summary: 'matches the expected output (1 row).', expected_rows: 1, got_rows: 1, expected_preview: { columns: ['region', 'revenue'], rows: [['East', 111]] }, got_preview: { columns: ['region', 'revenue'], rows: [['East', 111]] }, order_matters: false },
-      { label: 'Q2', status: 'mismatch', chip: '× output differs', summary: `output differs: expected 1 row, got 1; First difference: expected [${SECRET}], got [wrong].`, expected_rows: 1, got_rows: 1, expected_preview: { columns: ['x'], rows: [[SECRET]] }, got_preview: { columns: ['x'], rows: [['wrong']] }, order_matters: false },
+      { label: 'Q2', status: 'mismatch', chip: '× output differs', summary: `output differs: expected 1 row, got 1; First difference: expected [${SECRET}], got [wrong].`, expected_rows: 1, got_rows: 1, expected_preview: { columns: ['x', 'revenue'], rows: [[SECRET, 4970]] }, got_preview: { columns: ['x', 'revenue'], rows: [['wrong', 10]] }, order_matters: false },
     ],
   };
   const ai = (confidence: string, flags: object[], off = 1) => ({
     relevance: 'relevant' as const,
     requirements: [],
     relevance_note: '',
-    criteria: rubric.map((r) => ({ criterion_id: r.id, name: r.name, marks: Math.max(r.max_marks - off, 0), max_marks: r.max_marks, reason: `AI reason for ${r.name}: Q2 returned wrong instead of ${SECRET}.`, evidence: [{ question: 'Q2' }], confidence, notes: [] })),
+    criteria: rubric.map((r) => ({ criterion_id: r.id, name: r.name, marks: Math.max(r.max_marks - off, 0), max_marks: r.max_marks, reason: `AI reason for ${r.name}: Q2 returned wrong instead of ${SECRET}.`, evidence: [{ question: 'Q2', quote: `returns wrong; expected ${SECRET} with ₹4,970 revenue` }], confidence, notes: [] })),
     total: rubric.reduce((s, r) => s + Math.max(r.max_marks - off, 0), 0),
     max_total: rubric.reduce((s, r) => s + r.max_marks, 0),
     strengths: ['Clean joins across orders and regions.'],
@@ -118,6 +121,7 @@ async function fixture() {
     ]);
     await pool.query(`insert into public.evidence_bundles (submission_id, type, bundle, size_bytes, ms, checks) values ($1, 'sql', '{}', 2, 1, $2)`, [s.id, JSON.stringify({ sql: sqlCheck })]);
     await pool.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'verify_detail', 'Q2 × output differs', 'warning')`, [s.id]);
+    await pool.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'ai_done', $2, 'info')`, [s.id, `AI draft ready: Q2 should total 4970`]);
     return s.id as string;
   };
   const ids = {
@@ -191,6 +195,13 @@ async function api() {
   check('result: Done well and Improve next come through', res?.strengths?.[0]?.startsWith('Clean joins') && res.improvements.length === 1 && res.improvements[0].includes('the expected value'));
   check('result: Q1 ✓ / Q2 ✗ chips and the student\'s own output', res?.sql?.results?.[0]?.status === 'match' && res.sql.results[1].status === 'mismatch' && res.sql.results[1].got_preview?.rows?.[0]?.[0] === 'wrong');
   check('before the deadline: the expected rows are hidden everywhere in the response (rows, reasons, feedback)', res?.sql?.expected_visible === false && res.sql.results[1].expected_preview === null && !r1.text.includes(SECRET) && res.criteria[0].reason.includes('the expected value'));
+  // Audit P0-3: the WHOLE student JSON (evidence tooltips, chips, events included), not only the reasons.
+  const ev1 = await call(st1, 'GET', `/submissions/${ids.harish}/events`);
+  const all = r1.text + ev1.text;
+  check('before the deadline: no expected value anywhere in the student JSON (result + events)',
+    !all.includes(SECRET) && !/4970|4,970/.test(all) && res.criteria[0].evidence[0].quote.includes('the expected value'), all.match(/.{40}(?:4970|4,970|SECRET).{20}/)?.[0] ?? '');
+  check('redaction reads cleanly: no "₹the expected value", no doubled phrase',
+    !/₹\s?the expected|the expected value\s*\(the expected value|the expected value (?:and|,) the expected value/.test(all), res.criteria[0].evidence[0].quote);
   check('cohort average hidden with fewer than 5 released results', res?.cohort_average === null);
   check('no confidence or internal AI fields reach the student', !/"confidence"|ai_result|confidence_reasons|"flags"/.test(r1.text));
 
@@ -253,7 +264,7 @@ async function main() {
     console.log('— API');
     await api();
   } finally {
-    if (created.length) await pool.query(`delete from public.assignments where id = any($1)`, [created]);
+    if (created.length) await (await import('./testCleanup.js')).deleteTestAssignments(created);
     await pool.end();
   }
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll release checks passed');

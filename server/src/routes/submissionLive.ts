@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { answerSecrets, hideAnswers } from '../lib/answer-guard.js';
 import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
@@ -59,11 +60,23 @@ submissionLiveRouter.get('/submissions/:id/events', requireAuth, async (req, res
   const hiddenNow =
     s.status !== 'released' ? HIDDEN : Date.now() > new Date(s.deadline).getTime() ? ['safety_detail'] : ['safety_detail', 'crosscheck_detail'];
   const visible = student ? rows.filter((e) => !hiddenNow.includes(e.stage)) : rows;
+  // Released before the deadline: no event line may quote an expected value either (audit P0-3).
+  let guardText = (t: string) => t;
+  if (student && s.status === 'released' && Date.now() <= new Date(s.deadline).getTime() && visible.length) {
+    const { rows: g } = await pool.query(
+      `select b.checks, e.ai_result->'cross_check' as cross_check, s.type
+         from public.submissions s left join public.evidence_bundles b on b.submission_id = s.id
+         left join public.evaluations e on e.submission_id = s.id where s.id = $1`,
+      [s.id],
+    );
+    const secrets = answerSecrets(g[0]?.checks ?? {}, g[0]?.cross_check);
+    guardText = (t: string) => hideAnswers(t, secrets, g[0]?.type === 'sql');
+  }
   res.json({
     status: s.status,
     is_latest: s.is_latest,
     manual_review_reason: s.manual_review_reason && (student ? studentSafe(s.manual_review_reason) : s.manual_review_reason),
-    events: student ? visible.map((e) => ({ ...e, level: e.stage === 'eval_paused' ? 'info' : e.level, message: forStudent(e) })) : rows,
+    events: student ? visible.map((e) => ({ ...e, level: e.stage === 'eval_paused' ? 'info' : e.level, message: guardText(forStudent(e)) })) : rows,
   });
 });
 

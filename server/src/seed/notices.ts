@@ -66,8 +66,9 @@ export async function demoHeadNotifications(idByEmail: Map<string, string>) {
   }
   if (!rows.length) return 0;
   await pool.query(
-    `insert into public.notifications (user_id, type, title, link)
-     select x.user_id, x.type, x.title, x.link from jsonb_to_recordset($1::jsonb) as x(user_id uuid, type text, title text, link text)`,
+    // Demo data, never test data, even when a test run triggers the reset (lib/testData.ts).
+    `insert into public.notifications (user_id, type, title, link, is_test)
+     select x.user_id, x.type, x.title, x.link, false from jsonb_to_recordset($1::jsonb) as x(user_id uuid, type text, title text, link text)`,
     [JSON.stringify(rows)],
   );
   return rows.length;

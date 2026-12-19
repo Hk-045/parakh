@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { hideTest } from '../lib/testData.js';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { pool } from '../lib/db.js';
@@ -57,7 +58,7 @@ async function assignmentForReview(req: Request, id: string) {
                         from public.assignment_cohorts ac join public.cohorts c on c.id = ac.cohort_id
                        where ac.assignment_id = a.id and ac.cohort_id = any($2)), '[]') as cohorts
        from public.assignments a
-      where a.id = $1 and a.status = 'published'
+      where a.id = $1 and a.status = 'published'${hideTest('a')}
         and exists (select 1 from public.assignment_cohorts ac where ac.assignment_id = a.id and ac.cohort_id = any($2))`,
     [id, mine],
   );

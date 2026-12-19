@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../lib/db.js';
+import { hideTest } from '../lib/testData.js';
 import { HttpError, requireAuth } from '../middleware/auth.js';
 
 /** The header bell (every role): latest 20 and the unread count, polled every 30 s. Only the caller's own rows. */
@@ -10,8 +11,8 @@ notificationsRouter.use('/notifications', requireAuth);
 notificationsRouter.get('/notifications', async (req, res) => {
   const me = req.user!.id;
   const [items, unread] = await Promise.all([
-    pool.query(`select id, type, title, link, read, created_at from public.notifications where user_id = $1 order by created_at desc limit 20`, [me]),
-    pool.query(`select count(*)::int as n from public.notifications where user_id = $1 and not read`, [me]),
+    pool.query(`select id, type, title, link, read, created_at from public.notifications n where user_id = $1${hideTest('n')} order by created_at desc limit 20`, [me]),
+    pool.query(`select count(*)::int as n from public.notifications n where user_id = $1 and not read${hideTest('n')}`, [me]),
   ]);
   res.json({ unread: unread.rows[0].n, items: items.rows });
 });

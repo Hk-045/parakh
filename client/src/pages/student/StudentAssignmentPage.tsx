@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowLeft, Download, ImageIcon, Loader2, Plus, ShieldCheck, X } from 'lucide-react'
+import { ArrowLeft, Download, ImageIcon, Loader2, Plus, X } from 'lucide-react'
 import { ApiError, api, apiBlob, downloadText } from '@/lib/api'
 import { TYPE_LABEL } from '@/lib/assignments'
 import { MANUAL_REVIEW_TEXT, dueLabel, formatWhen, penaltyNow, withMime, type QuickCheck, type StudentAssignment, type SubmitResult } from '@/lib/student'
@@ -313,36 +313,69 @@ function SubmitPanel({
     return fd
   }, [type, genai, sqlAnswers, githubUrl, deployedUrl, insights, pasted, files, pairs])
 
-  const runChecks = useCallback(async () => {
+  // Audit P1-12: a file over its limit is refused the moment it is picked (the server refuses it too).
+  const tooBig = files
+    .map((f) => {
+      const ext = f.name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? ''
+      const max = a.accepts.max_bytes?.[ext]
+      return max && f.size > max ? `${f.name} is ${mb(f.size)}. The limit is ${mb(max)}. Make it smaller (for a notebook: clear large outputs), then pick it again.` : null
+    })
+    .filter((t): t is string => !!t)
+  const sizeChecks: QuickCheck[] = tooBig.map((text) => ({ level: 'error', text }))
+
+  /** Runs the server's quick checks on the current inputs; returns them (null if they could not run). */
+  const runChecks = useCallback(async (): Promise<QuickCheck[] | null> => {
     const seq = ++checkSeq.current
+    if (tooBig.length) {
+      setChecks(null)
+      setChecking(false)
+      return sizeChecks
+    }
     setChecking(true)
     try {
       const r = await api<{ ok: boolean; checks: QuickCheck[] }>(`/student/assignments/${a.id}/check`, { method: 'POST', body: buildForm() })
       if (seq === checkSeq.current) setChecks(r.checks)
+      return r.checks
     } catch (e) {
+      // Keep a visible state: an error the server explains (e.g. 413 too big) blocks like any other.
+      const failed: QuickCheck[] | null = e instanceof ApiError && e.status >= 400 && e.status < 500 ? [{ level: 'error', text: e.message }] : null
       if (seq === checkSeq.current) {
-        setChecks(null)
-        toast.error((e as Error).message)
+        setChecks(failed)
+        if (!failed) toast.error((e as Error).message)
       }
+      return failed
     } finally {
       if (seq === checkSeq.current) setChecking(false)
     }
-  }, [a.id, buildForm])
-
-  // Files: check as soon as they are picked (design/Submit). Other inputs: checks go stale on edit.
-  useEffect(() => {
-    if (files.length > 0) void runChecks()
-    else if (type !== 'sql' && type !== 'github') setChecks(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [files])
+  }, [a.id, buildForm, tooBig.join('|')])
+
+  // Audit P1-10: checks always describe the current inputs. Every change re-runs them (debounced), so a warning
+  // such as "add your key insights" or "add 3 samples" goes away as soon as it is fixed.
+  const hasInputNow =
+    type === 'sql' ? sqlAnswers.some((x) => x.trim()) : type === 'github' ? /github\.com\/[^/\s]+\/[^/\s]+/i.test(githubUrl) : type === 'code' ? files.length > 0 || !!pasted.trim() : files.length > 0
   useEffect(() => {
-    if (type === 'sql' || type === 'github' || type === 'code') setChecks(null)
-  }, [sqlAnswers, githubUrl, deployedUrl, pasted, type, pairs])
+    if (!hasInputNow) {
+      checkSeq.current++
+      setChecks(null)
+      setChecking(false)
+      return
+    }
+    const t = setTimeout(() => void runChecks(), files.length && !checks ? 0 : 700)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buildForm, hasInputNow])
 
   async function submit() {
     if (submitting) return
     setSubmitting(true)
     try {
+      // Audit P1-11: one click runs the checks on what is on screen now, then submits if nothing blocks.
+      const fresh = await runChecks()
+      if (fresh?.some((c) => c.level === 'error')) {
+        toast.error('Fix the items marked in red, then submit.')
+        return
+      }
       const r = await api<SubmitResult>(`/student/assignments/${a.id}/submissions`, { method: 'POST', body: buildForm() })
       toast.success(`Submitted · Receipt #${r.receipt_code}`)
       await queryClient.invalidateQueries({ queryKey: ['student'] })
@@ -357,8 +390,8 @@ function SubmitPanel({
 
   const hasInput =
     type === 'sql' ? sqlAnswers.some((s) => s.trim()) : type === 'github' ? !!githubUrl.trim() : type === 'code' ? files.length > 0 || !!pasted.trim() : files.length > 0
-  const blocked = checks?.some((c) => c.level === 'error') ?? false
-  const busy = submitting || checking
+  const shown = tooBig.length ? sizeChecks : checks
+  const blocked = shown?.some((c) => c.level === 'error') ?? false
 
   return (
     <section className="flex flex-col gap-4 rounded-xl border bg-card px-4 py-5 sm:px-5" aria-labelledby="submit-work">
@@ -425,7 +458,6 @@ function SubmitPanel({
                   placeholder="https://github.com/your-name/your-project"
                   value={githubUrl}
                   onChange={(e) => setGithubUrl(e.target.value)}
-                  onBlur={() => githubUrl.trim() && void runChecks()}
                 />
                 <p className="text-meta">The repo must be public. We evaluate the latest commit at the time you submit.</p>
               </div>
@@ -461,15 +493,6 @@ function SubmitPanel({
             </div>
           )}
 
-          <QuickChecks checks={checks} checking={checking} />
-
-          {(type === 'sql' || type === 'github' || type === 'code') && !checks && hasInput && (
-            <Button type="button" variant="outline" size="sm" className="self-start" onClick={runChecks} disabled={busy}>
-              {checking ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
-              Run quick checks
-            </Button>
-          )}
-
           {past && penalty.pct > 0 && !a.resubmit_request && (
             <p className="rounded-lg bg-status-warning-bg px-3 py-2.5 text-sm text-status-warning-fg">
               The deadline has passed. Submitting now counts as late: −{penalty.pct}% ({penalty.days} {penalty.days === 1 ? 'day' : 'days'} late).
@@ -477,8 +500,14 @@ function SubmitPanel({
           )}
 
           {/* Sticky so the main action stays on screen on short laptops and long forms (GenAI samples, insights). */}
-          <div className="sticky bottom-0 z-10 -mx-1 bg-card px-1 pt-1 pb-2">
-            <Button type="button" size="lg" className="h-11 w-full text-[15px] font-semibold" onClick={submit} disabled={!hasInput || blocked || busy}>
+          {/* The checks ride in the sticky bar, so the button can never cover a warning (audit P1-10). */}
+          <div className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-3 border-t bg-card px-1 pt-3 pb-2">
+            {(shown || checking) && (
+              <div className="max-h-[38vh] overflow-y-auto">
+                <QuickChecks checks={shown} checking={checking && !submitting} />
+              </div>
+            )}
+            <Button type="button" size="lg" className="h-11 w-full text-[15px] font-semibold" onClick={submit} disabled={!hasInput || blocked || submitting}>
               {submitting && <Loader2 className="size-4 animate-spin" />}
               {submitting ? 'Submitting…' : latest ? 'Submit again' : 'Submit for evaluation'}
             </Button>
@@ -514,6 +543,8 @@ function SubmitPanel({
     </section>
   )
 }
+
+const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`
 
 // ---------------------------------------------------------------------------
 // GenAI: 3 sample inputs with the app's output (text or a screenshot)

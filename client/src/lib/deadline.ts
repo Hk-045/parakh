@@ -46,3 +46,24 @@ export function relativeDeadline(iso: string, now: number): { text: string; pass
   if (days <= 7) return { text: `in ${days} days`, passed: false, days }
   return { text: `on ${istDay(t)}`, passed: false, days }
 }
+
+/**
+ * Audit P1-7: the deadline input is always India time, whatever the browser's zone is.
+ * "2026-12-26T23:59" (a datetime-local value) means 26 Dec, 23:59 IST.
+ */
+export function istInputToIso(local: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return null
+  const t = Date.parse(`${local}:00+05:30`)
+  return Number.isNaN(t) ? null : new Date(t).toISOString()
+}
+
+/** The datetime-local value (IST) for a moment: the inverse of istInputToIso. */
+export function isoToIstInput(iso: string): string {
+  const ist = new Date(Date.parse(iso) + 330 * 60_000).toISOString() // shift to IST, then read the UTC fields
+  return ist.slice(0, 16)
+}
+
+/** 7 days from now, at 23:59 IST. */
+export function defaultIstDeadline(now = Date.now()): string {
+  return `${isoToIstInput(new Date(now + 7 * DAY).toISOString()).slice(0, 10)}T23:59`
+}

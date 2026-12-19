@@ -539,7 +539,16 @@ facultyRouter.delete('/faculty/assignments/:id', async (req, res) => {
 /** Strict checks, then write the rubric/questions/cohorts rows and mark it published. */
 facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
   const a = await loadOwn(req, req.params.id);
-  if (a.status !== 'draft') throw new HttpError(409, 'This assignment is already published.');
+  // Audit P1-8: a second click (or a retry after a lost response) is not an error: it is already published.
+  const alreadyPublished = async () => {
+    const { rows } = await pool.query(
+      `select count(distinct cs.student_id)::int as n from public.assignment_cohorts ac
+         join public.cohort_students cs on cs.cohort_id = ac.cohort_id where ac.assignment_id = $1`,
+      [a.id],
+    );
+    res.json({ id: a.id, students: rows[0].n, already_published: true });
+  };
+  if (a.status !== 'draft') return alreadyPublished();
   const body = parse(publishInput, req.body);
 
   const draftParsed = draftDocSchema.safeParse(a.draft);
@@ -603,7 +612,11 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
         }),
       ],
     );
-    if (upd.rowCount === 0) throw new HttpError(409, 'This assignment is already published.');
+    if (upd.rowCount === 0) {
+      // Another request published it while this one waited for the row lock (a double click).
+      await db.query('rollback');
+      return alreadyPublished();
+    }
 
     for (const [i, c] of draft.rubric.entries()) {
       await db.query(

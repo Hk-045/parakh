@@ -99,6 +99,8 @@ interface PairRow {
   submitted_at: string | null;
   total_final: number | null;
   released_at: string | null;
+  /** Faculty released it for after the deadline (scheduled); not waiting for a review any more */
+  release_at: string | null;
 }
 
 async function pairRows(cohortIds: string[], range: Range | null): Promise<PairRow[]> {
@@ -108,7 +110,8 @@ async function pairRows(cohortIds: string[], range: Range | null): Promise<PairR
             cs.student_id, p.name as student_name,
             s.id as submission_id, s.status, s.is_late, s.submitted_at,
             case when s.status = 'released' then e.total_final::float end as total_final,
-            case when s.status = 'released' then e.released_at end as released_at
+            case when s.status = 'released' then e.released_at end as released_at,
+            case when s.status <> 'released' then e.release_at end as release_at
        from public.assignments a
        join public.assignment_cohorts ac on ac.assignment_id = a.id
        join public.cohort_students cs on cs.cohort_id = ac.cohort_id
@@ -126,6 +129,10 @@ const isDue = (r: PairRow, now: Date) => new Date(r.deadline) < now;
 const isReleased = (r: PairRow) => r.status === 'released' && r.total_final !== null && r.total_marks > 0;
 const scorePct = (r: PairRow) => (r.total_final! / r.total_marks) * 100;
 const isMissing = (r: PairRow, now: Date) => !r.submission_id && isDue(r, now);
+/** Audit P1-13: three separate states. Waiting for faculty; reviewed (saved) but not released; scheduled to release. */
+const isScheduled = (r: PairRow) => !!r.release_at && r.status !== 'released';
+const isPending = (r: PairRow) => !!r.status && PENDING_REVIEW.includes(r.status) && !isScheduled(r);
+const isReviewedOnly = (r: PairRow) => r.status === 'reviewed' && !isScheduled(r);
 
 /** Released criteria: final marks next to the AI's, with the criterion's category. */
 interface CriterionRow {
@@ -199,6 +206,8 @@ export interface Kpis {
   expected_due: number;
   pending_review: number;
   reviewed_not_released: number;
+  /** Released for after the deadline; counted in neither of the two above */
+  scheduled_release: number;
   late: number;
   missing: number;
   late_or_missing: number;
@@ -221,8 +230,9 @@ function kpisFrom(rows: PairRow[], concerns: ConcernRow[], now: Date): Kpis {
     submissions: rows.filter((r) => r.submission_id).length,
     submission_rate: pct(due.filter((r) => r.submission_id).length, due.length),
     expected_due: due.length,
-    pending_review: rows.filter((r) => r.status && PENDING_REVIEW.includes(r.status)).length,
-    reviewed_not_released: rows.filter((r) => r.status === 'reviewed').length,
+    pending_review: rows.filter(isPending).length,
+    reviewed_not_released: rows.filter(isReviewedOnly).length,
+    scheduled_release: rows.filter(isScheduled).length,
     late,
     missing,
     late_or_missing: late + missing,
@@ -506,7 +516,7 @@ export async function headList(cohortIds: string[], days: number, kind: ListKind
   }
   const pick: Record<Exclude<ListKind, 'assignments' | 'concerns'>, (r: PairRow) => boolean> = {
     submissions: (r) => !!r.submission_id,
-    pending: (r) => !!r.status && PENDING_REVIEW.includes(r.status),
+    pending: isPending,
     late_missing: (r) => (!!r.submission_id && !!r.is_late) || isMissing(r, now),
     released: isReleased,
   };

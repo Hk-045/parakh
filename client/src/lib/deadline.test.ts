@@ -1,5 +1,5 @@
 // Run: node client/src/lib/deadline.test.ts (Node strips the types). Deadline rule around the cutoff.
-import { calendarDays, formatIst, formatIstDate, istClock, relativeDeadline } from './deadline.ts'
+import { calendarDays, defaultIstDeadline, formatIst, formatIstDate, istClock, istInputToIso, isoToIstInput, relativeDeadline } from './deadline.ts'
 
 declare const process: { exit(code: number): never; env: Record<string, string | undefined>; argv: string[]; execPath: string }
 
@@ -35,6 +35,14 @@ check(`receipt, timeline and list agree (TZ=${process.env.TZ ?? 'system'})`,
   `${receipt} · ${timeline} · ${formatIstDate(submitted)}`)
 check('a date with the year', formatIstDate(submitted, true) === '19 Dec 2026', formatIstDate(submitted, true))
 check('no "am/pm" format anywhere: 24-hour IST', !/am|pm/i.test(formatIst('2026-12-25T18:29:00Z')) && formatIst('2026-12-25T18:29:00Z') === '25 Dec, 23:59 IST', formatIst('2026-12-25T18:29:00Z'))
+
+// Audit P1-7: the faculty's deadline input is read as IST, whatever the browser's zone (this file also runs under UTC/US/Tokyo).
+const typed = istInputToIso('2026-12-26T23:59')
+check(`deadline input "26 Dec, 23:59" saves as 23:59 IST (TZ=${process.env.TZ ?? 'system'})`, typed === '2026-12-26T18:29:00.000Z', String(typed))
+check('…and shows back as the same IST time', !!typed && formatIst(typed) === '26 Dec, 23:59 IST' && isoToIstInput(typed) === '2026-12-26T23:59', typed ? formatIst(typed) : '')
+check('a malformed input is refused, not guessed', istInputToIso('26/12/2026') === null)
+check('default deadline: 7 days on, 23:59 IST', defaultIstDeadline(at('2026-12-19T22:00:00+05:30')) === '2026-12-26T23:59' && defaultIstDeadline(at('2026-12-19T20:00:00Z')) === '2026-12-27T23:59',
+  defaultIstDeadline(at('2026-12-19T22:00:00+05:30')))
 
 // One helper everywhere: no screen formats a date by itself (that is how the 5:30 hour gap crept in).
 const { readdirSync, readFileSync, statSync } = await import(/* node */ 'node:' + 'fs')

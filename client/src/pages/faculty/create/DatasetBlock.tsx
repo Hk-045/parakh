@@ -68,7 +68,7 @@ export default function DatasetBlock({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h3 className="text-sm font-semibold">Dataset</h3>
-          <span className="text-meta">{d ? `${d.name} · ${d.rows.toLocaleString('en-IN')} rows · students get a Download button` : 'No file yet. Students need one to work on.'}</span>
+          <span className="text-meta">{d ? `${d.name} · ${new Intl.NumberFormat('en-IN').format(d.rows)} rows · students get a Download button` : 'No file yet. Students need one to work on.'}</span>
         </div>
         <div className="flex gap-2">
           {d && (

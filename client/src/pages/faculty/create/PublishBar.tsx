@@ -1,4 +1,5 @@
 import { Loader2, Plus, X } from 'lucide-react'
+import { defaultIstDeadline, formatIst, istInputToIso } from '@/lib/deadline'
 import { LATE_POLICIES, type FacultyCohort, type LatePolicy } from '@/lib/assignments'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,19 +17,15 @@ import {
 
 export interface PublishSettings {
   cohortIds: string[]
-  /** datetime-local value, e.g. 2026-12-24T23:59 */
+  /** datetime-local value read as IST, e.g. 2026-12-24T23:59 */
   deadline: string
   latePolicy: LatePolicy
   /** GitHub: flag a missing deployed URL for faculty (off: deploying is only a suggestion) */
   deploymentRequired: boolean
 }
 
-/** Local "YYYY-MM-DDTHH:mm" 7 days from now at 23:59 */
-export function defaultDeadline(): string {
-  const d = new Date(Date.now() + 7 * 86400000)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T23:59`
-}
+/** "YYYY-MM-DDTHH:mm" in IST, 7 days from now at 23:59 (never the browser's own zone) */
+export const defaultDeadline = () => defaultIstDeadline()
 
 interface Props {
   cohorts: FacultyCohort[]
@@ -45,7 +42,8 @@ interface Props {
 export default function PublishBar({ cohorts, value, onChange, blockedReason, publishing, onPublish, showDeployment }: Props) {
   const selected = cohorts.filter((c) => value.cohortIds.includes(c.id))
   const students = new Set(selected.flatMap((c) => c.student_ids)).size
-  const deadlineOk = value.deadline !== '' && new Date(value.deadline).getTime() > Date.now() + 5 * 60000
+  const deadlineIso = istInputToIso(value.deadline)
+  const deadlineOk = !!deadlineIso && Date.parse(deadlineIso) > Date.now() + 5 * 60000
   const reason =
     blockedReason ?? (selected.length === 0 ? 'Pick at least one cohort.' : !deadlineOk ? 'Pick a deadline in the future.' : null)
 
@@ -99,14 +97,21 @@ export default function PublishBar({ cohorts, value, onChange, blockedReason, pu
           </div>
         </div>
         <div className="flex flex-[1_1_180px] flex-col gap-1.5">
-          <Label htmlFor="p-deadline">Deadline</Label>
-          <Input
-            id="p-deadline"
-            type="datetime-local"
-            value={value.deadline}
-            onChange={(e) => onChange({ ...value, deadline: e.target.value })}
-            aria-invalid={!deadlineOk}
-          />
+          <Label htmlFor="p-deadline">Deadline (IST)</Label>
+          <div className="flex items-center gap-2">
+            <Input
+              id="p-deadline"
+              type="datetime-local"
+              value={value.deadline}
+              onChange={(e) => onChange({ ...value, deadline: e.target.value })}
+              aria-invalid={!deadlineOk}
+              aria-describedby="p-deadline-zone"
+            />
+            <span id="p-deadline-zone" className="shrink-0 text-[13px] font-medium text-muted-foreground" title="India Standard Time, whatever your computer's time zone is">
+              IST
+            </span>
+          </div>
+          {deadlineIso && <span className="text-meta">Students see {formatIst(deadlineIso)}</span>}
         </div>
         <div className="flex flex-[1_1_200px] flex-col gap-1.5">
           <Label htmlFor="p-late">Late policy</Label>

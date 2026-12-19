@@ -1,4 +1,4 @@
-import { formatIst } from '@/lib/deadline'
+import { formatIst, istInputToIso } from '@/lib/deadline'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -77,6 +77,7 @@ export default function AssignmentEditorPage() {
   >(null)
 
   const docRef = useRef<DraftDoc | null>(null)
+  const publishingRef = useRef(false)
   const dirtyRef = useRef(false)
   const chainRef = useRef<Promise<void>>(Promise.resolve())
 
@@ -275,7 +276,9 @@ export default function AssignmentEditorPage() {
   }
 
   async function publish() {
-    if (!id || !settings || !doc) return
+    // Audit P1-8: one publish at a time, even on a fast double click (state updates are not instant).
+    if (!id || !settings || !doc || publishingRef.current) return
+    publishingRef.current = true
     setPublishing(true)
     try {
       await flush()
@@ -283,27 +286,30 @@ export default function AssignmentEditorPage() {
       // SQL: make sure every reference query has been checked on the current data.
       if (doc.submission_type === 'sql' && questionChecks(doc, sqlCheck).some((c) => c.status === 'unchecked')) {
         const fresh = await checkQueries()
-        if (!fresh) return
+        if (!fresh) throw new Error("Couldn't check the model answers, so nothing was published. Try again.")
         const states = questionChecks(docRef.current!, fresh)
         const bad = states.findIndex((c) => c.status === 'error' || c.status === 'unchecked')
         if (bad !== -1) throw new Error(`Q${bad + 1}'s model answer fails. Fix it, then publish.`)
       }
-      const r = await api<{ students: number }>(`/faculty/assignments/${id}/publish`, {
+      const deadline = istInputToIso(settings.deadline)
+      if (!deadline) throw new Error('Pick a valid deadline.')
+      const r = await api<{ students: number; already_published?: boolean }>(`/faculty/assignments/${id}/publish`, {
         method: 'POST',
         body: JSON.stringify({
           cohort_ids: settings.cohortIds,
-          deadline: new Date(settings.deadline).toISOString(),
+          deadline,
           late_policy: settings.latePolicy,
           deployment_required: doc.submission_type === 'github' && settings.deploymentRequired,
         }),
       })
-      toast.success(`Published to ${r.students} students`)
+      toast.success(r.already_published ? `Already published to ${r.students} students` : `Published to ${r.students} students`)
       queryClient.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
       queryClient.removeQueries({ queryKey: ['faculty', 'assignment', id] })
       navigate('/faculty/assignments')
     } catch (e) {
-      toast.error((e as Error).message, { duration: 10000 })
+      toast.error(`Not published. ${(e as Error).message}`, { duration: 10000 })
     } finally {
+      publishingRef.current = false
       setPublishing(false)
     }
   }

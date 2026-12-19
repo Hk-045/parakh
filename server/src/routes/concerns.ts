@@ -216,13 +216,17 @@ concernsRouter.get('/faculty/concerns/summary', async (req, res) => {
   res.json({ open_count: rows[0].n, oldest_open_at: rows[0].oldest });
 });
 
-concernsRouter.get('/faculty/concerns/:id', async (req, res) => {
+/** "Start review": open → in review (the student sees that someone is on it). */
+concernsRouter.post('/faculty/concerns/:id/start', async (req, res) => {
   const c = await concernForFaculty(req, String(req.params.id));
-  // Opening it means someone is looking at it.
-  if (c.status === 'open') {
-    await pool.query(`update public.concerns set status = 'in_review', updated_at = now() where id = $1 and status = 'open'`, [c.id]);
-    c.status = 'in_review';
-  }
+  if (c.status === 'resolved') throw new HttpError(409, 'This concern is already resolved.');
+  await pool.query(`update public.concerns set status = 'in_review', updated_at = now() where id = $1 and status = 'open'`, [c.id]);
+  res.json({ status: 'in_review' });
+});
+
+concernsRouter.get('/faculty/concerns/:id', async (req, res) => {
+  // Audit P1-14: opening a concern changes nothing. Its status moves only on "Start review" or a reply.
+  const c = await concernForFaculty(req, String(req.params.id));
   const final = c.final_result ?? {};
   const crit = ((final.criteria ?? []) as any[]).map((x) => ({
     criterion_id: x.criterion_id,
@@ -369,7 +373,7 @@ ${c.message}
     at: new Date().toISOString(),
   };
   // Stored for the faculty only; the marks are untouched.
-  await pool.query(`update public.concerns set ai_second_opinion = $2, status = case when status = 'open' then 'in_review' else status end, updated_at = now() where id = $1`, [
+  await pool.query(`update public.concerns set ai_second_opinion = $2, updated_at = now() where id = $1`, [
     c.id,
     JSON.stringify(opinion),
   ]);

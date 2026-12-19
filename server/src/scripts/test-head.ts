@@ -159,7 +159,7 @@ async function main() {
   await submit(a1, s3, 'ai_draft_ready', { total: 7 });
   await submit(a2, s1, 'released', { total: 18, marks: [[11, 11], [7, 7]] });
   const r22 = await submit(a2, s2, 'released', { total: 7, marks: [[4, 4], [3, 3]] });
-  await submit(a2, s3, 'reviewed', { total: 15 });
+  const r23 = await submit(a2, s3, 'reviewed', { total: 15 });
   await submit(a3, s1, 'submitted');
   await pool.query(`insert into public.concerns (evaluation_id, student_id, message, status, marks_changed) values ($1, $2, 'fixture concern one', 'resolved', true)`, [r11.eid, s1]);
   await pool.query(`insert into public.concerns (evaluation_id, student_id, message, status) values ($1, $2, 'fixture concern two', 'open')`, [r22.eid, s2]);
@@ -170,6 +170,11 @@ async function main() {
   check('KPI assignments given: 3 in the last 30 days', k.assignments === 3, String(k.assignments));
   check('KPI submissions: 7, rate 75% (6 of 8 due pairs)', k.submissions === 7 && k.submission_rate === 75 && k.expected_due === 8, `${k.submissions} ${k.submission_rate} ${k.expected_due}`);
   check('KPI pending review: 1 (+1 saved, not released)', k.pending_review === 1 && k.reviewed_not_released === 1);
+  // Audit P1-13: a result scheduled to release after the deadline is no longer pending or "reviewed".
+  await pool.query(`update public.evaluations set release_at = now() + interval '3 days' where id = $1`, [r23.eid]);
+  const ks = (await A.headOverview([tda], 30)).kpis;
+  check('KPI scheduled release counted on its own, not as pending or reviewed', ks.pending_review === 1 && ks.reviewed_not_released === 0 && ks.scheduled_release === 1, JSON.stringify(ks));
+  await pool.query(`update public.evaluations set release_at = null where id = $1`, [r23.eid]);
   check('KPI late or missing: 1 late + 2 missing (open A3 is not missing)', k.late === 1 && k.missing === 2 && k.late_or_missing === 3);
   check('KPI average score: released only, (80+40+90+35)/4 = 61.3%', k.average === 61.3 && k.released === 4, String(k.average));
   check('KPI concerns: 1 open, 2 total, 1 changed marks', k.concerns_open === 1 && k.concerns_total === 2 && k.concerns_changed === 1);

@@ -133,6 +133,14 @@ async function apiChecks() {
   const s2list = await s2.json('GET', '/student/assignments');
   check("list: another cohort's student doesn't see it", !(s2list.body.assignments ?? []).some((a: any) => a.id === open));
 
+  // Audit P1-12: size limits are known up front and enforced by the server too.
+  const exDetail = await s1.json('GET', `/student/assignments/${excel}`);
+  check('detail: the size limit per file type is sent with the form', exDetail.body.accepts?.max_bytes?.xlsx === 10 * 1024 * 1024, JSON.stringify(exDetail.body.accepts));
+  const big = { name: 'huge.xlsx', type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: Buffer.alloc(12 * 1024 * 1024, 1) };
+  const bigCheck = await s1.form(`/student/assignments/${excel}/check`, {}, [big]);
+  const bigSubmit = await s1.form(`/student/assignments/${excel}/submissions`, {}, [big]);
+  check('a 12 MB file is refused by the server (413 on check and on submit)', bigCheck.status === 413 && bigSubmit.status === 413 && /10 MB/.test(bigSubmit.body.error), `${bigCheck.status} ${bigSubmit.status} ${bigSubmit.body.error}`);
+
   // Detail: no reference queries or expected output
   const detail = await s1.json('GET', `/student/assignments/${open}`);
   const raw = JSON.stringify(detail.body);

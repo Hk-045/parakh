@@ -150,13 +150,7 @@ function Detail({ id }: { id: string }) {
   const [busy, setBusy] = useState(false)
   const d = q.data
 
-  // Opening a concern moves it to "in review": refresh the list and counts once.
-  useEffect(() => {
-    if (d) {
-      void qc.invalidateQueries({ queryKey: ['faculty', 'concerns', 'list'] })
-      void qc.invalidateQueries({ queryKey: ['faculty', 'concerns', 'summary'] })
-    }
-  }, [d?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [starting, setStarting] = useState(false)
 
   useEffect(() => {
     if (d) setCriterion(d.criterion_id ?? d.criteria[0]?.criterion_id ?? '')
@@ -174,6 +168,21 @@ function Detail({ id }: { id: string }) {
   const shown = c.criterion_id ? c.criteria.filter((x) => x.criterion_id === c.criterion_id) : c.criteria
   const target = c.criteria.find((x) => x.criterion_id === criterion)
   const resolved = c.status === 'resolved'
+
+  /** Audit P1-14: the status moves only when faculty say so (or reply). */
+  async function startReview() {
+    setStarting(true)
+    try {
+      await api(`/faculty/concerns/${id}/start`, { method: 'POST' })
+      await q.refetch()
+      void qc.invalidateQueries({ queryKey: ['faculty', 'concerns', 'list'] })
+      void qc.invalidateQueries({ queryKey: ['faculty', 'concerns', 'summary'] })
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't update the concern. Try again.")
+    } finally {
+      setStarting(false)
+    }
+  }
 
   async function secondOpinion() {
     setOpinionBusy(true)
@@ -238,7 +247,14 @@ function Detail({ id }: { id: string }) {
               {c.cohort_name ? ` · ${c.cohort_name}` : ''} · sent {day(c.created_at)} ({age(c.created_at)})
             </p>
           </div>
-          <StatusBadge label={STATUS[c.status].label} tone={STATUS[c.status].tone} />
+          <div className="flex items-center gap-2">
+            {c.status === 'open' && (
+              <Button variant="outline" size="sm" onClick={startReview} disabled={starting}>
+                {starting && <Loader2 className="size-4 animate-spin" />} Start review
+              </Button>
+            )}
+            <StatusBadge label={STATUS[c.status].label} tone={STATUS[c.status].tone} />
+          </div>
         </div>
         <blockquote className="rounded-lg bg-muted px-4 py-3 leading-relaxed whitespace-pre-line">{c.message}</blockquote>
         {(c.link_url || c.attachment_name) && (

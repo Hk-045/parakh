@@ -141,7 +141,11 @@ function Body({ d, days, qs }: { d: Overview; days: number; qs: string }) {
         <StatCard
           label="Pending review"
           value={k.pending_review}
-          hint={k.reviewed_not_released ? `+${k.reviewed_not_released} saved, not released` : k.pending_review ? 'With faculty now' : 'Nothing waiting'}
+          hint={
+            [k.reviewed_not_released ? `${k.reviewed_not_released} reviewed, not released` : '', k.scheduled_release ? `${k.scheduled_release} release after deadline` : '']
+              .filter(Boolean)
+              .join(' · ') || (k.pending_review ? 'With faculty now' : 'Nothing waiting')
+          }
           to={list('pending')}
         />
         <StatCard

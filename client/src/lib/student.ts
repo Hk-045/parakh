@@ -69,7 +69,8 @@ export interface StudentAssignment {
   rubric: { id: string; name: string; description: string; max_marks: number }[]
   tables: { name: string; columns: { name: string; type: string }[] }[]
   question_file: { name: string; mime: string } | null
-  accepts: { exts: string[]; maxFiles: number; label: string }
+  /** max_bytes: the size limit per extension (checked as soon as a file is picked) */
+  accepts: { exts: string[]; maxFiles: number; label: string; max_bytes?: Record<string, number> }
   /** File name of the dataset students download (template assignments), else null */
   dataset: string | null
   submissions: HistoryItem[]

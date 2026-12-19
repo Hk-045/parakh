@@ -298,6 +298,10 @@ async function apiChecks(startedAt: Date) {
   const r = rows.rows[0];
   check('published rows written (rubric, SQL questions, cohort, late policy)', r.status === 'published' && r.criteria === 4 && r.questions === 5 && r.cohorts === 1 && r.late_policy === 'allow' && r.pct === 10, JSON.stringify(r));
 
+  const again = await Promise.all([1, 2].map(() => fa('POST', `/faculty/assignments/${id}/publish`, { cohort_ids: [da.id], deadline: new Date(Date.now() + 7 * 86400000).toISOString(), late_policy: 'penalty' })));
+  const crit = (await pool.query(`select count(*)::int n from public.rubric_criteria where assignment_id = $1`, [id])).rows[0].n;
+  check('publish again (double click / retry): 200 "already published", nothing written twice',
+    again.every((r) => r.status === 200 && r.body.already_published === true) && crit === 4, JSON.stringify(again.map((r) => r.body)) + ` criteria=${crit}`);
   check('published assignment can no longer be edited (409)', (await fa('PUT', `/faculty/assignments/${id}/draft`, draft)).status === 409);
 
   const list = await fa('GET', '/faculty/assignments');

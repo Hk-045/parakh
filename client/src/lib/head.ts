@@ -18,6 +18,8 @@ export interface Kpis {
   expected_due: number
   pending_review: number
   reviewed_not_released: number
+  /** Released for after the deadline (not pending) */
+  scheduled_release?: number
   late: number
   missing: number
   late_or_missing: number

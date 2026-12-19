@@ -22,6 +22,8 @@ export const studentRouter = Router();
 studentRouter.use('/student', requireAuth, requireRole('student'));
 
 const isUuid = (id: string) => z.string().uuid().safeParse(id).success;
+/** Multer's hard cap per file; each type may have a lower one (KINDS). */
+const UPLOAD_LIMIT = 10 * 1024 * 1024;
 const SAMPLES_DIR = new URL('../../../samples/', import.meta.url);
 
 /** Statuses that mean "submitted, result not out yet". */
@@ -164,10 +166,16 @@ studentRouter.get('/student/assignments/:id', async (req, res) => {
     rubric: rubric.rows,
     tables: sql && a.sql_schema ? describeTables(a.sql_schema) : [],
     question_file: file ? { name: file.name, mime: file.mime } : null,
-    accepts: a.submission_type === 'github' && a.domain === 'GenAI' ? GENAI_SCREENSHOTS : TYPE_FILES[a.submission_type],
+    accepts: withLimits(a.submission_type === 'github' && a.domain === 'GenAI' ? GENAI_SCREENSHOTS : TYPE_FILES[a.submission_type]),
     dataset: datasetFor(a)?.name ?? null,
     submissions: history.rows,
   });
+});
+
+/** Audit P1-12: the size limit per file type, so the page can refuse a too-big file the moment it is picked. */
+const withLimits = (rule: { exts: string[]; maxFiles: number; label: string }) => ({
+  ...rule,
+  max_bytes: Object.fromEntries(rule.exts.map((e) => [e, Math.min(KINDS[e]?.maxBytes ?? UPLOAD_LIMIT, UPLOAD_LIMIT)])),
 });
 
 /** "Download question PDF": the faculty's uploaded original, as a short-lived download link. */
@@ -235,7 +243,7 @@ studentRouter.post('/student/assignments/:id/run-sql', async (req, res) => {
 // ---------------------------------------------------------------------------
 const receiveFiles = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024, files: 10, fields: 10, fieldSize: 300 * 1024 },
+  limits: { fileSize: UPLOAD_LIMIT, files: 10, fields: 10, fieldSize: 300 * 1024 },
 }).array('files', 10);
 
 function readMultipart(req: Request, res: Response): Promise<void> {

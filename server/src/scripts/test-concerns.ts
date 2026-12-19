@@ -152,7 +152,13 @@ async function main() {
   check('summary: open count for the sidebar pill and Today card', sum.json?.open_count >= 4 && !!sum.json.oldest_open_at);
 
   const d = await call(fa, 'GET', `/faculty/concerns/${r1.json.id}`);
-  check('detail: message, the criterion with original marks, reason and evidence; opening it → in_review', d.json?.message?.includes('2024 filter') && d.json.criterion_id === c0.id && d.json.criteria.find((x: any) => x.criterion_id === c0.id)?.marks === c0.max_marks - 1 && d.json.criteria.find((x: any) => x.criterion_id === c0.id)?.reason.startsWith('AI reason') && d.json.criteria[0].evidence.length > 0 && d.json.status === 'in_review');
+  check('detail: message, the criterion with original marks, reason and evidence; opening it changes nothing (still open)', d.json?.message?.includes('2024 filter') && d.json.criterion_id === c0.id && d.json.criteria.find((x: any) => x.criterion_id === c0.id)?.marks === c0.max_marks - 1 && d.json.criteria.find((x: any) => x.criterion_id === c0.id)?.reason.startsWith('AI reason') && d.json.criteria[0].evidence.length > 0 && d.json.status === 'open');
+  const d2 = await call(fa, 'GET', `/faculty/concerns/${r1.json.id}`);
+  check('opening it twice: still open (status moves only on Start review or a reply)', d2.json?.status === 'open');
+  const startOther = await call(fb, 'POST', `/faculty/concerns/${r1.json.id}/start`, {});
+  const start = await call(fa, 'POST', `/faculty/concerns/${r1.json.id}/start`, {});
+  const d3 = await call(fa, 'GET', `/faculty/concerns/${r1.json.id}`);
+  check('"Start review" → in_review (another cohort\'s faculty: 404)', start.status === 200 && d3.json?.status === 'in_review' && startOther.status === 404, `${start.status} ${d3.json?.status} ${startOther.status}`);
   const att = await call(fa, 'GET', `/faculty/concerns/${rk.json.id}/attachment`);
   check('attachment: a short-lived private link', att.status === 200 && /^https?:/.test(att.json?.url ?? '') && att.json.name === 'run.txt');
 

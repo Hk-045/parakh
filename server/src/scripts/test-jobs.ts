@@ -1,6 +1,8 @@
 // Step 12 checks: job queue, worker, ingestion and the deployed-URL guard.
 // Run: npm run test:jobs -w server [-- http://localhost:4000]
-// Queue tests use their own job kind ("test"), so a running API's worker never takes them.
+// Queue tests use their own job kind ("test") on their own queue ("test-jobs"), so no running API's
+// worker (main, or a test server on JOB_QUEUE=test) ever takes them, and leftovers from other suites
+// never change the counts.
 // The last part submits through the API (if it is running) and waits for its worker to finish ingestion.
 import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
@@ -73,27 +75,32 @@ async function fixtureSubmission(): Promise<{ assignmentId: string; submissionId
   return { assignmentId: a.id, submissionId: s.id };
 }
 
+const QUEUE = 'test-jobs';
 async function addJobs(submissionId: string, n: number, kind = 'test'): Promise<string[]> {
-  const { rows } = await pool.query(`insert into public.jobs (submission_id, kind) select $1, $2 from generate_series(1, $3) returning id`, [submissionId, kind, n]);
+  const { rows } = await pool.query(`insert into public.jobs (submission_id, kind, queue) select $1, $2, $4 from generate_series(1, $3) returning id`, [submissionId, kind, n, QUEUE]);
   return rows.map((r) => r.id);
 }
 const jobRow = async (id: string) => (await pool.query(`select *, extract(epoch from (run_after - now()))::float as wait_s from public.jobs where id = $1`, [id])).rows[0];
-const claimById = async (id: string, worker = 'w-test') => (await claimJobs(['test'], 50, worker)).find((j) => j.id === id);
+const claimById = async (id: string, worker = 'w-test') => (await claimJobs(['test'], 50, worker, QUEUE)).find((j) => j.id === id);
 
 // ---------------------------------------------------------------------------
 async function queueChecks() {
   const { submissionId } = await fixtureSubmission();
+  await pool.query(`delete from public.jobs where queue = $1`, [QUEUE]); // leftovers of a crashed run
 
-  // 1. Two workers never take the same job.
+  // 1. Two workers never take the same job, and nobody takes more than it asked for.
+  // Analyze first: stats from a small table make the planner re-run the pick subquery per row,
+  // which once let one claim of 10 take all 30 (fixed in migration 016).
+  await pool.query('analyze public.jobs');
   const ids = await addJobs(submissionId, 30);
   const a = await pool.connect();
   const b = await pool.connect();
   try {
     await a.query('begin');
     await b.query('begin');
-    const ra = await a.query(`select id from public.claim_jobs(array['test'], 10, 'worker-a')`);
+    const ra = await a.query(`select id from public.claim_jobs(array['test'], 10, 'worker-a', 300, $1)`, [QUEUE]);
     // B claims while A's transaction still holds its row locks: SKIP LOCKED must hand B other rows.
-    const rb = await b.query(`select id from public.claim_jobs(array['test'], 10, 'worker-b')`);
+    const rb = await b.query(`select id from public.claim_jobs(array['test'], 10, 'worker-b', 300, $1)`, [QUEUE]);
     await a.query('commit');
     await b.query('commit');
     const sa = new Set(ra.rows.map((r) => r.id));
@@ -108,7 +115,7 @@ async function queueChecks() {
   await Promise.all(
     Array.from({ length: 4 }, async (_, w) => {
       for (;;) {
-        const got = await claimJobs(['test'], 2, `race-${w}`);
+        const got = await claimJobs(['test'], 2, `race-${w}`, QUEUE);
         if (got.length === 0) break;
         seen.push(...got.map((j) => j.id));
       }
@@ -163,7 +170,7 @@ async function queueChecks() {
   await pool.query(`update public.jobs set status = 'running', attempts = 1, locked_at = now() - interval '6 minutes', locked_by = 'gone' where id = $1`, [stuck]);
   await pool.query(`update public.jobs set status = 'running', attempts = 1, locked_at = now() - interval '1 minute', locked_by = 'busy' where id = $1`, [fresh]);
   await pool.query(`update public.jobs set status = 'running', attempts = 3, locked_at = now() - interval '10 minutes', locked_by = 'gone' where id = $1`, [dead]);
-  const reclaimed = await claimJobs(['test'], 10, 'rescuer');
+  const reclaimed = await claimJobs(['test'], 10, 'rescuer', QUEUE);
   const r1 = reclaimed.find((j) => j.id === stuck);
   check('a job running > 5 min is requeued and picked up again', !!r1 && r1.attempts === 2 && /stopped/.test(r1.last_error ?? ''), JSON.stringify(r1 && { attempts: r1.attempts, last_error: r1.last_error }));
   check('a job running for 1 min is not taken from its worker', !reclaimed.some((j) => j.id === fresh) && (await jobRow(fresh)).locked_by === 'busy');
@@ -174,7 +181,7 @@ async function queueChecks() {
 
   // 6. anon can't call claim_jobs.
   const anon = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, { auth: { persistSession: false } });
-  const { error } = await anon.rpc('claim_jobs', { p_kinds: ['test'], p_limit: 1, p_worker: 'anon' });
+  const { error } = await anon.rpc('claim_jobs', { p_kinds: ['test'], p_limit: 1, p_worker: 'anon', p_queue: QUEUE });
   check('anon key cannot call claim_jobs', !!error, error?.message ?? 'no error!');
   await pool.query(`delete from public.jobs where submission_id = $1`, [submissionId]);
 
@@ -403,6 +410,7 @@ async function main() {
     console.log('— Submit → worker → ready');
     await apiFlowCheck();
   } finally {
+    await pool.query(`delete from public.jobs where queue = $1`, [QUEUE]);
     for (const id of cleanup.assignments) await pool.query(`delete from public.assignments where id = $1`, [id]);
     await pool.end();
   }

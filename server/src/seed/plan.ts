@@ -103,7 +103,7 @@ export const STORIES: Record<string, StudentStory> = {
   // and the dashboard screenshot 8.5/10, both released 2-3 days ago (concern window open); Excel 9/10 with the
   // typed-number point, released weeks ago (concerns closed). The notebook draft waits in Neha's queue, and the
   // SQL practice is left open for the judge to submit live.
-  'Harish Kumar': { positive: true, answers: { excel: 'excel-typed', dash: 'dash-png', sqlq: 'sqlc-nofilter', nb: 'nb-good', sql: 'none' }, hold: ['nb'] },
+  'Harish Kumar': { positive: true, answers: { excel: 'excel-typed', dash: 'dash-png', sqlq: 'sqlc-nofilter', nb: 'nb-solid', sql: 'none' }, hold: ['nb'] },
   // FSD + GenAI demo student, 6.5-9 like Harish: the solid-but-plain summariser is released; the full todo app
   // waits as an AI draft in Adfar's queue; the RAG chatbot is left open.
   Arman: { positive: true, answers: { code: 'code-ok', fsd: 'fsd-good', rag: 'none' }, hold: ['fsd'] },

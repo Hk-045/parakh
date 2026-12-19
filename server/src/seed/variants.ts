@@ -106,6 +106,7 @@ export const VARIANTS: Variant[] = [
   { key: 'nb-good', template: 'notebook-churn', label: 'Split before scaling, cross-validation, metrics explained', file: ipynb('notebook-churn-good.ipynb') },
   { key: 'nb-leakage', template: 'notebook-churn', label: 'Scaler fit before the split, a traceback, out-of-order cells', file: ipynb('notebook-churn-mistakes.ipynb') },
   { key: 'nb-mid', template: 'notebook-churn', label: 'Sound but thin: split before scaling, one model, no CV, one line of interpretation', file: ipynb('notebook-churn-mid.ipynb') },
+  { key: 'nb-solid', template: 'notebook-churn', label: 'Right pipeline and CV; unlabelled chart, accuracy praised, recall ignored', file: ipynb('notebook-churn-solid.ipynb') },
   { key: 'nb-not-run', template: 'notebook-churn', label: 'Good code, uploaded without running it', file: ipynb('notebook-churn-not-run.ipynb') },
   { key: 'nb-manual', template: 'notebook-churn', label: 'File could not be read while processing (manual review)', file: ipynb('notebook-churn-good.ipynb'), storageFailure: true },
 

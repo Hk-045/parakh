@@ -7,6 +7,8 @@
   traceback cell, cells run out of order, and metrics printed with no interpretation.
 - notebook-churn-mid.ipynb: a sound but thin notebook: split before scaling (no leakage), one model, no
   cross-validation, little EDA, and one line of interpretation.
+- notebook-churn-solid.ipynb: right pipeline (split first, two models with 5-fold CV), but the one chart has no
+  title or axis labels and the results are read thinly (accuracy praised, recall ignored).
 - notebook-churn-not-run.ipynb: the good notebook saved without running it (no outputs), for the demo seed.
 
 Both notebooks are really executed with `jupyter nbconvert --execute`, so every output is genuine.
@@ -256,6 +258,53 @@ print('recall', round(recall_score(y_test, proba >= 0.5), 3))
 """),
     md("The model is decent (ROC-AUC above 0.8), so it can be used to find customers who may churn."),
 ]
+SOLID = [
+    md("# Churn prediction\nPredict which customers leave, from `telco_churn.csv`."),
+    code("""
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.model_selection import train_test_split, StratifiedKFold, cross_val_score
+from sklearn.pipeline import make_pipeline
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, roc_auc_score, precision_score, recall_score
+
+df = pd.read_csv('telco_churn.csv')
+print(df.shape)
+print(df['churn'].value_counts(normalize=True).round(3))
+print(df.groupby('contract')['churn'].apply(lambda s: (s == 'Yes').mean()).round(3))
+"""),
+    code("""
+df.groupby('contract')['churn'].apply(lambda s: (s == 'Yes').mean()).plot(kind='bar')
+plt.show()
+"""),
+    code("""
+y = (df['churn'] == 'Yes').astype(int)
+X = pd.get_dummies(df.drop(columns=['customer_id', 'churn']), drop_first=True, dtype=float)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, stratify=y, random_state=42)
+"""),
+    code("""
+cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+models = {
+    'logreg': make_pipeline(SimpleImputer(strategy='median'), StandardScaler(), LogisticRegression(max_iter=1000)),
+    'forest': make_pipeline(SimpleImputer(strategy='median'), RandomForestClassifier(n_estimators=200, min_samples_leaf=20, random_state=42)),
+}
+for name, pipe in models.items():
+    print(name, round(cross_val_score(pipe, X_train, y_train, cv=cv, scoring='roc_auc').mean(), 3))
+"""),
+    code("""
+best = models['logreg'].fit(X_train, y_train)
+proba = best.predict_proba(X_test)[:, 1]
+pred = (proba >= 0.5).astype(int)
+print('accuracy', round(accuracy_score(y_test, pred), 3))
+print('roc_auc', round(roc_auc_score(y_test, proba), 3))
+print('precision', round(precision_score(y_test, pred), 3))
+print('recall', round(recall_score(y_test, pred), 3))
+"""),
+    md("## Results\nAccuracy is high, so the model predicts churn well. Logistic regression is used because it scored a bit higher. Contract type matters for churn."),
+]
 
 
 def execute(path: Path) -> None:
@@ -348,6 +397,14 @@ def write_not_run(src: Path, dst: Path):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["solid"]:
+        # Only the solid notebook: right pipeline and CV, but an unlabelled chart and a thin reading of the metrics.
+        path = HERE / "notebook-churn-solid.ipynb"
+        path.write_text(json.dumps(notebook(SOLID), indent=1) + "\n", encoding="utf-8")
+        execute(path)
+        strip_env_noise(path)
+        print("executed", path.name)
+        sys.exit(0)
     if sys.argv[1:] == ["mid"]:
         # Only the mid notebook (the others and the dataset stay exactly as they are).
         path = HERE / "notebook-churn-mid.ipynb"

@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { TYPE_LABEL, formatBytes } from '@/lib/assignments'
 import { MANUAL_REVIEW_TEXT, formatWhen, type Receipt } from '@/lib/student'
 import { buildPipeline, clock, elapsed, useSubmissionEvents, type Pipeline } from '@/lib/pipeline'
+import { plainWords } from '@/lib/pipelineSteps'
 import PageHeader from '@/components/PageHeader'
 import PipelineTimeline from '@/components/PipelineTimeline'
 import StatusBadge from '@/components/StatusBadge'
@@ -259,7 +260,7 @@ function Activity({ events }: { events: { id: number; message: string; created_a
         {events.map((e) => (
           <li key={e.id} className="flex gap-2">
             <span className="shrink-0 text-[#66726B] tabular-nums">{clock(e.created_at)}</span>
-            <span className="min-w-0 break-words">{e.message}</span>
+            <span className="min-w-0 break-words">{plainWords(e.message)}</span>
           </li>
         ))}
       </ol>

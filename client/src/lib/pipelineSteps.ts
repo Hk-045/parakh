@@ -130,7 +130,7 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
       started: !!first('static_started'),
       optional: true,
       at: staticDone?.created_at,
-      detail: staticDone ? `${staticDone.message.replace(/^(Checked|Read) with code · /, '').replace(/ \(nothing was run\)$/, '')} · ${readLine}` : undefined,
+      detail: staticDone ? `${plainWords(staticDone.message.replace(/^(Checked|Read) with code · /, '').replace(/ \(nothing was run\)$/, ''))} · ${readLine}` : undefined,
       // Each check's result reaches students only after release: the API holds static_detail back.
       items: all('static_detail').map((e) => e.message),
       hint: aiFinished ? 'Not run for this submission' : `Up next: code reads your files for common problems. ${readLine}`,
@@ -207,4 +207,9 @@ export function elapsed(ms: number) {
   const m = Math.floor((s % 3600) / 60)
   const ss = String(s % 60).padStart(2, '0')
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
+}
+
+/** Older events (and the seeded demo) say "static checks"; students see plain words. */
+export function plainWords(message: string): string {
+  return message.replace(/\bstatic (checks?)\b/gi, '$1')
 }

@@ -64,6 +64,8 @@ const uploadInput = z.object({
     .transform((v) => v || undefined),
   /** Replace this existing draft instead of creating a new one. */
   replace_id: z.string().uuid().optional(),
+  /** Round 3 P0: "1" when the faculty typed the total (not the form default). */
+  total_marks_explicit: z.enum(['0', '1']).optional(),
 });
 
 const receiveFile = multer({
@@ -306,6 +308,7 @@ facultyRouter.post('/faculty/assignments/upload', async (req, res) => {
     doc,
     submission_type: body.submission_type,
     total_marks: body.total_marks,
+    total_marks_explicit: body.total_marks_explicit === '1',
     domain: body.domain,
     instruction: body.instruction,
   });
@@ -403,7 +406,11 @@ facultyRouter.put('/faculty/assignments/:id/draft', async (req, res) => {
   const a = await loadOwn(req, req.params.id);
   if (a.status !== 'draft') throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
   const draft = parse(draftDocSchema, req.body, true);
-  draft.origin = a.draft?.origin; // origin is set by the server only
+  // origin is set by the server only. One exception (round 3 P0): the faculty settles a marks conflict by picking
+  // one of the two totals; the editor then sends the origin without it.
+  const stored = a.draft?.origin;
+  const settled = stored?.marks_conflict && !draft.origin?.marks_conflict && [stored.marks_conflict.document, stored.marks_conflict.form].includes(draft.total_marks);
+  draft.origin = settled ? { ...stored, marks_conflict: undefined } : stored;
   draft.dataset = a.draft?.dataset; // so is the dataset (its own upload route)
   const { rows } = await pool.query(
     `update public.assignments
@@ -453,14 +460,17 @@ facultyRouter.post('/faculty/assignments/:id/check-sql', async (req, res) => {
 
 /** The editor's list: rule problems, then answers the task text gives away (audit P0-2; these block publishing). */
 function editorProblems(draft: DraftDoc, sqlCheck: unknown): string[] {
+  // Round 3 P0: the document and the form disagree on the total; publish waits for the faculty's choice.
+  const c = draft.origin?.marks_conflict;
+  const conflict = c ? [`The document says ${c.document} marks, the form says ${c.form}. Pick one above before you publish.`] : [];
   const missing =
     needsDataset(draft.submission_type) && !draft.dataset && MENTIONS_DATA.test(`${draft.problem_statement}\n${draft.type_notes ?? ''}`)
       ? [`${NO_DATASET} the task talks about a dataset, but students have no file to download. Add one under Dataset.`]
       : [];
   try {
-    return [...draftProblems(draft), ...answerLeaks(draft, sqlCheckRows(sqlCheck as never)), ...missing, ...hintProblems(draft)];
+    return [...conflict, ...draftProblems(draft), ...answerLeaks(draft, sqlCheckRows(sqlCheck as never)), ...missing, ...hintProblems(draft)];
   } catch {
-    return [...draftProblems(draft), ...missing, ...hintProblems(draft)];
+    return [...conflict, ...draftProblems(draft), ...missing, ...hintProblems(draft)];
   }
 }
 
@@ -557,6 +567,9 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
   if (!draftParsed.success) throw new HttpError(400, 'The draft is incomplete. Open it again and fill in every field.');
   const draft = draftParsed.data;
   const problems = draftProblems(draft);
+  // Round 3 P0: never publish while the document and the form disagree on the total.
+  const mc = draft.origin?.marks_conflict;
+  if (mc) problems.unshift(`The document says ${mc.document} marks, the form says ${mc.form}. Pick one in the editor.`);
   if (problems.length) throw new HttpError(400, `Fix these before publishing: ${problems.join(' ')}`);
 
   // Server-side scope check: only cohorts this faculty member teaches.

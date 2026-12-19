@@ -22,6 +22,8 @@ export interface UploadInput {
   file: File
   submission_type: SubmissionType
   total_marks: number
+  /** Round 3 P0: true when the faculty typed the total (the document's own marks otherwise win) */
+  total_marks_explicit: boolean
   domain: Domain
   instruction: string
 }
@@ -61,6 +63,7 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
   const [tab, setTab] = useState<SourceTab>(initialTab)
   const [input, setInput] = useState<PromptInput>(initial)
   const [marksText, setMarksText] = useState(String(initial.total_marks))
+  const [marksTouched, setMarksTouched] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [instruction, setInstruction] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
@@ -96,7 +99,10 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
             id="src-marks"
             inputMode="numeric"
             value={marksText}
-            onChange={(e) => setMarksText(e.target.value)}
+            onChange={(e) => {
+              setMarksText(e.target.value)
+              setMarksTouched(true)
+            }}
             aria-invalid={!marksOk}
             className="bg-card tabular-nums"
           />
@@ -177,7 +183,7 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault()
-            if (file && !problem && marksOk && !isBusy) onUpload({ ...input, total_marks: marks, file, instruction: instruction.trim() })
+            if (file && !problem && marksOk && !isBusy) onUpload({ ...input, total_marks: marks, total_marks_explicit: marksTouched, file, instruction: instruction.trim() })
           }}
         >
           <div className="space-y-1.5">

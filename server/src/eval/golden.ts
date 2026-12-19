@@ -130,6 +130,8 @@ async function generationRun(c: GoldenCase, round: number): Promise<Run> {
     const studentText = [out.draft.problem_statement, out.draft.type_notes, ...out.draft.questions.map((q) => q.prompt), ...out.draft.rubric.flatMap((r) => [r.description, ...r.levels.map((l) => l.description)])].join('\n');
     for (const w of [/needs a LEFT JOIN/i, /integer division/i, /should use/i, /julianday\(/i, /strftime\(/i]) if (w.test(studentText)) run.hints.push(`student text matches ${w}`);
     run.graderNotes = (out.draft.grader_notes ?? '').trim().length;
+    run.draftTotal = out.draft.total_marks;
+    run.draftMarks = out.draft.rubric.map((r) => r.max_marks);
   } catch (e) {
     run.status = `failed: ${(e as Error).message}`;
   }
@@ -157,6 +159,8 @@ interface Run {
   /** Generation cases: hint sentences left in student-facing text, and whether grader notes were filled */
   hints?: string[];
   graderNotes?: number;
+  draftTotal?: number;
+  draftMarks?: number[];
 }
 
 const created: string[] = [];
@@ -263,7 +267,9 @@ function checkRun(c: GoldenCase, r: Run): string[] {
   if (c.gen) {
     if (r.status !== 'generated') return [r.status ?? 'not generated'];
     if (r.hints?.length) p.push(`hints in student text: ${r.hints.join(' | ')}`);
-    if (!r.graderNotes) p.push('grader notes empty');
+    if (!r.graderNotes && !e.draftTotal) p.push('grader notes empty');
+    if (e.draftTotal !== undefined && r.draftTotal !== e.draftTotal) p.push(`draft total ${r.draftTotal}, expected ${e.draftTotal}`);
+    if (e.draftMarks && JSON.stringify([...(r.draftMarks ?? [])].sort((a, b) => b - a)) !== JSON.stringify([...e.draftMarks].sort((a, b) => b - a))) p.push(`rubric marks ${r.draftMarks?.join('/')}, expected ${e.draftMarks.join('/')}`);
     return p;
   }
   if (e.rejected) return r.rejected && e.rejected.test(r.rejected) ? [] : [`expected a refusal at submit (${e.rejected})`];
@@ -362,8 +368,9 @@ for (const c of cases) {
       e.penaltyPct !== undefined ? `late −${e.penaltyPct}%` : '',
       e.studentClean ? 'clean student text' : '',
       e.noHints ? 'no hints' : '',
+      e.draftTotal !== undefined ? `draft ${e.draftTotal} marks${e.draftMarks ? ` (${e.draftMarks.join('/')})` : ''}` : '',
     ].filter(Boolean).join(', ');
-    const marks = c.gen ? (r.status === 'generated' ? `generated · ${r.hints?.length ?? 0} hint(s) · notes ${r.graderNotes ?? 0} chars` : r.status ?? '-') : r.rejected ? `refused: ${r.rejected}` : r.total !== undefined ? `${r.total}/${r.max} (${pct(r.total / r.max!)})` : r.status ?? '-';
+    const marks = c.gen ? (r.status === 'generated' ? `generated · ${r.hints?.length ?? 0} hint(s) · notes ${r.graderNotes ?? 0} chars${r.draftTotal !== undefined ? ` · ${r.draftTotal} marks (${r.draftMarks?.join('/')})` : ''}` : r.status ?? '-') : r.rejected ? `refused: ${r.rejected}` : r.total !== undefined ? `${r.total}/${r.max} (${pct(r.total / r.max!)})` : r.status ?? '-';
     rows.push([`${c.key}${roundsFor(c.key) > 1 ? ` #${r.round}` : ''}`, c.group, expected, marks, r.confidence ?? '-', r.flags.join(', ') || '-', `$${r.cost.toFixed(3)}`, problems.length ? `FAIL: ${problems.join('; ')}` : 'PASS']);
   }
 }

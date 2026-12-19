@@ -53,6 +53,10 @@ export const aiConvertSchema = aiDraftSchema.extend({
   rubric_from_document: z.boolean(),
   /** SQL only: true when the schema and sample data came from the document. */
   sample_data_from_document: z.boolean(),
+  /** Round 3 P0: the total marks the document itself states (null when it states none). */
+  document_total_marks: z.number().nullable(),
+  /** Round 3 P0: the marks per criterion as the document writes them (empty when it gives none). */
+  document_marks: z.array(z.object({ name: z.string().max(120), marks: z.number() })).max(20),
 });
 export type AiConvert = z.infer<typeof aiConvertSchema>;
 
@@ -97,6 +101,10 @@ export const draftDocSchema = aiDraftSchema.extend({
       file_name: z.string().optional(),
       rubric_ai_suggested: z.boolean().optional(),
       sample_data_ai_generated: z.boolean().optional(),
+      /** Round 3 P0: the document's own total marks, when it states one (the draft uses it). */
+      document_total_marks: z.number().optional(),
+      /** Round 3 P0: the document and the faculty's form disagree on the total; publish waits for a choice. */
+      marks_conflict: z.object({ document: z.number(), form: z.number() }).optional(),
     })
     .optional(),
 });

@@ -164,6 +164,28 @@ async function uploadChecks() {
       JSON.stringify(origin));
   }
 
+  // Round 3 P0: the document's own marks win over the form's default; a total the faculty typed that differs is a
+  // conflict, and publishing waits for a choice.
+  const marksDoc = await makeDocx(['Sales dashboard review', 'Build a sales dashboard in Power BI and export it as PDF.', 'Marking: 20 marks: KPI accuracy 8, chart choice 4, readability 4, insights 4.']);
+  const dashFields = { submission_type: 'dashboard', total_marks: '10', domain: 'DA' };
+  const upM = await upload(faToken, { name: 'dash20.docx', type: DOCX_MIME, bytes: marksDoc }, { ...dashFields, total_marks_explicit: '0' });
+  const gM = upM.body.id ? await fa('GET', `/faculty/assignments/${upM.body.id}`) : { body: {} as any };
+  const sumM = (gM.body.draft?.rubric ?? []).reduce((t: number, r: any) => t + r.max_marks, 0);
+  check('upload marks: document says 20, form left at its default 10 -> the draft is 20 marks, no conflict',
+    gM.body.draft?.total_marks === 20 && sumM === 20 && !gM.body.draft?.origin?.marks_conflict && gM.body.draft?.origin?.document_total_marks === 20, `${gM.body.draft?.total_marks} / ${sumM}`);
+  const upX = await upload(faToken, { name: 'dash20.docx', type: DOCX_MIME, bytes: marksDoc }, { ...dashFields, total_marks_explicit: '1' });
+  const gX = upX.body.id ? await fa('GET', `/faculty/assignments/${upX.body.id}`) : { body: {} as any };
+  check('upload marks: document 20 vs a typed 10 -> conflict recorded and listed as a problem',
+    gX.body.draft?.origin?.marks_conflict?.document === 20 && gX.body.draft?.origin?.marks_conflict?.form === 10 && (gX.body.problems ?? []).some((p: string) => /document says 20 marks, the form says 10/i.test(p)), JSON.stringify(gX.body.draft?.origin));
+  if (upX.body.id) {
+    const daC = ((await fa('GET', '/faculty/cohorts')).body as any[]).find((c) => c.domain === 'DA');
+    const pubX = await fa('POST', `/faculty/assignments/${upX.body.id}/publish`, { cohort_ids: [daC.id], deadline: new Date(Date.now() + 864e5).toISOString(), late_policy: 'penalty' });
+    check('upload marks: publish is refused while the conflict stands', pubX.status === 400 && /document says 20 marks/i.test(pubX.body.error ?? ''), `${pubX.status} ${pubX.body.error ?? ''}`.slice(0, 160));
+    const { marks_conflict: _c, ...origin } = gX.body.draft.origin;
+    const settled = await fa('PUT', `/faculty/assignments/${upX.body.id}/draft`, { ...gX.body.draft, total_marks: 20, origin });
+    check('upload marks: picking one total settles the conflict', settled.status === 200 && !(settled.body.problems ?? []).some((p: string) => /document says/i.test(p)), JSON.stringify(settled.body.problems ?? settled.body).slice(0, 200));
+  }
+
   const before = await countMine();
   const wrong = await upload(faToken, { name: 'notes.txt', type: 'text/plain', bytes: Buffer.from('Q1. Some question text that is long enough.') }, sqlFields);
   check('upload: wrong file type is rejected (415)', wrong.status === 415 && /PDF or a Word/.test(wrong.body.error), wrong.body.error);

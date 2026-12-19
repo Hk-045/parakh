@@ -81,6 +81,9 @@ export interface DraftDoc {
     file_name?: string
     rubric_ai_suggested?: boolean
     sample_data_ai_generated?: boolean
+    /** Round 3 P0: the document's own total; and a disagreement with the total the faculty typed */
+    document_total_marks?: number
+    marks_conflict?: { document: number; form: number }
   }
 }
 
@@ -282,4 +285,24 @@ export function moveHint(doc: DraftDoc, problem: string): DraftDoc {
   parent[last] = before.replace(h.sentence, '').replace(/[ \t]{2,}/g, ' ').replace(/\s+([.,;])/g, '$1').trim()
   d.grader_notes = [d.grader_notes?.trim(), `${hintLabel(h.path)}: ${h.sentence}`].filter(Boolean).join('\n')
   return d
+}
+
+/**
+ * Round 3 P0: settle a marks conflict. Keeping the document's total keeps its rubric as written; the form's total
+ * rescales every criterion and level proportionally (to half marks), and the largest criterion takes any rounding.
+ */
+export function settleMarks(doc: DraftDoc, pick: 'document' | 'form'): DraftDoc {
+  const c = doc.origin?.marks_conflict
+  if (!c) return doc
+  const origin = { ...doc.origin!, marks_conflict: undefined }
+  if (pick === 'document') return { ...doc, total_marks: c.document, origin }
+  const f = c.form / c.document
+  const half = (n: number) => Math.round(n * f * 2) / 2
+  const rubric = doc.rubric.map((r) => ({ ...r, max_marks: half(r.max_marks), levels: r.levels.map((l) => ({ ...l, marks: half(l.marks) })) }))
+  const diff = Math.round((c.form - rubric.reduce((s, r) => s + r.max_marks, 0)) * 2) / 2
+  if (diff && rubric.length) {
+    const i = rubric.reduce((b, r, j) => (r.max_marks > rubric[b].max_marks ? j : b), 0)
+    rubric[i] = { ...rubric[i], max_marks: rubric[i].max_marks + diff, levels: rubric[i].levels.map((l) => (l.marks === rubric[i].max_marks ? { ...l, marks: l.marks + diff } : l)) }
+  }
+  return { ...doc, total_marks: c.form, rubric, origin }
 }

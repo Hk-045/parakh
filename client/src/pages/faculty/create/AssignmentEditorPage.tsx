@@ -21,6 +21,7 @@ import {
   HINT_PREFIX,
   hintPlace,
   moveHint,
+  settleMarks,
   parseHint,
 } from '@/lib/assignments'
 import type { Domain } from '@/lib/types'
@@ -192,6 +193,7 @@ export default function AssignmentEditorPage() {
       const form = new FormData()
       form.append('submission_type', input.submission_type)
       form.append('total_marks', String(input.total_marks))
+      form.append('total_marks_explicit', input.total_marks_explicit ? '1' : '0')
       form.append('domain', input.domain)
       if (input.instruction) form.append('instruction', input.instruction)
       if (id) form.append('replace_id', id)
@@ -429,6 +431,25 @@ export default function AssignmentEditorPage() {
               onUpload={(input) => setConfirm({ kind: 'upload', input })}
               onTemplate={(templateId) => setConfirm({ kind: 'template', templateId })}
             />
+            {doc.origin?.marks_conflict && (
+              // Round 3 P0: the document and the form disagree on the total; publish waits for this choice.
+              <div role="alert" className="flex flex-col gap-2 rounded-xl border border-[#F5D58A] bg-status-warning-bg px-4 py-3 text-[13px] text-status-warning-fg">
+                <p className="font-semibold">
+                  Document says {doc.origin.marks_conflict.document}, form says {doc.origin.marks_conflict.form}: which one?
+                </p>
+                <p>The draft uses the document's marks. Publishing waits until you pick.</p>
+                {!readOnly && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" size="sm" onClick={() => { change(settleMarks(doc, 'document')); setProblems((all) => all.filter((x) => !x.startsWith('The document says'))) }}>
+                      Use {doc.origin.marks_conflict.document} (document)
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => { change(settleMarks(doc, 'form')); setProblems((all) => all.filter((x) => !x.startsWith('The document says'))) }}>
+                      Use {doc.origin.marks_conflict.form} (form, rescale the rubric)
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
             <ChecksPanel doc={doc} total={total} problems={problems} ai={ai} sqlCheck={sqlCheck} checking={checking} onCheckQueries={checkQueries} onMoveHint={readOnly ? undefined : (p) => { change(moveHint(doc, p)); setProblems((all) => all.filter((x) => x !== p)) }} />
           </div>
         )}

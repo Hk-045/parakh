@@ -38,6 +38,9 @@ export interface Expect {
   studentClean?: boolean;
   /** Generation cases: no method hint in student-facing text, and grader notes are filled */
   noHints?: boolean;
+  /** Generation: the draft's total and its rubric marks (any order) */
+  draftTotal?: number;
+  draftMarks?: number[];
 }
 
 export type Group = 'sql' | 'excel' | 'dashboard' | 'notebook' | 'repo' | 'code' | 'gen';
@@ -52,7 +55,7 @@ export interface GoldenCase extends Variant {
   /** Submitted this many hours after the deadline (late policy allow, `pctPerDay` per started day) */
   late?: { hoursAfter: number; pctPerDay: number };
   /** An assignment generation case (no submission): from a prompt, or from a DOCX with these lines */
-  gen?: { mode: 'prompt'; prompt: string; submission_type: 'sql' | 'excel'; total_marks: number } | { mode: 'docx'; lines: string[]; submission_type: 'sql' | 'excel'; total_marks: number };
+  gen?: { mode: 'prompt'; prompt: string; submission_type: 'sql' | 'excel'; total_marks: number } | { mode: 'docx'; lines: string[]; submission_type: 'sql' | 'excel' | 'dashboard'; total_marks: number };
 }
 
 const sqlGood = findTemplate('sql-joins-groupby')!.samples!.good.sql_answers!;
@@ -243,6 +246,17 @@ export const GOLDEN: GoldenCase[] = [
     key: 'final-gen-prompt', template: 'sql-course-platform', group: 'gen', label: 'AI "Describe it": course-platform SQL with a course nobody enrolled in',
     expect: { noHints: true },
     gen: { mode: 'prompt', submission_type: 'sql', total_marks: 10, prompt: 'SQL assignment for DA learners on an online course platform: courses, students and enrollments. 5 questions on joins, completion percentages and monthly counts. Make sure one course has no enrollments so students must keep it in the results, and include a completion rate rounded to 1 decimal.' },
+  },
+  {
+    // Round 3 P0: the document states 20 marks and a breakdown; the form is left at 10. The draft must be 20 (8/4/4/4).
+    key: 'r3-gen-docx-marks', template: 'dashboard-sales-powerbi', group: 'gen', label: 'Upload a DOCX that says "20 marks: KPI accuracy 8, chart choice 4, readability 4, insights 4"; form left at 10',
+    expect: { noHints: true, draftTotal: 20, draftMarks: [8, 4, 4, 4] },
+    gen: { mode: 'docx', submission_type: 'dashboard', total_marks: 10, lines: [
+      'Regional sales dashboard',
+      'Using the sales data provided, build a one-page Power BI dashboard for the regional sales head and export it as a PDF.',
+      'It must show total revenue, number of orders, revenue by region and the monthly revenue trend, and add three insights.',
+      'Marking (20 marks): KPI accuracy 8, chart choice 4, readability 4, insights 4.',
+    ] },
   },
   {
     key: 'final-gen-docx', template: 'sql-course-platform', group: 'gen', label: 'Upload a DOCX whose questions carry grader hints (julianday, strftime)',

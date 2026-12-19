@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
+import { summaryLines, type SummaryLine } from '@/lib/headSummary'
 
 /** Filters live in the URL, so every drill-down keeps them. */
 export function useHeadFilters() {
@@ -68,17 +69,17 @@ export function HeadFilters({ domains, showDays = true }: { domains: string[]; s
   )
 }
 
-/** "↑ 3 pts vs previous 30 days": only when the server sent a trend (it does only when the previous period had data). */
+/** "↓ 4.4 pts": only when the server sent a trend (it does only when the previous period had data). The period is in the tooltip. */
 function Trend({ value, unit, days }: { value: number | undefined; unit: string; days: number }) {
   if (value === undefined) return null
-  if (value === 0) return <span>No change vs previous {days} days</span>
+  if (value === 0) return <span title={`Same as the previous ${days} days`}>no change</span>
   const Icon = value > 0 ? ArrowUp : ArrowDown
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex items-center gap-0.5 whitespace-nowrap" title={`${value > 0 ? 'Up' : 'Down'} ${Math.abs(value)}${unit} vs the previous ${days} days`}>
       <Icon className="size-3.5" aria-hidden />
       <span className="sr-only">{value > 0 ? 'Up' : 'Down'}</span>
       {Math.abs(value)}
-      {unit} vs previous {days} days
+      {unit}
     </span>
   )
 }
@@ -124,17 +125,14 @@ function Body({ d, days, qs }: { d: Overview; days: number; qs: string }) {
           No assignments were published in the last {days} days in this scope. Try a longer date range.
         </p>
       )}
+      <SummaryCard d={d} pendingTo={list('pending')} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-        <StatCard label="Assignments given" value={k.assignments} hint={<Trend value={d.trends.assignments} unit="" days={days} />} to={list('assignments')} />
+        <StatCard label="Assignments" value={k.assignments} trend={<Trend value={d.trends.assignments} unit="" days={days} />} hint={`in ${days} days`} to={list('assignments')} />
         <StatCard
           label="Submissions"
           value={k.submissions}
-          hint={
-            <span className="flex flex-col">
-              <span>{k.submission_rate === null ? 'No deadline has passed yet' : `${pctText(k.submission_rate)} of expected`}</span>
-              <Trend value={d.trends.submission_rate} unit=" pts" days={days} />
-            </span>
-          }
+          trend={<Trend value={d.trends.submission_rate} unit=" pts" days={days} />}
+          hint={<>{k.submission_rate === null ? 'No deadline yet' : `${pctText(k.submission_rate)} of expected`}</>}
           to={list('submissions')}
         />
         <StatCard
@@ -146,43 +144,29 @@ function Body({ d, days, qs }: { d: Overview; days: number; qs: string }) {
         <StatCard
           label="Late or missing"
           value={k.late_or_missing}
-          hint={
-            <span className="flex flex-col">
-              <span>
-                {k.late} late · {k.missing} missing
-              </span>
-              <Trend value={d.trends.late_or_missing} unit="" days={days} />
-            </span>
-          }
+          trend={<Trend value={d.trends.late_or_missing} unit="" days={days} />}
+          hint={<>{k.late} late · {k.missing} missing</>}
           to={list('late_missing')}
         />
         <StatCard
           label="Average score"
           value={pctText(k.average)}
-          hint={
-            <span className="flex flex-col">
-              <span>{k.released ? `${k.released} released ${k.released === 1 ? 'result' : 'results'}` : 'No released results yet'}</span>
-              <Trend value={d.trends.average} unit=" pts" days={days} />
-            </span>
-          }
+          trend={<Trend value={d.trends.average} unit=" pts" days={days} />}
+          hint={<>{k.released ? `${k.released} results` : 'No results yet'}</>}
           to={list('released')}
         />
         <StatCard
           label="Concerns"
           value={k.concerns_total}
-          hint={
-            <span className="flex flex-col">
-              <span>
-                {k.concerns_open} open · {k.concerns_changed} changed marks
-              </span>
-              <Trend value={d.trends.concerns_total} unit="" days={days} />
-            </span>
-          }
+          trend={<Trend value={d.trends.concerns_total} unit="" days={days} />}
+          hint={<>{k.concerns_open} open</>}
           to={list('concerns')}
         />
       </div>
 
-      <CohortsTable rows={d.cohorts} rule={d.status_rule} qs={qs} />
+      <div id="cohorts" className="scroll-mt-4">
+        <CohortsTable rows={d.cohorts} rule={d.status_rule} qs={qs} />
+      </div>
 
       {/* The heatmap gets the full width so all seven categories fit at 1366px.
           minmax(0, …): long names truncate inside the cards instead of widening the page */}
@@ -254,7 +238,7 @@ function Heatmap({ d }: { d: Overview }) {
   const { categories, cells } = d.heatmap
   const rows = d.cohorts.filter((c) => cells.some((x) => x.cohort_id === c.id))
   return (
-    <section className="rounded-xl border bg-card p-4">
+    <section id="weak-areas" className="scroll-mt-4 rounded-xl border bg-card p-4">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-semibold">Weak rubric areas</h2>
         <span className="text-meta">Average marks per category, by cohort (released results)</span>
@@ -370,7 +354,7 @@ function Distribution({ d }: { d: Overview['distribution'] }) {
 
 function AtRiskCard({ d, qs }: { d: Overview; qs: string }) {
   return (
-    <section className="rounded-xl border bg-card p-4">
+    <section id="at-risk" className="scroll-mt-4 rounded-xl border bg-card p-4">
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <h2 className="inline-flex items-center gap-1.5 font-semibold">
           At-risk students
@@ -413,7 +397,7 @@ function AccuracyCard({ a, days, data }: { a: Accuracy; days: number; data: Over
     <section className="rounded-xl border bg-card p-4">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="flex items-center gap-2 font-semibold">
-          AI accuracy
+          AI and faculty agreement
           {/* Honest label: on the seeded demo the faculty changes are part of the demo story, not real reviews. */}
           {data === 'demo' && (
             <span title="These numbers come from the seeded demo data, not from real faculty reviews.">
@@ -426,23 +410,17 @@ function AccuracyCard({ a, days, data }: { a: Accuracy; days: number; data: Over
             </span>
           )}
         </h2>
-        <span className="text-meta">AI draft marks vs the faculty's final marks, per criterion, released results, last {days} days</span>
+        <span className="text-meta">AI draft marks vs the faculty's final marks, released results</span>
       </div>
       {a.enough ? (
         <div className="flex flex-col gap-2">
           <p className="text-[15px]">
-            Faculty kept the AI's marks on <span className="font-semibold tabular-nums">{pctText(a.kept_pct)}</span> of criteria · average change{' '}
-            <span className="font-semibold tabular-nums">{a.avg_change}</span> marks
-            {a.most_changed && (
-              <>
-                {' '}
-                · most changed: <span className="font-semibold">{a.most_changed.label}</span>
-              </>
-            )}
+            Faculty kept AI marks on <span className="font-semibold tabular-nums">{pctText(a.kept_pct)}</span> of{' '}
+            <span className="tabular-nums">{a.criteria}</span> criteria · last {days} days
           </p>
           <p className="text-meta tabular-nums">
-            {a.criteria} criteria compared · {pctText(a.within_1_pct)} within 1 mark of the faculty
-            {a.most_changed && ` · ${a.most_changed.label}: ${pctText(a.most_changed.changed_pct)} of criteria changed`}
+            Average change {a.avg_change} marks · {pctText(a.within_1_pct)} within 1 mark
+            {a.most_changed && ` · most changed: ${a.most_changed.label} (${pctText(a.most_changed.changed_pct)} of its criteria)`}
           </p>
         </div>
       ) : (
@@ -450,6 +428,39 @@ function AccuracyCard({ a, days, data }: { a: Accuracy; days: number; data: Over
           Not enough reviewed results yet: {a.criteria} of {a.min_criteria} criteria with both AI and faculty marks. Try a longer date range.
         </p>
       )}
+    </section>
+  )
+}
+
+/** Plain-language summary from the numbers below (simple rules, no AI). Each line jumps to its section. */
+function SummaryCard({ d, pendingTo }: { d: Overview; pendingTo: string }) {
+  const navigate = useNavigate()
+  const lines = summaryLines(d)
+  if (!lines.length) return null
+  const go = (l: SummaryLine) => {
+    if (l.target === 'pending') return navigate(pendingTo)
+    document.getElementById(l.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  return (
+    <section className="rounded-xl border bg-card px-4 py-3.5" aria-label="Summary">
+      <h2 className="mb-1.5 text-[13px] font-medium text-muted-foreground">In short</h2>
+      <ul className="flex flex-col gap-1">
+        {lines.map((l) => (
+          <li key={l.target}>
+            <button
+              type="button"
+              onClick={() => go(l)}
+              className="group inline-flex items-start gap-2 rounded text-left text-[15px] hover:text-link focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <span className={cn('mt-[7px] size-2 shrink-0 rounded-full', l.tone === 'warning' ? 'bg-status-warning-fg' : 'bg-link')} aria-hidden />
+              {l.text}
+              <span className="text-[13px] text-link opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                {l.target === 'pending' ? 'Open list →' : 'Show →'}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }

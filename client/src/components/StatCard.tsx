@@ -6,6 +6,8 @@ interface Props {
   label: string
   value: ReactNode
   hint?: ReactNode
+  /** Small change marker beside the number, e.g. "↓ 4.4 pts" */
+  trend?: ReactNode
   /** Every number opens its filtered list (CLAUDE.md §18.7) */
   to?: string
   /** Next-step link text shown under the number, e.g. "Start reviewing" */
@@ -13,11 +15,14 @@ interface Props {
   className?: string
 }
 
-export default function StatCard({ label, value, hint, to, action, className }: Props) {
+export default function StatCard({ label, value, hint, trend, to, action, className }: Props) {
   const body = (
     <>
       <span className="text-meta">{label}</span>
-      <span className="text-[26px] leading-8 font-semibold tabular-nums">{value}</span>
+      <span className="flex flex-wrap items-baseline gap-x-2">
+        <span className="text-[26px] leading-8 font-semibold tabular-nums">{value}</span>
+        {trend && <span className="text-[12px] text-muted-foreground tabular-nums">{trend}</span>}
+      </span>
       {hint && <span className="text-meta">{hint}</span>}
       {action && to && <span className="mt-1 text-sm font-semibold text-primary">{action} →</span>}
     </>

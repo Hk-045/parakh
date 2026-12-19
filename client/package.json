@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test:deadline": "node src/lib/deadline.test.ts",
+    "test:summary": "node src/lib/headSummary.test.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

@@ -151,6 +151,9 @@ async function apiChecks() {
   check('multiple statements in one answer block submit (422)', multi.status === 422 && /^Q3: Only one statement/.test(multi.body.error), multi.body.error);
   const broken = await s1.form(`/student/assignments/${open}/check`, sqlFields([good[0], good[1], good[2], 'SELECT nope FROM orders', good[4]]));
   check('a query that does not run is only a warning', broken.body.ok === true && broken.body.checks.some((c: any) => c.level === 'warning' && /^Q4 doesn't run/.test(c.text)));
+  const noRows = await s1.form(`/student/assignments/${open}/check`, sqlFields([good[0], 'SELECT * FROM orders WHERE 1 = 0', good[2], good[3], good[4]]));
+  const hint = noRows.body.checks?.find((c: any) => c.level === 'hint');
+  check('a query with 0 rows gets a light hint about the student\'s own output only', noRows.body.ok === true && hint?.text === 'Q2 returned no rows. Is that expected?' && !noRows.body.checks.some((c: any) => c.level === 'warning' && /^Q2/.test(c.text)), JSON.stringify(noRows.body.checks));
 
   // Sample answers are no longer served in the product (they live in the public parakh-samples repo).
   const gone = await s1.json('GET', `/student/assignments/${open}/samples/mistakes`);

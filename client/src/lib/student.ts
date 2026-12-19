@@ -32,7 +32,7 @@ export interface StudentHomeData {
 }
 
 export interface QuickCheck {
-  level: 'ok' | 'warning' | 'error'
+  level: 'ok' | 'warning' | 'error' | 'hint'
   text: string
 }
 

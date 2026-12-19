@@ -72,12 +72,21 @@ async function waitFor(token: string, id: string, statuses: string[]) {
 type Step = { key: string; label: string; state: string; detail?: string; items?: string[] };
 type Pipe = { steps: Step[]; phase: string };
 let buildPipeline: (type: string, status: string, events: unknown[]) => Pipe;
+let sortEvents: (events: { id: number; stage: string; created_at: string }[]) => { id: number; stage: string }[];
 let isSettled: (status: string, isLatest?: boolean) => boolean;
 
 async function stepChecks() {
-  ({ buildPipeline, isSettled } = await import(new URL('../../../client/src/lib/pipelineSteps.ts', import.meta.url).href));
+  ({ buildPipeline, isSettled, sortEvents } = await import(new URL('../../../client/src/lib/pipelineSteps.ts', import.meta.url).href));
   const ev = (id: number, stage: string, message = stage) => ({ id, stage, message, level: 'info' as const, created_at: new Date(Date.UTC(2026, 0, 1, 10, 42, id)).toISOString() });
   const base = [ev(1, 'submitted'), ev(2, 'validated')];
+  const sameSecond = sortEvents([
+    { id: 3, stage: 'safety_started', created_at: '2026-12-19T10:00:05.100Z' },
+    { id: 4, stage: 'ingest_done', created_at: '2026-12-19T10:00:05.900Z' },
+    { id: 1, stage: 'submitted', created_at: '2026-12-19T10:00:01Z' },
+    { id: 2, stage: 'ingest_started', created_at: '2026-12-19T10:00:05.000Z' },
+    { id: 5, stage: 'ai_started', created_at: '2026-12-19T10:00:07Z' },
+  ]).map((e) => e.stage).join(' ');
+  check('timeline: same second → pipeline stage order (Reading before Safety)', sameSecond === 'submitted ingest_started ingest_done safety_started ai_started', sameSecond);
   const doneKeys = (p: ReturnType<typeof buildPipeline>) => p.steps.filter((s) => s.state === 'done').map((s) => s.key);
 
   const queued = buildPipeline('sql', 'submitted', base);

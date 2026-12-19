@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
-import { isSettled, type EventsResponse } from './pipelineSteps'
+import { isSettled, sortEvents, type EventsResponse } from './pipelineSteps'
 
 export * from './pipelineSteps'
 
@@ -34,7 +34,7 @@ export function useSubmissionEvents(id: string | undefined) {
         const r = await api<EventsResponse>(`/submissions/${id}/events?after=${lastId.current}`)
         if (stop) return
         if (r.events.length) lastId.current = r.events[r.events.length - 1].id
-        setData((prev) => ({ ...r, events: [...(prev?.events ?? []), ...r.events] }))
+        setData((prev) => ({ ...r, events: sortEvents([...(prev?.events ?? []), ...r.events]) }))
         setError(null)
         status = r.status
         latest = r.is_latest
@@ -67,4 +67,5 @@ export function useSubmissionEvents(id: string | undefined) {
 
   return { data, error }
 }
+
 

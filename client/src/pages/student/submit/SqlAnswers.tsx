@@ -12,7 +12,8 @@ interface Props {
   assignmentId: string
   questions: { label: string; prompt: string }[]
   answers: string[]
-  onChange: (answers: string[]) => void
+  /** One answer changed. The box keeps its own text; this only reports it upward. */
+  onChange: (index: number, value: string) => void
   disabled?: boolean
 }
 
@@ -28,14 +29,17 @@ export default function SqlAnswers({ assignmentId, questions, answers, onChange,
           prompt={q.prompt}
           value={answers[i] ?? ''}
           disabled={disabled}
-          onChange={(v) => onChange(questions.map((_, j) => (j === i ? v : (answers[j] ?? ''))))}
+          onChange={(v) => onChange(i, v)}
         />
       ))}
     </ol>
   )
 }
 
-function SqlQuestion({ assignmentId, label, prompt, value, onChange, disabled }: { assignmentId: string; label: string; prompt: string; value: string; onChange: (v: string) => void; disabled?: boolean }) {
+function SqlQuestion({ assignmentId, label, prompt, value: initial, onChange, disabled }: { assignmentId: string; label: string; prompt: string; value: string; onChange: (v: string) => void; disabled?: boolean }) {
+  // The box's own state is the source of truth while typing: nothing coming back from the parent
+  // (a re-render, a slow save) can overwrite what was typed. Only the first value is read.
+  const [value, setValue] = useState(initial)
   const [result, setResult] = useState<RunResult | null>(null)
   const [ran, setRan] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
@@ -62,7 +66,10 @@ function SqlQuestion({ assignmentId, label, prompt, value, onChange, disabled }:
         aria-label={`Your query for ${label}`}
         rows={Math.min(10, Math.max(4, value.split('\n').length + 1))}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          setValue(e.target.value)
+          onChange(e.target.value)
+        }}
         onKeyDown={(e) => {
           if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && value.trim() && !running) {
             e.preventDefault()
@@ -114,6 +121,7 @@ function SqlQuestion({ assignmentId, label, prompt, value, onChange, disabled }:
                 {result.row_count} {result.row_count === 1 ? 'row' : 'rows'}
                 {result.row_count > result.rows.length ? `, first ${result.rows.length} shown` : ''} · {Math.round(result.ms)} ms
               </div>
+              {result.row_count === 0 && <div className="text-meta border-t px-2.5 py-1.5">{label} returned no rows. Is that expected?</div>}
             </div>
           ) : (
             <p className="rounded-lg bg-status-warning-bg px-3 py-2 font-mono text-[12.5px] text-status-warning-fg">

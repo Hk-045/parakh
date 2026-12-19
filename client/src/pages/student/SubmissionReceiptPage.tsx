@@ -86,8 +86,13 @@ export default function SubmissionReceiptPage() {
         back
       )}
       {s.is_latest && status !== 'released' && status !== 'needs_manual_review' && (
-        <p className="mb-3 text-[15px] font-medium">
-          Your work is with {s.faculty_name ?? 'your faculty'}. You'll get a notification when marks are released.
+        // By stage: while code and the AI check the work, then once the AI draft is with the faculty.
+        <p className="mb-3 text-[15px] font-medium" aria-live="polite">
+          {pipeline.phase === 'review'
+            ? `Your work is with ${s.faculty_name ?? 'your faculty'}. You'll get a notification when marks are released.`
+            : pipeline.phase === 'waiting'
+              ? "We've read your work. The AI check starts soon; you can leave this page."
+              : "We're checking your work. This usually takes about a minute."}
         </p>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-2">

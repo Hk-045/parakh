@@ -129,6 +129,11 @@
   code, kbd, pre, samp {
     @apply font-mono;
   }
+  /* Code shows exactly what was typed: no ligatures (">=" must never turn into "≥"). */
+  code, kbd, pre, samp, .font-mono {
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
+  }
 }
 
 /* Live pipeline: the running step pulses (design/Pipeline); no motion when the user asks for less. */

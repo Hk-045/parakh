@@ -107,8 +107,12 @@ function AssignmentView({ a, back }: { a: StudentAssignment; back: React.ReactNo
   )
 }
 
-/** SQL answers autosave to this device, so a refresh never loses work. */
-function useSqlDraft(id: string, n: number): [string[], (v: string[]) => void] {
+/**
+ * SQL answers autosave to this device, so a refresh never loses work. Each box owns its text (see
+ * SqlAnswers); here one answer changes at a time with a functional update, and the save to
+ * localStorage is debounced (800 ms) and flushed when the page closes.
+ */
+function useSqlDraft(id: string, n: number): [string[], (i: number, v: string) => void] {
   const key = `parakh:sql-answers:${id}`
   const [answers, setAnswers] = useState<string[]>(() => {
     try {
@@ -118,17 +122,28 @@ function useSqlDraft(id: string, n: number): [string[], (v: string[]) => void] {
       return Array(n).fill('')
     }
   })
-  const set = useCallback(
-    (v: string[]) => {
-      setAnswers(v)
-      try {
-        localStorage.setItem(key, JSON.stringify(v))
-      } catch {
-        /* storage full or blocked: the answers still live in memory */
-      }
-    },
-    [key],
-  )
+  const latest = useRef(answers)
+  latest.current = answers
+  const save = useCallback(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(latest.current))
+    } catch {
+      /* storage full or blocked: the answers still live in memory */
+    }
+  }, [key])
+  useEffect(() => {
+    const t = setTimeout(save, 800)
+    return () => clearTimeout(t)
+  }, [save, answers])
+  useEffect(() => {
+    // Flush on leaving the page or the route, so the last 800 ms of typing is never lost.
+    window.addEventListener('beforeunload', save)
+    return () => {
+      window.removeEventListener('beforeunload', save)
+      save()
+    }
+  }, [save])
+  const set = useCallback((i: number, v: string) => setAnswers((prev) => prev.map((x, j) => (j === i ? v : x))), [])
   return [answers, set]
 }
 

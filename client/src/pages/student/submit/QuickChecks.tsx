@@ -14,7 +14,11 @@ export default function QuickChecks({ checks, checking, title = 'Quick checks be
         {checking && <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Checking" />}
       </span>
       {checks?.map((c, i) =>
-        c.level === 'ok' ? (
+        c.level === 'hint' ? (
+          <p key={i} className="text-meta pl-[26px]">
+            {c.text}
+          </p>
+        ) : c.level === 'ok' ? (
           <div key={i} className="flex items-start gap-2.5 text-sm">
             <Check className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Checked" />
             <span>{c.text}</span>

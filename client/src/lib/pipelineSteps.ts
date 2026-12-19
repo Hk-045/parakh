@@ -213,3 +213,25 @@ export function elapsed(ms: number) {
 export function plainWords(message: string): string {
   return message.replace(/\bstatic (checks?)\b/gi, '$1')
 }
+
+/** Pipeline order of event stages. Events in the same second are shown in this order (Reading before Safety). */
+const STAGE_ORDER = [
+  'submitted', 'validated',
+  'ingest_started', 'ingest_detail', 'ingest_done', 'ingest_failed',
+  'safety_started', 'safety_detail', 'safety_flag', 'safety_done',
+  'verify_started', 'verify_detail', 'verify_done',
+  'static_started', 'static_detail', 'static_done',
+  'crosscheck_detail', 'relevance_warning',
+  'eval_paused', 'ai_started', 'ai_done',
+  'retry', 'resubmission_requested', 'release_scheduled', 'released',
+]
+const rank = (stage: string) => {
+  const i = STAGE_ORDER.indexOf(stage)
+  return i === -1 ? STAGE_ORDER.length : i
+}
+
+/** Time (to the second) first, then pipeline stage, then id. Ids still drive the polling cursor. */
+export function sortEvents<T extends { id: number; stage: string; created_at: string }>(events: T[]): T[] {
+  const sec = (e: T) => Math.floor(new Date(e.created_at).getTime() / 1000)
+  return [...events].sort((a, b) => sec(a) - sec(b) || rank(a.stage) - rank(b.stage) || a.id - b.id)
+}

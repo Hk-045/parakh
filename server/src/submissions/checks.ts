@@ -11,8 +11,9 @@ import { checkRepo, parseRepoUrl } from './github.js';
  * error   = blocks the submit (we couldn't accept or read the work)
  * warning = allowed, but the student should know (it may cost marks)
  * ok      = what we found
+ * hint    = a light nudge, never a warning ("Q4 returned no rows. Is that expected?"): the student's own output only
  */
-export type CheckLevel = 'ok' | 'warning' | 'error';
+export type CheckLevel = 'ok' | 'warning' | 'error' | 'hint';
 export interface QuickCheck {
   level: CheckLevel;
   text: string;
@@ -391,6 +392,7 @@ async function sqlChecks(a: AssignmentForCheck, answers: string[]): Promise<{ ch
   if (answers.length > a.question_count) out.push({ level: 'error', text: `This assignment has ${a.question_count} questions; you sent ${answers.length} answers.` });
   let runs = 0;
   const notRun: QuickCheck[] = [];
+  const hints: QuickCheck[] = [];
   for (const q of list) {
     const g = guardQuery(q.query);
     if (!g.ok) {
@@ -400,13 +402,15 @@ async function sqlChecks(a: AssignmentForCheck, answers: string[]): Promise<{ ch
     const r = await runSql({ schema: a.sql_schema ?? '', seed: a.sql_seed ?? '', query: q.query });
     if (r.ok) runs++;
     else notRun.push({ level: 'warning', text: `${q.label} doesn't run on the sample data: ${r.error} You can still submit, but it will likely lose marks.` });
+    // Only the student's own output: an empty result may be right, so this is a question, not a warning.
+    if (r.ok && r.rowCount === 0) hints.push({ level: 'hint', text: `${q.label} returned no rows. Is that expected?` });
   }
   if (!out.some((c) => c.level === 'error')) out.push({
       level: 'ok',
       // A query that runs is not a correct answer: say only what was checked.
       text: `${runs === list.length ? `All ${runs}` : `${runs} of ${list.length}`} ${list.length === 1 ? 'query' : 'queries'} ran on sample data. Correctness is checked after submission.`,
     });
-  return { checks: [...out, ...notRun], answers: list };
+  return { checks: [...out, ...notRun, ...hints], answers: list };
 }
 
 // ---------------------------------------------------------------------------

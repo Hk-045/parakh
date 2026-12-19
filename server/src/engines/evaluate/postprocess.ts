@@ -45,7 +45,7 @@ export interface PostprocessInput {
    * Dashboards read by AI vision: confidence is at most medium, unless KPI values were cross-checked with
    * the dataset and all of them match.
    */
-  vision?: { crossChecked: number; allMatch: boolean };
+  vision?: { crossChecked: number; allMatch: boolean; matched?: number };
   /** The work itself shows an error (a notebook traceback, a SQL query that failed): a claim that a name is invalid may be backed by it. */
   runtimeErrors?: boolean;
   /**
@@ -74,7 +74,13 @@ export interface WorkFacts {
   tracebacks?: number;
   brokenResults?: { cell: number; error: string };
   staleResults?: { cell: number; uses: string; definedIn: number }[];
+  /**
+   * The AI flagged part of the work as unreadable (e.g. a blurred screenshot). "nothing": a dashboard where code
+   * could confirm none of the expected values, so accuracy earns 0 (the same every run); "partly": a 50% cap.
+   */
+  unreadable?: 'partly' | 'nothing';
 }
+const emptyWork = (): WorkFacts => ({});
 
 /** Criteria about the model's results (not EDA): metrics, evaluation, conclusions read from them. */
 export const RESULT_DEPENDENT = /metric|evaluat|result|score|performance|accura|conclusion|interpret|cross.?valid|validation/i;
@@ -86,6 +92,9 @@ const FORMULA_CRITERION = /formula/i;
 const KPI_DEPENDENT = /\bkpis?\b|summar|total|pivot|sumifs|calculat/i;
 
 /** Applies the work caps to one criterion; returns the capped marks. Pure, unit-tested. */
+/** Criteria that credit values as correct (capped when the AI could not read the work). */
+const ACCURACY_CRITERION = /accura|correct/i;
+
 export function capForWork(r: { name: string; description?: string; max_marks: number }, marks: number, work: PostprocessInput['work'], notes: string[]): number {
   if (!work) return marks;
   const text = `${r.name} ${r.description ?? ''}`;
@@ -109,6 +118,14 @@ export function capForWork(r: { name: string; description?: string; max_marks: n
     why = `cell ${work.brokenResults.cell} failed (${work.brokenResults.error}) and no later cell prints results, so these results are not shown`;
   }
   // Stale is weaker evidence than broken (re-running may reproduce the same numbers), so a milder cap.
+  // The AI said part of the work could not be read: values it could not read are never credited as correct.
+  if (work.unreadable === 'nothing' && ACCURACY_CRITERION.test(r.name)) {
+    cap = 0;
+    why = 'the work could not be read clearly and none of the expected values could be confirmed, so none is credited (check the original)';
+  } else if (work.unreadable && ACCURACY_CRITERION.test(r.name) && r.max_marks / 2 < cap) {
+    cap = r.max_marks / 2;
+    why = 'part of the work could not be read clearly, so its values cannot be credited as correct';
+  }
   if (work.staleResults?.length && RESULT_DEPENDENT.test(text) && r.max_marks * 0.75 < cap) {
     const s0 = work.staleResults[0];
     cap = r.max_marks * 0.75;
@@ -330,6 +347,10 @@ export function postprocess(input: PostprocessInput): StoredResult {
   const unknownNameDoubts: string[] = [];
   const cappedNames: string[] = [];
 
+  const unreadable = ai.flags.some((f) => f.type === 'unreadable');
+  // Nothing confirmed: a dashboard with value checks where the cross-check matched none of them.
+  const nothingRead = !!input.vision && input.vision.crossChecked > 0 && (input.vision.matched ?? 0) === 0;
+  const work: WorkFacts | undefined = unreadable ? { ...(input.work ?? emptyWork()), unreadable: nothingRead ? 'nothing' : 'partly' } : input.work;
   const criteria: FinalCriterion[] = rubric.map((r) => {
     const got = ai.criteria.find((c) => c.criterion_id === r.id);
     if (!got) {
@@ -342,7 +363,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
     if (clamped !== marks) notes.push(`marks clamped from ${marks} to ${clamped}`);
     marks = round2(clamped);
     const beforeCap = marks;
-    marks = capForWork(r, marks, input.work, notes);
+    marks = capForWork(r, marks, work, notes);
     const capped = marks < beforeCap;
     const kept: Evidence[] = [];
     const removed: string[] = [];

@@ -2,7 +2,7 @@
  "key": "fsd-client",
  "template": "github-fsd-crud",
  "label": "Only the client folder: no server, no README",
- "recorded_at": "2026-12-19T05:57:53.238Z",
+ "recorded_at": "2026-12-19T08:06:15.806Z",
  "submission": {
   "type": "github",
   "github_url": "https://github.com/Hk-045/fsd-todo-app/tree/main/client",
@@ -135,12 +135,12 @@
    "sample_outputs": []
   },
   "size_bytes": 7501,
-  "ms": 978,
+  "ms": 5294,
   "checks": {
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T05:54:28.787Z",
+    "checked_at": "2026-12-19T08:03:41.799Z",
     "texts_scanned": 8,
     "zero_width_removed": 0
    },
@@ -265,7 +265,7 @@
     "metrics": [],
     "project": "web",
     "prompts": [],
-    "checked_at": "2026-12-19T05:56:22.171Z",
+    "checked_at": "2026-12-19T08:04:51.917Z",
     "project_reason": "HTML pages with client code"
    }
   }
@@ -275,28 +275,34 @@
    "badge": "ai_read",
    "flags": [
     {
+     "type": "other",
+     "detail": "The submitted URL points to the /client subfolder of the repo only. A server may exist elsewhere in Hk-045/fsd-todo-app; faculty may want to check whether the student meant to submit the repo root.",
+     "source": "ai"
+    },
+    {
      "type": "partial_match",
-     "detail": "Partially matches the task: This is the React client of the task manager, but the server, database, password hashing and user scoping are not in the submitted folder.",
+     "detail": "Partially matches the task: The work is a React client for this task manager, but only the client folder was submitted: no server, database, auth hashing or README is present.",
      "source": "code"
     }
    ],
-   "total": 13,
+   "total": 12,
    "criteria": [
     {
      "name": "Authentication",
+     "level": "Partial",
      "marks": 2,
      "notes": [],
-     "reason": "The client has login/register forms, stores the token and sends it as a Bearer header. Password hashing, token issuing and protected routes live on a server that is not in this submission, so they cannot be credited.",
+     "reason": "Partial: the client posts to /auth/login and /auth/register, stores the token and sends it as a Bearer header. There is no server code in the submission, so password hashing, JWT signing and protected routes cannot be seen. The token is also kept in localStorage.",
      "evidence": [
       {
        "file": "src/pages/Login.jsx",
-       "line_end": 18,
+       "line_end": 17,
        "line_start": 16
       },
       {
        "file": "src/api.js",
-       "line_end": 10,
-       "line_start": 1
+       "line_end": 8,
+       "line_start": 2
       }
      ],
      "max_marks": 8,
@@ -305,9 +311,10 @@
     },
     {
      "name": "CRUD and REST design",
-     "marks": 4,
+     "level": "Partial",
+     "marks": 3,
      "notes": [],
-     "reason": "The client calls sensible REST routes: GET/POST /todos, PATCH and DELETE /todos/:id. It also handles 204 responses. There are no server endpoints, status codes or user scoping to check (static check: no routes found). Updating is limited to toggling status, so title and due date cannot be edited.",
+     "reason": "Partial: the client calls sensible REST routes (GET/POST /todos, PATCH and DELETE /todos/:id) and handles 204. No server endpoints, status codes or owner scoping exist in the submission. Updating only toggles status; title and due date cannot be edited.",
      "evidence": [
       {
        "file": "src/pages/Todos.jsx",
@@ -321,7 +328,7 @@
       },
       {
        "file": "src/api.js",
-       "line_end": 13,
+       "line_end": 11,
        "line_start": 11
       },
       {
@@ -329,32 +336,33 @@
       }
      ],
      "max_marks": 10,
-     "confidence": "medium",
+     "confidence": "high",
      "criterion_id": "{{CRITERION:1}}"
     },
     {
      "name": "Validation and errors",
+     "level": "Partial",
      "marks": 3,
      "notes": [],
-     "reason": "I disagree with the static check on the client side. There is HTML validation (required, type=email, minLength 8, maxLength 200), and try/catch blocks show API errors in a role=alert message. There is no server-side validation or error handling in the submission.",
+     "reason": "Partial: the client has HTML validation (email type, minLength 8, required, maxLength 200), and errors are caught and shown with role=\"alert\". The static check found no try/catch, but the client does use try/catch. There is no server-side validation or error handling, because there is no server.",
      "evidence": [
       {
        "file": "src/pages/Login.jsx",
        "line_end": 31,
-       "line_start": 29
+       "line_start": 19
       },
       {
        "file": "src/pages/Todos.jsx",
-       "line_end": 25,
+       "line_end": 24,
        "line_start": 22
       },
       {
-       "file": "src/pages/Todos.jsx",
-       "line_end": 44,
-       "line_start": 40
+       "file": "src/api.js",
+       "line_end": 13,
+       "line_start": 13
       },
       {
-       "check": "Error handling"
+       "check": "Input validation"
       }
      ],
      "max_marks": 6,
@@ -363,9 +371,10 @@
     },
     {
      "name": "Code structure",
+     "level": "Partial",
      "marks": 4,
      "notes": [],
-     "reason": "The client is cleanly organised: a central api.js wrapper, separate pages and no secrets, with a Vite proxy pointing to a server on port 4000. The server half of the required client/server split is not part of the submitted folder, so the full structure cannot be shown.",
+     "reason": "Partial: the client is tidy (a shared api.js helper, separate page components, a Vite proxy to :4000) and no secrets are committed. The required client/server split is not shown, because only the client folder was submitted.",
      "evidence": [
       {
        "file": "src/api.js",
@@ -382,14 +391,15 @@
       }
      ],
      "max_marks": 8,
-     "confidence": "medium",
+     "confidence": "high",
      "criterion_id": "{{CRITERION:3}}"
     },
     {
      "name": "README and run steps",
+     "level": "Missing",
      "marks": 0,
      "notes": [],
-     "reason": "No README is present, so there are no setup steps, run steps or API overview.",
+     "reason": "Missing: there is no README in the submitted folder, so there are no setup steps, run steps or API overview.",
      "evidence": [
       {
        "check": "README run steps"
@@ -404,18 +414,18 @@
    "max_total": 40,
    "relevance": "partial",
    "strengths": [
-    "A single api() wrapper attaches the JWT, handles 204 responses and turns error responses into readable messages.",
-    "Loading, empty-list and error states are all handled in the task list UI.",
-    "The login page toggles between login and sign-up and disables the button while a request is in progress.",
-    "No secrets or .env committed; the API base is routed through a Vite proxy."
+    "A central api() helper attaches the JWT, handles 204 and turns error responses into readable messages (src/api.js lines 5-15).",
+    "The task page has loading, empty and error states (Todos.jsx lines 44-45).",
+    "The login form switches between login and register and disables the button while a request is in progress.",
+    "No .env or secrets are committed; the API base is proxied through vite.config.js."
    ],
-   "confidence": "medium",
+   "confidence": "low",
    "penalty_pct": 0,
    "improvements": [
-    "Submit the whole repo, including the server (Express or similar) with bcrypt password hashing, JWT middleware and a database, so auth and user scoping can be assessed.",
-    "Add server-side validation that returns 400 with clear messages, plus central error middleware.",
-    "Let users edit a task's title and due date, not just toggle its status.",
-    "Add a README with install and run steps for client and server, required env variables (with a .env.example) and an endpoint list; optionally deploy and add the live link."
+    "Submit the repo root, or include the server (Express/FastAPI) with bcrypt-hashed passwords, JWT middleware and a database, so auth and CRUD can be assessed.",
+    "Scope every task query to the logged-in user on the server, and return proper status codes (201, 400, 401, 404).",
+    "Add an edit form for title and due date, not just a status toggle.",
+    "Add a README with install and run steps for client and server, an env variable list (.env.example), the API routes and, optionally, a deployed link."
    ],
    "requirements": [
     {
@@ -423,11 +433,11 @@
      "evidence": [
       {
        "file": "src/pages/Login.jsx",
-       "line_end": 24,
-       "line_start": 11
+       "line_end": 34,
+       "line_start": 16
       }
      ],
-     "requirement": "Register/login UI calling auth endpoints"
+     "requirement": "Sign-up and login pages"
     },
     {
      "status": "missing",
@@ -439,11 +449,27 @@
      "evidence": [
       {
        "file": "src/api.js",
-       "line_end": 10,
-       "line_start": 5
+       "line_end": 8,
+       "line_start": 1
       }
      ],
-     "requirement": "JWT/session sent on requests (protected routes)"
+     "requirement": "JWT stored and sent on requests"
+    },
+    {
+     "status": "missing",
+     "evidence": [],
+     "requirement": "Protected server routes, tasks scoped to the owner"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "src/pages/Todos.jsx",
+       "line_end": 34,
+       "line_start": 11
+      }
+     ],
+     "requirement": "Create and list tasks (title, due date)"
     },
     {
      "status": "found",
@@ -451,31 +477,35 @@
       {
        "file": "src/pages/Todos.jsx",
        "line_end": 52,
-       "line_start": 27
+       "line_start": 49
       }
      ],
-     "requirement": "Create, list, update and delete tasks"
+     "requirement": "Update task status and delete task"
     },
     {
      "status": "missing",
-     "evidence": [],
-     "requirement": "Server REST API with a database"
-    },
-    {
-     "status": "missing",
-     "evidence": [],
-     "requirement": "Only the owner sees their tasks (server-side scoping)"
+     "evidence": [
+      {
+       "check": "Structure"
+      }
+     ],
+     "requirement": "Separate server with a database"
     },
     {
      "status": "found",
      "evidence": [
       {
-       "file": "src/pages/Todos.jsx",
-       "line_end": 51,
-       "line_start": 40
+       "file": "src/pages/Login.jsx",
+       "line_end": 31,
+       "line_start": 29
+      },
+      {
+       "file": "src/api.js",
+       "line_end": 13,
+       "line_start": 13
       }
      ],
-     "requirement": "Task fields title, due date, status"
+     "requirement": "Input validation and error handling"
     },
     {
      "status": "found",
@@ -484,11 +514,6 @@
        "file": "src/pages/Todos.jsx",
        "line_end": 45,
        "line_start": 44
-      },
-      {
-       "file": "src/pages/Login.jsx",
-       "line_end": 32,
-       "line_start": 31
       }
      ],
      "requirement": "Loading and error states in the UI"
@@ -497,19 +522,10 @@
      "status": "missing",
      "evidence": [
       {
-       "check": "Input validation"
-      }
-     ],
-     "requirement": "Input validation and server error handling"
-    },
-    {
-     "status": "missing",
-     "evidence": [
-      {
        "check": "README run steps"
       }
      ],
-     "requirement": "README with setup, run steps and API overview"
+     "requirement": "README with run steps and API overview"
     },
     {
      "status": "found",
@@ -526,20 +542,27 @@
     "total": 7,
     "passed": 1
    },
-   "relevance_note": "This is the React client of the task manager, but the server, database, password hashing and user scoping are not in the submitted folder.",
+   "relevance_note": "The work is a React client for this task manager, but only the client folder was submitted: no server, database, auth hashing or README is present.",
    "auto_release_ok": false,
    "penalty_applied": 0,
-   "ai_total_reported": 13,
-   "confidence_reasons": [],
-   "total_after_penalty": 13
+   "ai_total_reported": 12,
+   "confidence_reasons": [
+    "flagged for faculty"
+   ],
+   "total_after_penalty": 12
   },
-  "total_ai": 13,
-  "confidence": "medium",
+  "total_ai": 12,
+  "confidence": "low",
   "badge": "ai_read",
   "flags": [
    {
+    "type": "other",
+    "detail": "The submitted URL points to the /client subfolder of the repo only. A server may exist elsewhere in Hk-045/fsd-todo-app; faculty may want to check whether the student meant to submit the repo root.",
+    "source": "ai"
+   },
+   {
     "type": "partial_match",
-    "detail": "Partially matches the task: This is the React client of the task manager, but the server, database, password hashing and user scoping are not in the submitted folder.",
+    "detail": "Partially matches the task: The work is a React client for this task manager, but only the client folder was submitted: no server, database, auth hashing or README is present.",
     "source": "code"
    }
   ],
@@ -554,128 +577,128 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 3136,
-  "output_tokens": 2368,
-  "cache_read_tokens": 4377,
-  "cache_write_tokens": 1083,
-  "cost_usd": 0.0662,
-  "seconds": 20.73,
+  "output_tokens": 2701,
+  "cache_read_tokens": 4541,
+  "cache_write_tokens": 1086,
+  "cost_usd": 0.0729,
+  "seconds": 23.3,
   "fallback_used": false,
-  "offset_ms": 154234
+  "offset_ms": 111481
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 2928
+   "offset_ms": 3065
   },
   {
    "stage": "validated",
    "message": "Checks passed, 1 warning: Public repository found · branch main, commit c1cbf6b locked for evaluation",
    "level": "warning",
-   "offset_ms": 2953
+   "offset_ms": 3209
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 19322
+   "offset_ms": 13578
   },
   {
    "stage": "ingest_detail",
    "message": "Commit c1cbf6b: 8 of 8 files read",
    "level": "info",
-   "offset_ms": 20285
+   "offset_ms": 18373
   },
   {
    "stage": "ingest_detail",
    "message": "No README found.",
    "level": "warning",
-   "offset_ms": 20310
+   "offset_ms": 18574
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 20337
+   "offset_ms": 18743
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 20387
+   "offset_ms": 18815
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 20448
+   "offset_ms": 18926
   },
   {
    "stage": "static_started",
    "message": "Reading your code (nothing is run)",
    "level": "info",
-   "offset_ms": 133635
+   "offset_ms": 88282
   },
   {
    "stage": "static_detail",
    "message": "Structure: one app folder (no separate client/ and server/)",
    "level": "info",
-   "offset_ms": 133685
+   "offset_ms": 88337
   },
   {
    "stage": "static_detail",
    "message": "Routes ⚠ no Express, FastAPI or Flask routes found",
    "level": "warning",
-   "offset_ms": 133711
+   "offset_ms": 88359
   },
   {
    "stage": "static_detail",
    "message": "CRUD: no routes, so no CRUD to check",
    "level": "info",
-   "offset_ms": 133735
+   "offset_ms": 88381
   },
   {
    "stage": "static_detail",
    "message": "Input validation ⚠ none found (no schema library, no 400 responses)",
    "level": "warning",
-   "offset_ms": 133759
+   "offset_ms": 88403
   },
   {
    "stage": "static_detail",
    "message": "Error handling ⚠ none found (no error middleware, no try/catch)",
    "level": "warning",
-   "offset_ms": 133783
+   "offset_ms": 88424
   },
   {
    "stage": "static_detail",
    "message": "README run steps ✗ no README",
    "level": "warning",
-   "offset_ms": 133810
+   "offset_ms": 88445
   },
   {
    "stage": "static_detail",
    "message": ".env committed ✓ no .env file committed",
    "level": "success",
-   "offset_ms": 133833
+   "offset_ms": 88467
   },
   {
    "stage": "static_done",
    "message": "Checked with code · 7 static checks",
    "level": "success",
-   "offset_ms": 133858
+   "offset_ms": 88490
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 5 criteria",
    "level": "info",
-   "offset_ms": 133883
+   "offset_ms": 88512
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 154312
+   "offset_ms": 111547
   }
  ],
  "files": []

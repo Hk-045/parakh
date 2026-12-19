@@ -311,7 +311,7 @@ async function screenChecks() {
   check('Himanshu: AI accuracy card has enough data', org.accuracy.enough && org.accuracy.kept_pct > 60 && org.accuracy.kept_pct < 100, `${org.accuracy.kept_pct}% kept`);
   const org90 = await get('head.org', '/head/overview?days=90');
   const avgs = [...org.cohorts, ...org90.cohorts].map((c: any) => c.average);
-  check('every cohort average is 65-85% (30 and 90 days)', avgs.every((v: any) => v !== null && v >= 65 && v <= 85), avgs.join(', '));
+  check('every cohort average is 65-85% (30 and 90 days)', avgs.every((v: any) => v !== null && v >= 65 && v <= 85), [...org.cohorts, ...org90.cohorts].map((c: any) => `${c.name} ${c.average}`).join(', '));
   check('accuracy card: demo data is labelled "demo" for the badge', org.scope.data === 'demo');
   const daHead = await get('head.da', '/head/overview?days=30');
   check('Meera Krishnan (DA head): only DA cohorts, with data', daHead.cohorts.length >= 1 && daHead.cohorts.every((c: any) => c.domain === 'DA') && daHead.kpis.average !== null && daHead.distribution.total > 0);

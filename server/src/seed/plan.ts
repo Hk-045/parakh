@@ -61,7 +61,8 @@ export const ASSIGNMENT_PLAN: AssignmentPlan[] = [
     key: 'fsd', template: 'github-fsd-crud', faculty: FB, cohorts: ['skills_fsd', 'skills_genai'],
     publishedDaysAgo: 18, dueInDays: -5, phase: 'reviewing', releaseDaysAgo: 2, submitRate: 0.92,
     // fsd-weak (flagged: only the server folder) goes to one story student, so Adfar's queue has 3 flagged, not most of it.
-    variants: { strong: ['fsd-good', 'fsd-client', 'fsd-good'], mid: ['fsd-good', 'fsd-client', 'fsd-good'], weak: ['fsd-client', 'fsd-good'] },
+    // fsd-client is flagged too since the re-record (only the client folder), so the cycle uses fsd-good and fsd-lite only.
+    variants: { strong: ['fsd-good', 'fsd-lite', 'fsd-lite'], mid: ['fsd-lite'], weak: ['fsd-lite'] },
   },
   {
     key: 'nb', template: 'notebook-churn', faculty: FA, cohorts: ['ioi_ds'],
@@ -100,10 +101,10 @@ export interface StudentStory {
 
 export const STORIES: Record<string, StudentStory> = {
   // Main demo student (DA + DS): three released results, none at 100%. SQL check-in (Q2 ✗, missing 2024 filter)
-  // and the dashboard screenshot 8.5/10, both released 2-3 days ago (concern window open); Excel 9/10 with the
+  // and the dashboard screenshot ~9/10, both released 2-3 days ago (concern window open); Excel ~7.5/10 with the
   // typed-number point, released weeks ago (concerns closed). The notebook draft waits in Neha's queue, and the
   // SQL practice is left open for the judge to submit live.
-  'Harish Kumar': { positive: true, answers: { excel: 'excel-typed', dash: 'dash-png', sqlq: 'sqlc-nofilter', nb: 'nb-solid', sql: 'none' }, hold: ['nb'] },
+  'Harish Kumar': { positive: true, answers: { excel: 'excel-mistakes', dash: 'dash-png', sqlq: 'sqlc-nofilter', nb: 'nb-solid', sql: 'none' }, hold: ['nb'] },
   // FSD + GenAI demo student, 6.5-9 like Harish: the solid-but-plain summariser is released; the full todo app
   // waits as an AI draft in Adfar's queue; the RAG chatbot is left open.
   Arman: { positive: true, answers: { code: 'code-ok', fsd: 'fsd-lite', rag: 'none' }, hold: ['fsd'] },
@@ -155,11 +156,11 @@ export interface ConcernStory {
 
 export const CONCERNS: ConcernStory[] = [
   {
-    student: 'Ishita Verma', assignment: 'dash', criterion: 'Insights', outcome: 'changed', change: 0.5, raisedDaysAgo: 2.5, resolvedDaysAgo: 2,
+    student: 'Ishita Verma', assignment: 'dash', criterion: 'Choice of visuals', outcome: 'changed', change: 0.5, raisedDaysAgo: 2.5, resolvedDaysAgo: 2,
     message:
-      'The insights box on page 2 of my dashboard has three specific insights with numbers (East about 29%, May vs March, Laptops 54%). ' +
-      'The short text I typed in the form was only a summary of them.',
-    reply: 'Agreed: the insights on the dashboard itself are specific and match your charts. I have raised Insights by half a mark. The wrong total revenue card is marked under Accuracy.',
+      'The product bar chart already compares the products, so the pie is only there to show each product\'s share of revenue. ' +
+      'I kept all 12 products in it so no product is hidden.',
+    reply: 'Fair point: the bar chart covers the comparison, so the pie only adds the share view. I have raised Choice of visuals by half a mark. Twelve slices are still hard to read: group the small ones as "Other" next time.',
   },
   {
     student: 'Dev Malhotra', assignment: 'excel', criterion: 'Charts and layout', outcome: 'kept', raisedDaysAgo: 43, resolvedDaysAgo: 42,

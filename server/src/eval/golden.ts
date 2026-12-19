@@ -7,6 +7,7 @@
 //   npm run eval:golden -w server -- --only a,b        some cases
 //   npm run eval:golden -w server -- --all             also the extended (near-duplicate) cases
 //   npm run eval:golden -w server -- --repeat 3        each case 3 times (consistency)
+//   npm run eval:golden -w server -- --consistency a,b these cases 3 times, the rest once
 //   npm run eval:golden -w server -- --api http://localhost:4013   use a running server (WORKER_ENABLED=false JOB_QUEUE=golden)
 //
 // Temporary assignments are made in the demo DA cohort (as the demo student Riya) and deleted at the end.
@@ -31,7 +32,10 @@ const arg = (name: string) => {
 };
 const only = arg('only')?.split(',');
 const group = arg('group');
-const repeat = Math.max(1, Number(arg('repeat') ?? 1));
+// --consistency a,b: those cases run 3 times (others once) in the same run, for the consistency check.
+const consistencyKeys = arg('consistency')?.split(',') ?? [];
+const repeat = Math.max(1, Number(arg('repeat') ?? (consistencyKeys.length ? 3 : 1)));
+const roundsFor = (key: string) => (consistencyKeys.length ? (consistencyKeys.includes(key) ? repeat : 1) : repeat);
 // The default run leaves out the extended cases (near-duplicates) to stay under $3; --all or --only brings them in.
 const all = process.argv.includes('--all');
 const cases = GOLDEN.filter((c) => (only ? only.includes(c.key) : all || !c.extended) && (!group || c.group === group));
@@ -97,6 +101,7 @@ try {
   const pending: { run: Run; submission: string; c: GoldenCase }[] = [];
   for (let round = 1; round <= repeat; round++) {
     for (const c of cases) {
+      if (round > roundsFor(c.key)) continue;
       const a = await insertTemplateAssignment(pool, {
         template: c.template, createdBy: faculty, cohortIds: [cohort], title: `[golden] ${c.key} #${round}`,
         publishedAt: new Date(), deadline: dayAt2359Ist(2),
@@ -230,7 +235,7 @@ for (const c of cases) {
       e.clean ? 'no flag' : '',
     ].filter(Boolean).join(', ');
     const marks = r.rejected ? `refused: ${r.rejected}` : r.total !== undefined ? `${r.total}/${r.max} (${pct(r.total / r.max!)})` : r.status ?? '-';
-    rows.push([`${c.key}${repeat > 1 ? ` #${r.round}` : ''}`, c.group, expected, marks, r.confidence ?? '-', r.flags.join(', ') || '-', `$${r.cost.toFixed(3)}`, problems.length ? `FAIL: ${problems.join('; ')}` : 'PASS']);
+    rows.push([`${c.key}${roundsFor(c.key) > 1 ? ` #${r.round}` : ''}`, c.group, expected, marks, r.confidence ?? '-', r.flags.join(', ') || '-', `$${r.cost.toFixed(3)}`, problems.length ? `FAIL: ${problems.join('; ')}` : 'PASS']);
   }
 }
 const calib = calibration(cases, runs);

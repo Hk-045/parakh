@@ -2,7 +2,7 @@
  "key": "excel-typed",
  "template": "excel-sales-dashboard",
  "label": "Good workbook with one typed number (Calc!D12)",
- "recorded_at": "2026-12-19T05:57:47.316Z",
+ "recorded_at": "2026-12-19T08:06:08.676Z",
  "submission": {
   "type": "excel",
   "github_url": null,
@@ -725,10 +725,10 @@
    ]
   },
   "size_bytes": 10587,
-  "ms": 404,
+  "ms": 5079,
   "checks": {
    "excel": {
-    "total": 9,
+    "total": 11,
     "charts": [
      {
       "axes": 2,
@@ -858,15 +858,31 @@
       "status": "pass"
      },
      {
+      "id": "external_links",
+      "kind": "structure",
+      "cells": [],
+      "label": "External links",
+      "detail": "no links to other workbooks ✓",
+      "status": "pass"
+     },
+     {
       "id": "charts",
       "kind": "structure",
       "cells": [],
       "label": "Charts",
       "detail": "2 charts: line 'Monthly revenue 2024', axis titles 2 of 2; bar 'Revenue by region', axis titles 2 of 2 ✓",
       "status": "pass"
+     },
+     {
+      "id": "chart_ranges",
+      "kind": "structure",
+      "cells": [],
+      "label": "Chart data ranges",
+      "detail": "every chart series plots numbers ('Calc'!$F$2:$F$13, 'Calc'!$B$14:$E$14) ✓",
+      "status": "pass"
      }
     ],
-    "passed": 8,
+    "passed": 10,
     "functions": [
      "COUNTA",
      "INDEX",
@@ -876,7 +892,7 @@
      "SUM",
      "SUMIFS"
     ],
-    "checked_at": "2026-12-19T05:55:09.896Z",
+    "checked_at": "2026-12-19T08:04:40.961Z",
     "pivot_tables": 0,
     "formula_count": 78,
     "raw_data_sheets": [
@@ -888,7 +904,7 @@
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T05:54:22.271Z",
+    "checked_at": "2026-12-19T08:03:41.584Z",
     "texts_scanned": 129,
     "zero_width_removed": 0
    }
@@ -898,20 +914,26 @@
   "ai_result": {
    "badge": "verified",
    "flags": [],
-   "total": 17.5,
+   "total": 18.5,
    "criteria": [
     {
      "name": "Data cleaning",
+     "level": "Full",
      "marks": 4,
      "notes": [],
-     "reason": "The Data sheet holds 213 orders, which matches the expected count after the 6 duplicates are removed. Every KPI references this cleaned range.",
+     "reason": "Full: The Data sheet holds 213 orders (A2:A214), which matches the expected order count after the 6 duplicates are removed. Every KPI and the SUMIFS grid reference this cleaned range.",
      "evidence": [
       {
-       "cell": "A2:A214",
+       "cell": "A214",
        "sheet": "Data"
       },
       {
        "check": "Number of orders"
+      },
+      {
+       "cell": "I3",
+       "quote": "=COUNTA(Data!A2:A214)",
+       "sheet": "Calc"
       }
      ],
      "max_marks": 4,
@@ -920,24 +942,30 @@
     },
     {
      "name": "Formulas",
-     "marks": 5.5,
+     "level": "Full",
+     "marks": 6,
      "notes": [],
-     "reason": "All five KPIs are correct formulas: SUM, COUNTA, ROUND average, and INDEX/MATCH for top product and top region. Half a mark is lost because Total revenue (I2) and Top region (I6) are built on row 14 of the grid, which includes the typed value in Calc!D12, so they are not fully formula-driven (same root cause as Revenue summary).",
+     "reason": "Full: All five KPIs are formulas and all match the expected values: total 11,585,000, 213 orders, AOV 54,389.67, Laptop and East. The lookups use INDEX/MATCH on computed totals. The typed cell D12 sits in the summary grid and is marked under Revenue summary.",
      "evidence": [
       {
-       "cell": "I2",
-       "sheet": "Calc"
+       "check": "Total revenue 2024"
       },
       {
-       "cell": "I5",
-       "sheet": "Calc"
+       "check": "Number of orders"
+      },
+      {
+       "check": "Average order value"
+      },
+      {
+       "check": "Top product by revenue"
+      },
+      {
+       "check": "Top region by revenue"
       },
       {
        "cell": "I6",
+       "quote": "=INDEX(B1:E1,MATCH(MAX(B14:E14),B14:E14,0))",
        "sheet": "Calc"
-      },
-      {
-       "check": "Typed numbers"
       }
      ],
      "max_marks": 6,
@@ -946,24 +974,25 @@
     },
     {
      "name": "Revenue summary",
+     "level": "Partial",
      "marks": 3,
      "notes": [],
-     "reason": "The 12-month × 4-region SUMIFS grid with row and column totals is complete and adds up to the expected 11,585,000. However, Calc!D12 (East, 2024-11) is a typed number while every other cell in the grid is a formula, so that cell will not update if the data changes.",
+     "reason": "Partial: The region-by-month SUMIFS grid with row and column totals is complete, and its grand total matches 11,585,000. One mark is lost because Calc!D12 (East, 2024-11) is a typed number where the rest of the column uses SUMIFS, so it will not update if the data changes.",
      "evidence": [
       {
-       "cell": "B2",
-       "sheet": "Calc"
+       "check": "Typed numbers"
       },
       {
        "cell": "D12",
        "sheet": "Calc"
       },
       {
-       "cell": "F14",
+       "cell": "B2",
        "sheet": "Calc"
       },
       {
-       "check": "Typed numbers"
+       "cell": "F14",
+       "sheet": "Calc"
       }
      ],
      "max_marks": 4,
@@ -972,15 +1001,23 @@
     },
     {
      "name": "Charts and layout",
+     "level": "Partial",
      "marks": 3.5,
      "notes": [],
-     "reason": "Both charts have titles and both axis titles ('Monthly revenue 2024' line, 'Revenue by region' bar). The Dashboard KPI block is a vertical list rather than a row, and it leaves out Top region.",
+     "reason": "Partial: Both charts have titles and both axis titles ('Monthly revenue 2024' line, 'Revenue by region' bar), and they plot the correct Calc ranges. Half a mark is lost on layout: the Dashboard KPI block omits the Top region KPI and is a vertical list rather than a KPI row.",
      "evidence": [
       {
        "check": "Charts"
       },
       {
-       "cell": "A3:B6",
+       "check": "Chart data ranges"
+      },
+      {
+       "cell": "A3",
+       "sheet": "Dashboard"
+      },
+      {
+       "cell": "B6",
        "sheet": "Dashboard"
       }
      ],
@@ -990,9 +1027,10 @@
     },
     {
      "name": "Insights",
-     "marks": 1.5,
+     "level": "Full",
+     "marks": 2,
      "notes": [],
-     "reason": "The three insights are specific and correct: East is the top region, May is the best month (1,436,000) and Laptops are about 54% of revenue. Only the laptop insight quotes a number; the other two give no figures to back them up.",
+     "reason": "Full: Three specific insights are given, and all are backed by the Calc numbers. East is top at 3,377,900; 2024-05 is the best month at 1,436,000; Laptops are 6,255,950 / 11,585,000 ≈ 54%.",
      "evidence": [
       {
        "cell": "A8",
@@ -1009,122 +1047,143 @@
    "max_total": 20,
    "relevance": "relevant",
    "strengths": [
-    "All five KPIs are correct formulas that reference the cleaned data, including INDEX/MATCH lookups for top product and top region.",
-    "The SUMIFS grid with a month-prefix wildcard ($A2&\"*\") summarises revenue by region and month cleanly, with totals.",
-    "Both charts have titles and axis titles.",
-    "The Dashboard KPIs link to Calc rather than repeating typed values."
+    "All five KPIs are correct formulas, including INDEX/MATCH lookups for the top product and top region.",
+    "A clean SUMIFS grid using a month-prefix wildcard ($A2&\"*\") with row and column totals that reconcile to the total revenue.",
+    "Both charts have titles and axis titles and are driven by the Calc summary ranges.",
+    "The insights quote specific figures that check out against the calculations (e.g. Laptop share ≈ 54%)."
    ],
    "confidence": "high",
    "penalty_pct": 0,
    "improvements": [
-    "Replace the typed value in Calc!D12 with the same SUMIFS formula used in the rest of the grid.",
-    "Add Top region by revenue to the Dashboard KPI block and lay the KPIs out as a single row.",
-    "Back each insight with a figure, e.g. 'East: ₹33.8 lakh, 29% of revenue' and 'May: ₹14.4 lakh, the peak month'.",
-    "Format revenue cells with currency and thousands separators for readability."
+    "Replace the typed value in Calc!D12 with the same SUMIFS formula used in the rest of column D.",
+    "Add the Top region KPI (=Calc!I6) to the Dashboard and lay the KPIs out side by side as a KPI row.",
+    "Format the KPI cells as currency (e.g. ₹1,15,85,000) so the dashboard reads more easily.",
+    "Quote the actual figures in each insight (e.g. May revenue ₹14.36 lakh) to make them stronger."
    ],
    "requirements": [
     {
      "status": "found",
      "evidence": [
       {
-       "cell": "A2:A214",
-       "quote": "213 orders remain",
+       "cell": "A214",
+       "quote": "213 orders in A2:A214",
        "sheet": "Data"
       },
       {
        "check": "Number of orders"
       }
      ],
-     "requirement": "Data sheet with the 6 duplicate orders removed"
+     "requirement": "Data sheet cleaned with the 6 duplicate orders removed"
     },
     {
      "status": "found",
      "evidence": [
+      {
+       "check": "Total revenue 2024"
+      },
       {
        "cell": "I2",
        "sheet": "Calc"
-      },
-      {
-       "check": "Total revenue 2024"
       }
      ],
-     "requirement": "Total revenue 2024 KPI as a formula"
+     "requirement": "KPI: Total revenue 2024 as a formula"
     },
     {
      "status": "found",
      "evidence": [
+      {
+       "check": "Number of orders"
+      },
       {
        "cell": "I3",
        "sheet": "Calc"
       }
      ],
-     "requirement": "Number of orders KPI as a formula"
+     "requirement": "KPI: Number of orders as a formula"
     },
     {
      "status": "found",
      "evidence": [
+      {
+       "check": "Average order value"
+      },
       {
        "cell": "I4",
        "sheet": "Calc"
       }
      ],
-     "requirement": "Average order value KPI as a formula"
+     "requirement": "KPI: Average order value as a formula"
     },
     {
      "status": "found",
      "evidence": [
+      {
+       "check": "Top product by revenue"
+      },
       {
        "cell": "I5",
        "sheet": "Calc"
       }
      ],
-     "requirement": "Top product by revenue KPI as a formula"
+     "requirement": "KPI: Top product by revenue as a formula"
     },
     {
      "status": "found",
      "evidence": [
+      {
+       "check": "Top region by revenue"
+      },
       {
        "cell": "I6",
        "sheet": "Calc"
       }
      ],
-     "requirement": "Top region by revenue KPI as a formula"
+     "requirement": "KPI: Top region by revenue as a formula"
     },
     {
      "status": "found",
      "evidence": [
       {
-       "cell": "A1:F14",
+       "cell": "B2",
+       "quote": "=SUMIFS(Data!$F$2:$F$214,...)",
+       "sheet": "Calc"
+      },
+      {
+       "cell": "F14",
        "sheet": "Calc"
       }
      ],
-     "requirement": "Revenue summary by region and month (SUMIFS grid or pivot)"
+     "requirement": "Revenue summary by region and month (pivot or SUMIFS grid)"
     },
     {
      "status": "found",
      "evidence": [
       {
        "check": "Charts",
-       "quote": "line 'Monthly revenue 2024'"
+       "quote": "line 'Monthly revenue 2024', axis titles 2 of 2"
       }
      ],
-     "requirement": "Monthly revenue trend chart with a title"
+     "requirement": "Titled monthly revenue trend chart"
     },
     {
      "status": "found",
      "evidence": [
       {
        "check": "Charts",
-       "quote": "bar 'Revenue by region'"
+       "quote": "bar 'Revenue by region', axis titles 2 of 2"
       }
      ],
-     "requirement": "Revenue by region chart with a title"
+     "requirement": "Titled revenue by region chart"
     },
     {
      "status": "found",
      "evidence": [
       {
-       "cell": "A3:B6",
+       "cell": "B3",
+       "sheet": "Dashboard"
+      },
+      {
+       "cell": "B6",
        "sheet": "Dashboard"
       }
      ],
@@ -1138,18 +1197,18 @@
        "sheet": "Dashboard"
       }
      ],
-     "requirement": "Three insights on the Dashboard"
+     "requirement": "Three written insights on the Dashboard"
     }
    ],
    "ai_confidence": "high",
    "relevance_note": "The workbook builds the requested 2024 sales dashboard with Data, Calc and Dashboard sheets, formula KPIs, a SUMIFS region-by-month grid and two charts.",
    "auto_release_ok": true,
    "penalty_applied": 0,
-   "ai_total_reported": 17.5,
+   "ai_total_reported": 18.5,
    "confidence_reasons": [],
-   "total_after_penalty": 17.5
+   "total_after_penalty": 18.5
   },
-  "total_ai": 17.5,
+  "total_ai": 18.5,
   "confidence": "high",
   "badge": "verified",
   "flags": [],
@@ -1163,141 +1222,153 @@
    "overrides_used": 0
   },
   "model": "claude-opus-5-5",
-  "input_tokens": 5712,
-  "output_tokens": 3080,
-  "cache_read_tokens": 4377,
-  "cache_write_tokens": 1201,
-  "cost_usd": 0.0913,
-  "seconds": 26.16,
+  "input_tokens": 5784,
+  "output_tokens": 3449,
+  "cache_read_tokens": 4541,
+  "cache_write_tokens": 1198,
+  "cost_usd": 0.099,
+  "seconds": 29.8,
   "fallback_used": false,
-  "offset_ms": 99719
+  "offset_ms": 124812
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 1497
+   "offset_ms": 1784
   },
   {
    "stage": "validated",
    "message": "Checks passed, 1 warning: Excel file, opens fine; 3 sheets, 78 formulas, 2 charts found",
    "level": "warning",
-   "offset_ms": 1520
+   "offset_ms": 1806
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 26049
+   "offset_ms": 31573
   },
   {
    "stage": "ingest_detail",
    "message": "3 sheets, 78 formulas, 2 charts found",
    "level": "info",
-   "offset_ms": 26432
+   "offset_ms": 36256
   },
   {
    "stage": "ingest_detail",
    "message": "1 typed numbers where a formula is expected",
    "level": "warning",
-   "offset_ms": 26456
+   "offset_ms": 36343
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 26480
+   "offset_ms": 36508
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 26504
+   "offset_ms": 36754
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 26551
+   "offset_ms": 36926
   },
   {
    "stage": "verify_started",
    "message": "Checking your workbook with code",
    "level": "info",
-   "offset_ms": 73679
+   "offset_ms": 95140
   },
   {
    "stage": "verify_detail",
    "message": "Total revenue 2024 ✓ Calc!I2",
    "level": "success",
-   "offset_ms": 74055
+   "offset_ms": 95456
   },
   {
    "stage": "verify_detail",
    "message": "Number of orders ✓ Calc!I3",
    "level": "success",
-   "offset_ms": 74077
+   "offset_ms": 95478
   },
   {
    "stage": "verify_detail",
    "message": "Average order value ✓ Calc!I4",
    "level": "success",
-   "offset_ms": 74100
+   "offset_ms": 95500
   },
   {
    "stage": "verify_detail",
    "message": "Top product by revenue ✓ Calc!I5",
    "level": "success",
-   "offset_ms": 74124
+   "offset_ms": 95523
   },
   {
    "stage": "verify_detail",
    "message": "Top region by revenue ✓ Calc!I6",
    "level": "success",
-   "offset_ms": 74147
+   "offset_ms": 95547
   },
   {
    "stage": "verify_detail",
    "message": "Typed numbers ⚠ Calc!D12",
    "level": "warning",
-   "offset_ms": 74171
+   "offset_ms": 95571
   },
   {
    "stage": "verify_detail",
    "message": "Error cells ✓",
    "level": "success",
-   "offset_ms": 74195
+   "offset_ms": 95596
   },
   {
    "stage": "verify_detail",
    "message": "Hardcoded numbers ✓",
    "level": "success",
-   "offset_ms": 74219
+   "offset_ms": 95618
+  },
+  {
+   "stage": "verify_detail",
+   "message": "External links ✓",
+   "level": "success",
+   "offset_ms": 95640
   },
   {
    "stage": "verify_detail",
    "message": "Charts ✓",
    "level": "success",
-   "offset_ms": 74272
+   "offset_ms": 95664
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Chart data ranges ✓",
+   "level": "success",
+   "offset_ms": 95703
   },
   {
    "stage": "verify_done",
-   "message": "Verified with code · 9 checks",
+   "message": "Verified with code · 11 checks",
    "level": "success",
-   "offset_ms": 74338
+   "offset_ms": 95724
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 5 criteria",
    "level": "info",
-   "offset_ms": 74362
+   "offset_ms": 95747
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 99794
+   "offset_ms": 124893
   }
  ],
  "files": [

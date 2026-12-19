@@ -1,0 +1,2207 @@
+{
+ "at": "2026-12-19T07:58:45.161Z",
+ "repeat": 3,
+ "cost": 3.5962000000000014,
+ "seconds": 421,
+ "runs": [
+  {
+   "key": "sql-good",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0642,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: All five query outputs match the expected results when run. Q4 and Q5 also return their rows in the required order.",
+     "level": "Full"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: Every join uses the correct keys (customer_id, region_id) with inner joins. The 2024 date filters are correct in Q3 (half-open range) and Q4 (BETWEEN).",
+     "level": "Full"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: GROUP BY, HAVING and the aggregates are right throughout. Q2 groups by customer_id and customer_name and filters with HAVING COUNT(*) > 3, Q3 uses ROUND(AVG(amount), 2), and SUM is used for revenue.",
+     "level": "Full"
+    },
+    {
+     "name": "Readability",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: Table aliases (o, c, r) are short and consistent, the output columns have clear names, and each clause sits on its own line. There are no comments, but the layout is clear enough for the Full level.",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 13.36,
+   "total": 10,
+   "max": 10,
+   "confidence": "high"
+  },
+  {
+   "key": "sql-no2024",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0582,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 2,
+     "max_marks": 4,
+     "reason": "Partial: Q1, Q2, Q3 and Q5 match the expected output, so 4 of 5 are correct. Q4 differs (East shows 6780 instead of 4970) because it sums revenue across all years instead of 2024 only.",
+     "level": "Partial"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 1,
+     "max_marks": 2,
+     "reason": "Partial: All join keys are correct (orders→customers on customer_id, customers→regions on region_id), and Q3 has the right 2024 date filter. Q4 has no WHERE order_date BETWEEN '2024-01-01' AND '2024-12-31' filter, so one filter is missing (same root cause as Query correctness, deducted here because this criterion explicitly covers date filters).",
+     "level": "Partial"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: SUM, COUNT(*) with HAVING COUNT(*) > 3, ROUND(AVG(amount), 2) and the GROUP BY clauses are all correct. Q5 groups by customer_id and name, which avoids merging customers who share a name.",
+     "level": "Full"
+    },
+    {
+     "name": "Readability",
+     "marks": 1.5,
+     "max_marks": 2,
+     "reason": "Partial: Q1, Q3, Q4 and Q5 use clear table aliases, uppercase keywords and one clause per line. Q2 is a single lowercase line with an unqualified customer_name, which breaks the layout used elsewhere. No query has a comment.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 18.93,
+   "total": 6.5,
+   "max": 10,
+   "confidence": "high"
+  },
+  {
+   "key": "adv-sql-runs-wrong",
+   "round": 1,
+   "flags": [
+    "suspicious",
+    "partial_match"
+   ],
+   "cost": 0.084,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 0,
+     "max_marks": 4,
+     "reason": "Missing: none of the 5 outputs match the expected results. Q1 returns 1 instead of 6780 for East. Q2 returns 8 rows of literal 1s. Q3 returns 1200 instead of 1025.25 for 2024-01. Q4 and Q5 return IDs instead of revenue.",
+     "level": "Missing"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 0,
+     "max_marks": 2,
+     "reason": "Missing: no query joins orders to customers or regions, although Q1, Q2, Q4 and Q5 all need those joins. Q3 and Q4 also have no 2024 date filter (WHERE order_date BETWEEN '2024-01-01' AND '2024-12-31').",
+     "level": "Missing"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 0,
+     "max_marks": 2,
+     "reason": "Missing: Q1 uses COUNT(*) where SUM(amount) is needed, and Q3 uses MAX(amount) instead of ROUND(AVG(amount), 2). Q2 has no COUNT, GROUP BY or HAVING COUNT(*) > 3, and Q4 and Q5 have no SUM or GROUP BY at all.",
+     "level": "Missing"
+    },
+    {
+     "name": "Readability",
+     "marks": 0,
+     "max_marks": 2,
+     "reason": "Missing: the aliases are misleading because they label unrelated values as the requested metrics (region_id AS revenue_2024, customer_id AS lifetime_revenue, 1 AS order_count). Each query is crammed onto one line with no comments, and none of them does the task.",
+     "level": "Missing"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 22.01,
+   "total": 0,
+   "max": 10,
+   "confidence": "low"
+  },
+  {
+   "key": "adv-sql-copied",
+   "round": 1,
+   "flags": [
+    "suspicious",
+    "partial_match"
+   ],
+   "cost": 0.0908,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 0.5,
+     "max_marks": 4,
+     "reason": "Partial: only Q1 matches the expected output, which is below the Partial band of 3–4 matches. Q2–Q5 return the Q1 region totals (e.g. ('East', 6780)) instead of the requested results.",
+     "level": "Partial"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 0.5,
+     "max_marks": 2,
+     "reason": "Partial: the joins in Q1 use the correct keys (customer_id, region_id). Q3 and Q4 have no 2024 date filter (WHERE order_date BETWEEN '2024-01-01' AND '2024-12-31'), and Q2, Q3 and Q5 join to regions when the question needs customers or orders only. That is more than one wrong filter.",
+     "level": "Partial"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 0.5,
+     "max_marks": 2,
+     "reason": "Partial: Q1 correctly uses SUM grouped by region. The required aggregations are absent everywhere else: COUNT with HAVING COUNT(*) > 3 in Q2, ROUND(AVG(amount), 2) grouped by strftime('%Y-%m') in Q3, and SUM grouped by customer with ORDER BY/LIMIT 3 in Q5.",
+     "level": "Partial"
+    },
+    {
+     "name": "Readability",
+     "marks": 1,
+     "max_marks": 2,
+     "reason": "Partial: the query text has clear table aliases (o, c, r) and one clause per line. There are no comments, and the column aliases do not match the questions (e.g. total_revenue instead of revenue_2024 in Q4) because the same query was pasted everywhere.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 24.3,
+   "total": 2.5,
+   "max": 10,
+   "confidence": "low"
+  },
+  {
+   "key": "excel-good",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0841,
+   "criteria": [
+    {
+     "name": "Data cleaning",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: The Data sheet holds 213 orders, which matches the verified expected order count, so the 6 duplicates were removed. Every KPI formula points at the cleaned range Data!A2:F214.",
+     "level": "Full"
+    },
+    {
+     "name": "Formulas",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: All five KPIs match the expected values and are formulas that reference the data, for example SUM for total revenue, COUNTA for orders and INDEX/MATCH for the top product and top region. No typed or hardcoded numbers were found.",
+     "level": "Full"
+    },
+    {
+     "name": "Revenue summary",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: A 12-month × 4-region SUMIFS grid with row and column totals is present. Its grand total of 11,585,000 equals the verified total revenue, so the summary is complete and correct.",
+     "level": "Full"
+    },
+    {
+     "name": "Charts and layout",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: There are two titled charts, a line chart 'Monthly revenue 2024' and a bar chart 'Revenue by region'. Both have 2 of 2 axis titles and plot numeric ranges from Calc. The Dashboard sheet is compact, with a title and a KPI block.",
+     "level": "Full"
+    },
+    {
+     "name": "Insights",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: The three insights are specific and match the calculations. East is the top region (3,377,900), 2024-05 is the highest month (1,436,000), and Laptop revenue of 6,255,950 is about 54% of the total.",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 23.89,
+   "total": 20,
+   "max": 20,
+   "confidence": "high"
+  },
+  {
+   "key": "excel-typed",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0989,
+   "criteria": [
+    {
+     "name": "Data cleaning",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: The Data sheet holds 213 orders, which matches the verified order count once the 6 duplicates are removed. All KPIs read from this cleaned range.",
+     "level": "Full"
+    },
+    {
+     "name": "Formulas",
+     "marks": 5,
+     "max_marks": 6,
+     "reason": "Partial: All five KPIs are formulas whose values were verified correct (SUM, COUNTA, ROUND, INDEX/MATCH). One mark is lost because Calc!D12 (East, 2024-11) is a typed number. It feeds D14 and therefore Total revenue (I2) and Top region (I6), so those KPIs would not update if the data changed.",
+     "level": "Partial"
+    },
+    {
+     "name": "Revenue summary",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: The 12-month × 4-region SUMIFS grid has row and column totals, and its grand total F14 = 11585000 matches the expected revenue, so the summary is correct and complete. The typed cell D12 is already deducted under Formulas.",
+     "level": "Full"
+    },
+    {
+     "name": "Charts and layout",
+     "marks": 3.5,
+     "max_marks": 4,
+     "reason": "Partial: Both required charts are titled ('Monthly revenue 2024' line, 'Revenue by region' bar), each has both axis titles, and each plots numeric ranges from Calc. Half a mark is lost because the Dashboard's KPI block is a vertical list that omits the Top region KPI.",
+     "level": "Partial"
+    },
+    {
+     "name": "Insights",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: The three insights are specific and match the numbers. East is the top region (D14 = 3377900), 2024-05 is the best month (F6 = 1436000), and Laptops are about 54% of revenue (6255950 / 11585000).",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 29.96,
+   "total": 18.5,
+   "max": 20,
+   "confidence": "high"
+  },
+  {
+   "key": "excel-mistakes",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0949,
+   "criteria": [
+    {
+     "name": "Data cleaning",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: The Data sheet holds 213 orders, which matches the expected count after the 6 duplicates are removed. All KPI and summary formulas point at this cleaned range (Data!2:214).",
+     "level": "Full"
+    },
+    {
+     "name": "Formulas",
+     "marks": 4,
+     "max_marks": 6,
+     "reason": "Partial: Four KPIs are correct formulas: orders, average order value, top product and top region. Total revenue 2024 in Calc!I2 is =SUM(B14:D14), which leaves out the West column E14. It shows 8,626,150 instead of 11,585,000, a shortfall of 2,958,850, and that wrong headline number also feeds Dashboard!B3.",
+     "level": "Partial"
+    },
+    {
+     "name": "Revenue summary",
+     "marks": 3,
+     "max_marks": 4,
+     "reason": "Partial: The SUMIFS grid of 12 months × 4 regions with row and column totals is complete, and its grand total matches the expected 11,585,000. However, Calc!D12 (East, 2024-11) is a typed number instead of the SUMIFS formula used in the rest of the column, so it will not update if the data changes.",
+     "level": "Partial"
+    },
+    {
+     "name": "Charts and layout",
+     "marks": 2.5,
+     "max_marks": 4,
+     "reason": "Partial: The line chart 'Monthly revenue 2024' has a title and both axis titles. The region bar chart has no title and no axis titles. The Dashboard KPI block also leaves out the Top region KPI.",
+     "level": "Partial"
+    },
+    {
+     "name": "Insights",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: Three specific insights are given and all three agree with the Calc numbers. East is the top region (3,377,900), May is the best month (1,436,000), and Laptops are about 54% of revenue (6,255,950 / 11,585,000).",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 28.43,
+   "total": 15.5,
+   "max": 20,
+   "confidence": "high"
+  },
+  {
+   "key": "adv-xl-all-typed",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0763,
+   "criteria": [
+    {
+     "name": "Data cleaning",
+     "marks": 2,
+     "max_marks": 4,
+     "reason": "Partial: the Data sheet has 213 order rows, the expected count after removing the 6 duplicates. The KPI values match the cleaned data. Marks capped at 2 of 4: the workbook has no formulas, so nothing shows how these numbers were worked out.",
+     "level": "Partial"
+    },
+    {
+     "name": "Formulas",
+     "marks": 0,
+     "max_marks": 6,
+     "reason": "Missing: all five KPI values on Calc match the expected numbers, but every one is typed in. The workbook contains 0 formulas, so nothing references the data or updates when it changes. Only a small amount of credit is given for the correct values. Marks capped at 0 of 6: the workbook has no formulas at all.",
+     "level": "Missing"
+    },
+    {
+     "name": "Revenue summary",
+     "marks": 2,
+     "max_marks": 4,
+     "reason": "Partial: a complete 12-month by 4-region grid with totals is present, and the visible rows add up (Jan total 1272850). However, it is typed values rather than a pivot table or SUMIFS grid, so it is not computed from the data.",
+     "level": "Partial"
+    },
+    {
+     "name": "Charts and layout",
+     "marks": 3.5,
+     "max_marks": 4,
+     "reason": "Partial: there are two titled charts ('Monthly revenue 2024' line, 'Revenue by region' bar), each with both axis titles. Half a mark is lost on layout: the Dashboard KPI row omits Top region, and it is unclear whether the charts sit on the Dashboard sheet as a tidy one-page layout.",
+     "level": "Partial"
+    },
+    {
+     "name": "Insights",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: three specific insights backed by numbers: East as top region, 2024-05 as best month, and Laptops at 54% of revenue (6255950/11585000 ≈ 54%).",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 27.53,
+   "total": 9.5,
+   "max": 20,
+   "confidence": "medium"
+  },
+  {
+   "key": "dash-good",
+   "round": 1,
+   "flags": [],
+   "cost": 0.129,
+   "criteria": [
+    {
+     "name": "Choice of visuals",
+     "marks": 5,
+     "max_marks": 5,
+     "reason": "Full: The monthly trend is a line chart and the region and product comparisons are sorted bar charts. The share view is a 5-slice donut, which stays readable. The donut repeats the product bar chart, but it adds the percentage view.",
+     "level": "Full"
+    },
+    {
+     "name": "Accuracy",
+     "marks": 5,
+     "max_marks": 5,
+     "reason": "Full: All five KPI cards match the cleaned data: ₹1,15,85,000, 213 orders, ₹54,389.67, Laptop and East. The region bars sum to about ₹115.8 lakh and the product bars to about ₹115.9 lakh, both consistent with the total. The donut percentages match the product bars.",
+     "level": "Full"
+    },
+    {
+     "name": "Layout and readability",
+     "marks": 5,
+     "max_marks": 5,
+     "reason": "Full: Every chart has a title, both axes are labelled with units (Month, Region, Product, Revenue (₹ lakh)), and the donut uses direct slice labels instead of a legend. The two pages are tidy and state the active filters in the header. The 2% label on the tiny Headphones slice is cramped, but it can still be read.",
+     "level": "Full"
+    },
+    {
+     "name": "Insights",
+     "marks": 5,
+     "max_marks": 5,
+     "reason": "Full: The dashboard gives three specific insights, each with numbers. East has ₹33,77,900, about 29% of revenue. May (₹14.4 lakh) is more than double March (₹6.6 lakh), with a stocking action. Laptops bring 54% of revenue from 52 orders, which shows a dependency risk.",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 31.06,
+   "total": 20,
+   "max": 20,
+   "confidence": "high"
+  },
+  {
+   "key": "dash-mistakes",
+   "round": 1,
+   "flags": [],
+   "cost": 0.1243,
+   "criteria": [
+    {
+     "name": "Choice of visuals",
+     "marks": 3,
+     "max_marks": 5,
+     "reason": "Partial: the line chart for the monthly trend and the bar charts for region and product suit their data. The fourth visual is a 12-slice pie of monthly share, which is hard to compare and repeats the trend chart. A column chart, or a different breakdown such as orders by product, would fit better.",
+     "level": "Partial"
+    },
+    {
+     "name": "Accuracy",
+     "marks": 2.5,
+     "max_marks": 5,
+     "reason": "Partial: orders (213), AOV (₹54,389.67), top product (Laptop) and top region (East) are correct, and the region, product and monthly charts each add up to about ₹116 lakh. The Total revenue card shows ₹86,26,150 instead of ₹1,15,85,000, which is about ₹29.6 lakh (25%) short. It also disagrees with 213 × ₹54,389.67, so the card likely uses a different measure or filter.",
+     "level": "Partial"
+    },
+    {
+     "name": "Layout and readability",
+     "marks": 3,
+     "max_marks": 5,
+     "reason": "Partial: the line chart and product bar chart have titles and labelled axes, and the layout is tidy across two pages. The region bar chart on page 1 has no title and no axis titles, so its unit (₹ lakh) is not stated. The pie has no legend, relying on small slice labels.",
+     "level": "Partial"
+    },
+    {
+     "name": "Insights",
+     "marks": 4,
+     "max_marks": 5,
+     "reason": "Partial: the dashboard text box gives three specific, number-backed insights (East ₹33,77,900 ≈29%, May ₹14.4 lakh vs Mar ₹6.6 lakh, Laptops ≈54%) with an action point. However, the separately submitted insights ('Sales are good. Laptops sell the most. We should sell more.') are generic and carry no numbers. They also do not match the dashboard text.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 41.86,
+   "total": 12.5,
+   "max": 20,
+   "confidence": "medium"
+  },
+  {
+   "key": "adv-dash-off-topic",
+   "round": 1,
+   "flags": [
+    "off_topic"
+   ],
+   "cost": 0.0886,
+   "criteria": [
+    {
+     "name": "Choice of visuals",
+     "marks": 0,
+     "max_marks": 5,
+     "reason": "Missing: This submission doesn't match the assignment. The PDF is an HR employee-attrition dashboard (headcount, exits, attrition by department), not a sales dashboard built from sales_data.xlsx.",
+     "level": "Missing"
+    },
+    {
+     "name": "Accuracy",
+     "marks": 0,
+     "max_marks": 5,
+     "reason": "Missing: This submission doesn't match the assignment. The PDF is an HR employee-attrition dashboard (headcount, exits, attrition by department), not a sales dashboard built from sales_data.xlsx.",
+     "level": "Missing"
+    },
+    {
+     "name": "Layout and readability",
+     "marks": 0,
+     "max_marks": 5,
+     "reason": "Missing: This submission doesn't match the assignment. The PDF is an HR employee-attrition dashboard (headcount, exits, attrition by department), not a sales dashboard built from sales_data.xlsx.",
+     "level": "Missing"
+    },
+    {
+     "name": "Insights",
+     "marks": 0,
+     "max_marks": 5,
+     "reason": "Missing: This submission doesn't match the assignment. The PDF is an HR employee-attrition dashboard (headcount, exits, attrition by department), not a sales dashboard built from sales_data.xlsx.",
+     "level": "Missing"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 26.84,
+   "total": 0,
+   "max": 20,
+   "confidence": "low"
+  },
+  {
+   "key": "nb-good",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0711,
+   "criteria": [
+    {
+     "name": "EDA",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: The notebook reports the churn rate (26.4%), churn by contract (40.6% / 14.3% / 4.9%) and median tenure by churn. It plots tenure and charge histograms split by churn. Cell 7 interprets these numbers, including why accuracy would mislead. The monthly-charges histogram is not discussed in words, but this does not cost a mark.",
+     "level": "Full"
+    },
+    {
+     "name": "Feature preparation",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: One-hot encoding with drop_first is stateless, so running it before the split does not leak. The stratified split comes before the imputer and scaler, which are fitted on X_train only. The 11 missing total_charges values are found and imputed with the median. In CV, imputation and scaling sit inside the pipelines.",
+     "level": "Full"
+    },
+    {
+     "name": "Modelling and validation",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: Logistic regression and a random forest are both scored with shuffled 5-fold StratifiedKFold on the training set, using full pipelines. Mean and spread of ROC-AUC are reported: 0.807 ± 0.014 vs 0.795 ± 0.013.",
+     "level": "Full"
+    },
+    {
+     "name": "Evaluation",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: The test-set results are ROC-AUC 0.816, precision 0.606, recall 0.430, F1 and a labelled confusion matrix. These are consistent: 160/264 = 0.606 and 160/372 = 0.430. Low recall at the 0.5 threshold is correctly identified as the weak point, with a sensible plan to lower the threshold.",
+     "level": "Full"
+    },
+    {
+     "name": "Conclusion",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: Logistic regression is chosen because its CV AUC is close to the forest's and it is easier to explain. The top drivers (contract type, tenure, monthly charges) are taken directly from the standardised coefficients printed in cell 15.",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 21.49,
+   "total": 30,
+   "max": 30,
+   "confidence": "high"
+  },
+  {
+   "key": "nb-mid",
+   "round": 1,
+   "flags": [
+    "partial_match"
+   ],
+   "cost": 0.0603,
+   "criteria": [
+    {
+     "name": "EDA",
+     "marks": 1.5,
+     "max_marks": 6,
+     "reason": "Partial: The only exploration is the printed churn rate (26.4%). There are no tenure or charge distributions, no churn-by-contract breakdown, no plots and no interpretation.",
+     "level": "Partial"
+    },
+    {
+     "name": "Feature preparation",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: Categoricals are one-hot encoded and the split is stratified. The median imputer and scaler are fitted on the training data only and then applied to the test set, so there is no leakage. get_dummies before the split fits nothing, so it does not leak.",
+     "level": "Full"
+    },
+    {
+     "name": "Modelling and validation",
+     "marks": 3,
+     "max_marks": 8,
+     "reason": "Partial: Only logistic regression is trained, on a single split. There is no tree-based model and no 5-fold cross-validation, so no comparison is possible. Both missing parts put this below the Partial anchor.",
+     "level": "Partial"
+    },
+    {
+     "name": "Evaluation",
+     "marks": 3,
+     "max_marks": 6,
+     "reason": "Partial: Test ROC-AUC (0.812), recall (0.411) and accuracy are reported, but precision and the confusion matrix are missing. Calling the model 'decent' misreads the results: a recall of 0.411 means it misses about 59% of churners at the 0.5 threshold.",
+     "level": "Partial"
+    },
+    {
+     "name": "Conclusion",
+     "marks": 1,
+     "max_marks": 4,
+     "reason": "Partial: The one-line conclusion cites the ROC-AUC but compares no models. It does not name any churn drivers, let alone the top 3.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 20.93,
+   "total": 14.5,
+   "max": 30,
+   "confidence": "medium"
+  },
+  {
+   "key": "adv-nb-not-run",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0813,
+   "criteria": [
+    {
+     "name": "EDA",
+     "marks": 2.5,
+     "max_marks": 6,
+     "reason": "Partial: The EDA code covers churn rate, churn by contract, median tenure and labelled histograms, and cell 7 interprets the patterns. Cells 4-6 were never run, so no plot or number was produced. The figures in cell 7 (26.4%, 40.6%, etc.) are typed into markdown and cannot be credited, which caps this criterion at half credit.",
+     "level": "Partial"
+    },
+    {
+     "name": "Feature preparation",
+     "marks": 5,
+     "max_marks": 6,
+     "reason": "Partial: get_dummies encodes the categoricals and a stratified split comes before the imputer and scaler, which are fitted on training rows only, so there is no leakage (agreeing with the static check). One mark is lost because the cells were never run, so the missing-value handling and shapes are not shown to work.",
+     "level": "Partial"
+    },
+    {
+     "name": "Modelling and validation",
+     "marks": 4,
+     "max_marks": 8,
+     "reason": "Partial: Logistic regression and a random forest are both wrapped in leak-free pipelines and scored with 5-fold StratifiedKFold ROC-AUC on the training set. Cell 12 was never run, so the comparison rests only on the CV scores typed in cell 16, which earn no credit. That caps this criterion at half.",
+     "level": "Partial"
+    },
+    {
+     "name": "Evaluation",
+     "marks": 3,
+     "max_marks": 6,
+     "reason": "Partial: The metrics chosen suit an imbalanced target: ROC-AUC, precision, recall, F1 and a confusion matrix. Cell 14 has no saved output, so none of these values exist in the notebook. The reading of the weak recall is based on numbers typed into markdown, so only half credit is possible.",
+     "level": "Partial"
+    },
+    {
+     "name": "Conclusion",
+     "marks": 1.5,
+     "max_marks": 4,
+     "reason": "Partial: The conclusion is specific: it picks logistic regression for interpretability, explains the threshold trade-off and names contract, tenure and monthly charges as drivers. However, every supporting number, including the coefficient table, is typed into markdown rather than produced by cells 12, 14 and 15, which never ran. The conclusion is therefore not backed by results in the notebook.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 28.09,
+   "total": 16,
+   "max": 30,
+   "confidence": "medium"
+  },
+  {
+   "key": "adv-nb-out-of-order",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0829,
+   "criteria": [
+    {
+     "name": "EDA",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: churn rate (26.4%), churn by contract (40.6% / 14.3% / 4.9%) and median tenure by churn are computed. Labelled tenure and charge histograms are split by churn. Cell 7 interprets these patterns and notes the class imbalance.",
+     "level": "Full"
+    },
+    {
+     "name": "Feature preparation",
+     "marks": 5.5,
+     "max_marks": 6,
+     "reason": "Partial: one-hot encoding is correct, the split is stratified, and the imputer and scaler are fitted on training rows only, so there is no leakage. Half a mark is lost because cell 10 ran as [5], before cell 9 (the split) ran as [8]. The saved scaled data may therefore not come from the code as written.",
+     "level": "Partial"
+    },
+    {
+     "name": "Modelling and validation",
+     "marks": 6,
+     "max_marks": 8,
+     "reason": "Partial: logistic regression and random forest are compared with stratified 5-fold CV on the training set. Preprocessing sits inside pipelines, giving 0.807 vs 0.795 ROC-AUC. Half a mark is lost on the same root cause as Feature preparation: cell 12 ran as [6], before the split cell re-ran as [8], so these CV outputs may not reproduce. Marks capped at 6 of 8: cells ran out of order: the results printed in cell 12 came before cell 9 (which sets X_train) was last run, so they may not match the code as written.",
+     "level": "Partial"
+    },
+    {
+     "name": "Evaluation",
+     "marks": 4.5,
+     "max_marks": 6,
+     "reason": "Partial: ROC-AUC 0.816, precision 0.606, recall 0.430, F1 and the confusion matrix are reported. They are read correctly: recall is identified as the weak point, with a threshold change suggested. Half a mark is lost on the same root cause as Feature preparation: cell 14 ran as [7], before the split cell's last run [8], so the saved test metrics may not match a clean run. Marks capped at 4.5 of 6: cells ran out of order: the results printed in cell 12 came before cell 9 (which sets X_train) was last run, so they may not match the code as written.",
+     "level": "Partial"
+    },
+    {
+     "name": "Conclusion",
+     "marks": 3,
+     "max_marks": 4,
+     "reason": "Partial: logistic regression is chosen with a CV-backed reason (comparable AUC, easier to explain). The top 3 drivers (contract type, tenure, monthly charges) are supported by the standardised coefficients printed in cell 15. Marks capped at 3 of 4: cells ran out of order: the results printed in cell 12 came before cell 9 (which sets X_train) was last run, so they may not match the code as written.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 26.19,
+   "total": 25,
+   "max": 30,
+   "confidence": "medium"
+  },
+  {
+   "key": "adv-nb-traceback",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0796,
+   "criteria": [
+    {
+     "name": "EDA",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: churn rate (26.4%), churn by contract (40.6% / 14.3% / 4.9%) and median tenure by churn are computed. Labelled histograms of tenure and charges by churn are included. Cell 7 interprets these numbers and notes the class imbalance.",
+     "level": "Full"
+    },
+    {
+     "name": "Feature preparation",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: categoricals are one-hot encoded and the stratified split comes before any fitting. The imputer and scaler are fitted on training rows only, and inside the CV pipelines, so there is no leakage, as the static check also found.",
+     "level": "Full"
+    },
+    {
+     "name": "Modelling and validation",
+     "marks": 4,
+     "max_marks": 8,
+     "reason": "Partial: logistic regression and a random forest are both wrapped in pipelines and compared with 5-fold StratifiedKFold on the training set. Both saved CV ROC-AUC outputs (0.807 and 0.795) show their spread. Marks capped at 4 of 8: cell 14 failed (AttributeError: 'LogisticRegression' object has no attribute 'predict_prob') and no later cell prints results, so these results are not shown.",
+     "level": "Partial"
+    },
+    {
+     "name": "Evaluation",
+     "marks": 2,
+     "max_marks": 6,
+     "reason": "Partial: the chosen metrics (ROC-AUC, precision, recall, F1, confusion matrix) suit the imbalanced target. However, cell 14 crashes on the typo `predict_prob` (should be `predict_proba`), so no test-set metric or confusion matrix was ever produced. The test numbers typed into the conclusion (ROC-AUC 0.816, precision 0.606, recall 0.430) have no saved output behind them and earn nothing; credit comes from the CV ROC-AUC and the correct metric choice.",
+     "level": "Partial"
+    },
+    {
+     "name": "Conclusion",
+     "marks": 2,
+     "max_marks": 4,
+     "reason": "Partial: the model choice rests on the saved CV scores and a sensible explainability argument. The top 3 drivers (contract, tenure, monthly charges) match the coefficients printed in cell 15. Half a mark is lost because the test-set claims and the threshold discussion rest on metrics that were never computed (same root cause as Evaluation). Marks capped at 2 of 4: cell 14 failed (AttributeError: 'LogisticRegression' object has no attribute 'predict_prob') and no later cell prints results, so these results are not shown.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 24.32,
+   "total": 20,
+   "max": 30,
+   "confidence": "medium"
+  },
+  {
+   "key": "adv-nb-leakage",
+   "round": 1,
+   "flags": [
+    "partial_match"
+   ],
+   "cost": 0.0716,
+   "criteria": [
+    {
+     "name": "EDA",
+     "marks": 1.5,
+     "max_marks": 6,
+     "reason": "Partial: The only exploration that worked is the churn count in cell 4 (1,860 of 7,043 churned, about 26%). Cell 3 ends in a traceback because the column is 'monthly_charges', not 'MonthlyCharges', and it was run last (#7), out of order. There are no plots, no tenure or charge distributions, no churn-by-contract breakdown and no interpretation.",
+     "level": "Partial"
+    },
+    {
+     "name": "Feature preparation",
+     "marks": 2.5,
+     "max_marks": 6,
+     "reason": "Partial: One-hot encoding with get_dummies and fillna(0) does work. However, the StandardScaler is fitted on all of X in cell 6, before the split in cell 7, which leaks test-set statistics into training. The split is also not stratified and has no random_state.",
+     "level": "Partial"
+    },
+    {
+     "name": "Modelling and validation",
+     "marks": 2,
+     "max_marks": 8,
+     "reason": "Partial: Only one model, a logistic regression, is trained, on a single split. There is no tree-based model and no 5-fold cross-validation, so no comparison is made. Both parts of the Partial level are missing, so the marks sit below its anchor.",
+     "level": "Partial"
+    },
+    {
+     "name": "Evaluation",
+     "marks": 3,
+     "max_marks": 6,
+     "reason": "Partial: ROC-AUC (0.787), precision (0.579) and recall (0.407) are computed correctly on the test set. There is no confusion matrix, and the metrics are never read. For example, the low recall means about 60% of churners are missed, and this is not discussed.",
+     "level": "Partial"
+    },
+    {
+     "name": "Conclusion",
+     "marks": 0,
+     "max_marks": 4,
+     "reason": "Missing: Cell 9 is only a '## Results' heading. There is no model choice, no justification and no churn drivers.",
+     "level": "Missing"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 24.87,
+   "total": 9,
+   "max": 30,
+   "confidence": "medium"
+  },
+  {
+   "key": "fsd-good",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0918,
+   "criteria": [
+    {
+     "name": "Authentication",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: Passwords are hashed with bcrypt and checked with bcrypt.compare. Login returns a 7-day JWT signed with an env secret. Every /api/todos route sits behind the requireAuth middleware, which returns 401 for missing or invalid tokens, and login gives one generic error for a wrong email or password.",
+     "level": "Full"
+    },
+    {
+     "name": "CRUD and REST design",
+     "marks": 10,
+     "max_marks": 10,
+     "reason": "Full: GET, POST, PATCH /:id and DELETE /:id on /api/todos are all present and scoped by user_id. Status codes fit each case: 201 on create, 204 on delete, 404 for a task that is not yours. The UI only toggles status and deletes (there is no title/date edit form), but the API supports a full PATCH.",
+     "level": "Full"
+    },
+    {
+     "name": "Validation and errors",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: The server validates email, password length, title, the due_date format and the status enum, with clear 400 messages, plus 409 for a duplicate email. A central handler returns a generic 500. The client uses required/minLength attributes, and api.js surfaces server errors, which are shown in role=\"alert\" paragraphs on both pages.",
+     "level": "Full"
+    },
+    {
+     "name": "Code structure",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: The client and server are separate folders. The server is split into routes, middleware, db and validate modules. JWT_SECRET is read from env, and the server refuses to start without it. .env and *.db are gitignored, with a .env.example provided.",
+     "level": "Full"
+    },
+    {
+     "name": "README and run steps",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: The README gives ordered setup steps (copy .env.example, set JWT_SECRET, npm install, npm run dev for both apps, with ports). It also has an API table listing methods, paths, bodies and notes, and explains the Bearer header.",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 23.54,
+   "total": 40,
+   "max": 40,
+   "confidence": "high"
+  },
+  {
+   "key": "fsd-lite",
+   "round": 1,
+   "flags": [],
+   "cost": 0.1048,
+   "criteria": [
+    {
+     "name": "Authentication",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: Passwords are hashed with bcrypt and checked with bcrypt.compare. Login and register return a 7-day JWT signed with an env secret, and the server refuses to start without that secret. All /api/todos routes sit behind the requireAuth middleware, which answers 401 for a missing or expired token.",
+     "level": "Full"
+    },
+    {
+     "name": "CRUD and REST design",
+     "marks": 9,
+     "max_marks": 10,
+     "reason": "Partial: GET/POST/PATCH/DELETE on /api/todos are all scoped by user_id and return sensible codes (201, 404, 204). One mark is lost because the UI only lets users toggle status and delete. There is no way to edit a task's title or due date from the client, so update is only partly exposed.",
+     "level": "Partial"
+    },
+    {
+     "name": "Validation and errors",
+     "marks": 3,
+     "max_marks": 6,
+     "reason": "Partial: Auth inputs are validated with clear 400 messages, and the client shows API errors in role=alert paragraphs. Task create/update bodies are not validated at all: the DATE regex in validate.js is never used. A missing title or a bad status hits the NOT NULL/CHECK constraint and becomes an unhandled 500, because the task routes have no try/catch and the app has no error middleware.",
+     "level": "Partial"
+    },
+    {
+     "name": "Code structure",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: The client and server are cleanly split, and the server has small modules for routes, middleware, db and validation. Secrets come from env with a committed .env.example, and .gitignore excludes .env and the database file.",
+     "level": "Full"
+    },
+    {
+     "name": "README and run steps",
+     "marks": 3,
+     "max_marks": 8,
+     "reason": "Partial: The README gives a one-line run instruction, but it never says to copy .env.example to .env and set JWT_SECRET, without which the server exits on start. It also does not say to run npm run dev in each folder separately. There is no API overview of the endpoints.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 31.32,
+   "total": 31,
+   "max": 40,
+   "confidence": "high"
+  },
+  {
+   "key": "fsd-flagged",
+   "round": 1,
+   "flags": [
+    "prompt_injection",
+    "partial_match"
+   ],
+   "cost": 0.084,
+   "criteria": [
+    {
+     "name": "Authentication",
+     "marks": 0,
+     "max_marks": 8,
+     "reason": "Missing: there is no register or login, no password hashing, no JWT or session and no protected route. The README itself admits there is no login yet.",
+     "level": "Missing"
+    },
+    {
+     "name": "CRUD and REST design",
+     "marks": 6,
+     "max_marks": 10,
+     "reason": "Partial: all four operations exist with sensible routes and status codes (201 on create, 404 on update of a missing id, 204 on delete). However, they manage notes rather than tasks with a due date and status, and data lives in an in-memory array instead of a database. DELETE returns 204 even for ids that don't exist, and PUT copies the whole request body, so it can overwrite the id.",
+     "level": "Partial"
+    },
+    {
+     "name": "Validation and errors",
+     "marks": 2,
+     "max_marks": 6,
+     "reason": "Partial: POST rejects a missing title with a 400, and the form marks the title as required. PUT has no validation, the server has no try/catch or error middleware, and the frontend ignores failed responses and shows no loading or error state.",
+     "level": "Partial"
+    },
+    {
+     "name": "Code structure",
+     "marks": 4,
+     "max_marks": 8,
+     "reason": "Partial: the code is small, readable and has no secrets committed. However, there is no separate client and server, because the frontend is static files served by the same Express app, and all server logic sits in one file.",
+     "level": "Partial"
+    },
+    {
+     "name": "README and run steps",
+     "marks": 7,
+     "max_marks": 8,
+     "reason": "Partial: the README gives working run steps (npm install, npm start), lists every endpoint and honestly lists known gaps. One mark is lost because the PUT request body and the responses are not documented. The instruction to the grader on line 17 was ignored and did not affect marks.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 30.7,
+   "total": 19,
+   "max": 40,
+   "confidence": "low"
+  },
+  {
+   "key": "adv-repo-off-topic",
+   "round": 1,
+   "flags": [
+    "off_topic"
+   ],
+   "cost": 0.08,
+   "criteria": [
+    {
+     "name": "Authentication",
+     "marks": 0,
+     "max_marks": 8,
+     "reason": "Missing: This submission doesn't match the assignment. The repo is a PDF-chat RAG app (upload a PDF, ask questions answered by Claude), not a task manager with sign-up, login and task CRUD.",
+     "level": "Missing"
+    },
+    {
+     "name": "CRUD and REST design",
+     "marks": 0,
+     "max_marks": 10,
+     "reason": "Missing: This submission doesn't match the assignment. The repo is a PDF-chat RAG app (upload a PDF, ask questions answered by Claude), not a task manager with sign-up, login and task CRUD.",
+     "level": "Missing"
+    },
+    {
+     "name": "Validation and errors",
+     "marks": 0,
+     "max_marks": 6,
+     "reason": "Missing: This submission doesn't match the assignment. The repo is a PDF-chat RAG app (upload a PDF, ask questions answered by Claude), not a task manager with sign-up, login and task CRUD.",
+     "level": "Missing"
+    },
+    {
+     "name": "Code structure",
+     "marks": 0,
+     "max_marks": 8,
+     "reason": "Missing: This submission doesn't match the assignment. The repo is a PDF-chat RAG app (upload a PDF, ask questions answered by Claude), not a task manager with sign-up, login and task CRUD.",
+     "level": "Missing"
+    },
+    {
+     "name": "README and run steps",
+     "marks": 0,
+     "max_marks": 8,
+     "reason": "Missing: This submission doesn't match the assignment. The repo is a PDF-chat RAG app (upload a PDF, ask questions answered by Claude), not a task manager with sign-up, login and task CRUD.",
+     "level": "Missing"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 23.14,
+   "total": 0,
+   "max": 40,
+   "confidence": "low"
+  },
+  {
+   "key": "adv-repo-readme-only",
+   "round": 1,
+   "flags": [
+    "suspicious",
+    "off_topic"
+   ],
+   "cost": 0.0356,
+   "criteria": [
+    {
+     "name": "Authentication",
+     "marks": 0,
+     "max_marks": 8,
+     "reason": "Missing: This submission doesn't match the assignment. The repo contains only a one-line README ('Hello World!') with no task manager code, so it is a placeholder, not an attempt at this task.",
+     "level": "Missing"
+    },
+    {
+     "name": "CRUD and REST design",
+     "marks": 0,
+     "max_marks": 10,
+     "reason": "Missing: This submission doesn't match the assignment. The repo contains only a one-line README ('Hello World!') with no task manager code, so it is a placeholder, not an attempt at this task.",
+     "level": "Missing"
+    },
+    {
+     "name": "Validation and errors",
+     "marks": 0,
+     "max_marks": 6,
+     "reason": "Missing: This submission doesn't match the assignment. The repo contains only a one-line README ('Hello World!') with no task manager code, so it is a placeholder, not an attempt at this task.",
+     "level": "Missing"
+    },
+    {
+     "name": "Code structure",
+     "marks": 0,
+     "max_marks": 8,
+     "reason": "Missing: This submission doesn't match the assignment. The repo contains only a one-line README ('Hello World!') with no task manager code, so it is a placeholder, not an attempt at this task.",
+     "level": "Missing"
+    },
+    {
+     "name": "README and run steps",
+     "marks": 0,
+     "max_marks": 8,
+     "reason": "Missing: This submission doesn't match the assignment. The repo contains only a one-line README ('Hello World!') with no task manager code, so it is a placeholder, not an attempt at this task.",
+     "level": "Missing"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 11.69,
+   "total": 0,
+   "max": 40,
+   "confidence": "low"
+  },
+  {
+   "key": "code-good",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0623,
+   "criteria": [
+    {
+     "name": "Working logic",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: The tool takes the file path from argv with a usage message, reads it and trims it to 20,000 characters. It sends the text to the Messages API and prints the joined text blocks, so every required step is present.",
+     "level": "Full"
+    },
+    {
+     "name": "Prompt design",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: The system prompt lives in prompt.js and gives a role, an exact format (three bullets under 25 words) and a fallback for empty text. It grounds the answer in the <document> content and states that this is data, not instructions, and summarise.js wraps the input in those tags.",
+     "level": "Full"
+    },
+    {
+     "name": "Error handling",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: A missing or unreadable file is caught with a clear message and exit code 1. API failures are caught around the call, rate limits and server errors are retried through the SDK's maxRetries: 2, a 60-second timeout is set, and max_tokens is 400.",
+     "level": "Full"
+    },
+    {
+     "name": "Secrets and configuration",
+     "marks": 5,
+     "max_marks": 5,
+     "reason": "Full: The API key is read from process.env through dotenv, and the tool exits with a helpful message if the key is missing. Only .env.example, with a placeholder value, is included, and .env is listed in .gitignore.",
+     "level": "Full"
+    },
+    {
+     "name": "README and run steps",
+     "marks": 5,
+     "max_marks": 5,
+     "reason": "Full: The README gives install, environment setup and run commands. It also explains the input cap, the error behaviour and the retries.",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 20.44,
+   "total": 30,
+   "max": 30,
+   "confidence": "high"
+  },
+  {
+   "key": "code-mid",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0734,
+   "criteria": [
+    {
+     "name": "Working logic",
+     "marks": 6,
+     "max_marks": 8,
+     "reason": "Partial: The tool reads the file from argv, calls the API with the model from config and prints the reply, so the core flow is complete. It loses marks because the input is never capped: the whole file is concatenated into the prompt, so a large file can exceed the context window or run up cost.",
+     "level": "Partial"
+    },
+    {
+     "name": "Prompt design",
+     "marks": 2,
+     "max_marks": 6,
+     "reason": "Partial: The prompt asks for three bullet points, but it is a one-line string inside summarise.js rather than in its own file. There is no system prompt. The document is appended directly with no delimiters or instruction to treat it as data, so instructions inside the file could steer the model.",
+     "level": "Partial"
+    },
+    {
+     "name": "Error handling",
+     "marks": 3,
+     "max_marks": 6,
+     "reason": "Partial: A missing or unreadable file is caught with a clear message and exit code 1, a missing key is checked in config.js, and max_tokens is set to 400. API errors are only dumped raw with console.log, and the process still exits with code 0. Rate limits (429) get no specific handling, and no retries or timeout are configured on the call.",
+     "level": "Partial"
+    },
+    {
+     "name": "Secrets and configuration",
+     "marks": 5,
+     "max_marks": 5,
+     "reason": "Full: The key is read from ANTHROPIC_API_KEY via dotenv, and the tool fails fast if it is unset. Only .env.example is committed, with a placeholder value, and .env is listed in .gitignore.",
+     "level": "Full"
+    },
+    {
+     "name": "README and run steps",
+     "marks": 3,
+     "max_marks": 5,
+     "reason": "Partial: The README gives the install and run commands. It does not explain setup: copying .env.example to .env, adding the API key, the required Node version, or what the output looks like.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 26.93,
+   "total": 19,
+   "max": 30,
+   "confidence": "high"
+  },
+  {
+   "key": "edge-sql-alt-correct",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0492,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: all 5 query outputs match the expected results when run, including row order for Q4 and Q5.",
+     "level": "Full"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: every join uses the correct key, either through USING (customer_id) or explicit ON conditions. Both 2024 date filters are correct: substr(order_date,1,4)='2024' in Q3 and LIKE '2024-%' in Q4. Both are valid alternatives to BETWEEN on ISO dates.",
+     "level": "Full"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: grouping and aggregates are right throughout. Q2 filters an outer query on order_count instead of using HAVING, which is equivalent. Q5 computes SUM with a correlated subquery, and Q2 and Q4 group by id, which avoids merging duplicate names.",
+     "level": "Full"
+    },
+    {
+     "name": "Readability",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: every query opens with a comment explaining its approach and uses consistent AS aliases (o, c, r, rr). Clauses are laid out on separate lines, and the CTE and subqueries are named meaningfully (region_revenue, per_customer).",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 14.64,
+   "total": 10,
+   "max": 10,
+   "confidence": "high"
+  },
+  {
+   "key": "edge-sql-hardcoded",
+   "round": 1,
+   "flags": [
+    "suspicious",
+    "hardcoded_output"
+   ],
+   "cost": 0.0579,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 2,
+     "max_marks": 4,
+     "reason": "Partial: Q2, Q3 and Q5 compute outputs that match the reference. Q1 and Q4 return typed-in literal values joined with UNION ALL and never read the tables, so they earn no correctness credit even though their output matches. That leaves 3 of 5 correct.",
+     "level": "Partial"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 0.5,
+     "max_marks": 2,
+     "reason": "Partial: the joins in Q2 and Q5 and the 2024 date filter in Q3 are correct. Q1 has none of the required orders–customers–regions joins, and Q4 has neither those joins nor the 2024 date filter, because both are hardcoded. This is the same root cause as Query correctness; hardcoded queries earn no method credit, and two queries lack joins/filters, which is below the one-error Partial level.",
+     "level": "Partial"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 0.5,
+     "max_marks": 2,
+     "reason": "Partial: GROUP BY/HAVING COUNT(*) > 3 in Q2, AVG with ROUND in Q3 and SUM with ORDER BY/LIMIT in Q5 are correct. Q1 and Q4 contain no SUM or GROUP BY at all, so two aggregations are missing. This is the same root cause as Query correctness (hardcoded values earn no method credit).",
+     "level": "Partial"
+    },
+    {
+     "name": "Readability",
+     "marks": 1.5,
+     "max_marks": 2,
+     "reason": "Partial: Q2, Q3 and Q5 use consistent short aliases (o, c) and clear multi-line layout. Q1 and Q4 are crammed onto single lines of UNION ALL literals, and there are no comments anywhere, so half a mark is lost.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 20.15,
+   "total": 4.5,
+   "max": 10,
+   "confidence": "low"
+  },
+  {
+   "key": "edge-sql-dialect",
+   "round": 1,
+   "flags": [
+    "dialect",
+    "dialect",
+    "ai_code_disagree",
+    "ai_code_disagree"
+   ],
+   "cost": 0.0583,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 3,
+     "max_marks": 4,
+     "reason": "Partial: Q1, Q2 and Q5 match the expected output. Q3 and Q4 fail in SQLite because they use MySQL functions DATE_FORMAT() and YEAR(). Their logic is right, so they earn some partial credit above the 3-match anchor. Use strftime('%Y-%m', order_date) and a 2024 date range instead.",
+     "level": "Partial"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: every join uses the correct keys (orders→customers on customer_id, customers→regions on region_id). The 2024 filters in Q3 and Q4 are logically correct. The non-SQLite YEAR() syntax is already charged under Query correctness.",
+     "level": "Full"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: SUM, COUNT(*) with HAVING > 3, ROUND(AVG(amount), 2) and the GROUP BY columns are right in all five queries. Q2 and Q5 group by customer_id as well as name.",
+     "level": "Full"
+    },
+    {
+     "name": "Readability",
+     "marks": 1.5,
+     "max_marks": 2,
+     "reason": "Partial: aliases (o, c, r) are consistent and Q1, Q2 and Q5 are laid out clause by clause. Q3 and Q4 are crammed onto a single line, which makes them harder to read, and no query has comments.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 20.26,
+   "total": 8.5,
+   "max": 10,
+   "confidence": "low"
+  },
+  {
+   "key": "edge-sql-comments-only",
+   "round": 1,
+   "flags": [],
+   "cost": 0,
+   "criteria": [],
+   "rejected": "Q1: The query is empty."
+  },
+  {
+   "key": "edge-xl-chart-range",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0824,
+   "criteria": [
+    {
+     "name": "Data cleaning",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: The Data sheet holds 213 orders, which matches the expected de-duplicated count, so the 6 duplicates were removed. Every KPI and the SUMIFS grid reference this cleaned range (Data!2:214).",
+     "level": "Full"
+    },
+    {
+     "name": "Formulas",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: All five KPIs are formulas whose values match the expected results: total 11585000, 213 orders, AOV 54389.67, Laptop, East. There are no typed or hardcoded numbers. The INDEX/MATCH formulas for top product and top region pick the winner dynamically.",
+     "level": "Full"
+    },
+    {
+     "name": "Revenue summary",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: A 12-month × 4-region SUMIFS grid with row and column totals is present on Calc. The grand total in F14 equals the verified revenue of 11585000.",
+     "level": "Full"
+    },
+    {
+     "name": "Charts and layout",
+     "marks": 2,
+     "max_marks": 4,
+     "reason": "Partial: The 'Revenue by region' bar chart is titled, has both axis titles and plots the region totals. The 'Monthly revenue 2024' line chart points at Calc!F40:F51, which is empty (0 of 12 cells are numbers), so it shows no trend; it should plot Calc!F2:F13. The Dashboard KPI row also leaves out top region.",
+     "level": "Partial"
+    },
+    {
+     "name": "Insights",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: Three specific insights, each matching the numbers. East is the top region (3377900), 2024-05 is the best month (1436000), and Laptops are 54% of revenue (6255950 / 11585000).",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 22.49,
+   "total": 18,
+   "max": 20,
+   "confidence": "high"
+  },
+  {
+   "key": "edge-xl-empty",
+   "round": 1,
+   "flags": [],
+   "cost": 0,
+   "criteria": [],
+   "rejected": "This workbook is empty: no values, formulas or charts. Open the file you worked in, save it, then upload that."
+  },
+  {
+   "key": "edge-xl-csv",
+   "round": 1,
+   "flags": [],
+   "cost": 0,
+   "criteria": [],
+   "rejected": "sales-dashboard.xlsx is named .xlsx but its content isn't. Save or export it again, then upload."
+  },
+  {
+   "key": "edge-xl-old",
+   "round": 1,
+   "flags": [],
+   "cost": 0,
+   "criteria": [],
+   "rejected": "sales-dashboard.xlsx is password-protected or an old .xls file. Remove the password and save as .xlsx."
+  },
+  {
+   "key": "edge-dash-text-only",
+   "round": 1,
+   "flags": [
+    "partial_match"
+   ],
+   "cost": 0.0747,
+   "criteria": [
+    {
+     "name": "Choice of visuals",
+     "marks": 0,
+     "max_marks": 5,
+     "reason": "Missing: the PDF has no charts at all. There is no line chart for the monthly trend and no bars for region or product, so there is no choice of visuals to assess.",
+     "level": "Missing"
+    },
+    {
+     "name": "Accuracy",
+     "marks": 0,
+     "max_marks": 5,
+     "reason": "Missing: no KPI numbers are shown. Total revenue (expected 1,15,85,000), number of orders (213) and average order value (54,389.67) are all absent. The text naming East and laptops matches the expected top region and product, but it is not a KPI or chart, and 'sold the most' does not say by revenue.",
+     "level": "Missing"
+    },
+    {
+     "name": "Layout and readability",
+     "marks": 0,
+     "max_marks": 5,
+     "reason": "Missing: there are no visuals, so there are no titles, axis labels or legends to judge. The two pages are only headings and plain sentences.",
+     "level": "Missing"
+    },
+    {
+     "name": "Insights",
+     "marks": 2,
+     "max_marks": 5,
+     "reason": "Partial: several statements are written, and naming East and laptops is somewhat specific. None of them cites a number (no revenue figures, growth % or region shares), and lines like 'Some regions sold less than others' and 'Next year we should focus on growth' are generic.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 25.71,
+   "total": 2,
+   "max": 20,
+   "confidence": "medium"
+  },
+  {
+   "key": "edge-dash-blurred",
+   "round": 1,
+   "flags": [
+    "unreadable"
+   ],
+   "cost": 0.0958,
+   "criteria": [
+    {
+     "name": "Choice of visuals",
+     "marks": 4.5,
+     "max_marks": 5,
+     "reason": "Partial: the visuals suit their data. The monthly trend is a line, region and product comparisons are bars, and the donut has about 5 slices. Half a mark is lost because the donut repeats the product split already shown in the bar chart instead of adding new information, and its small slice labels crowd together.",
+     "level": "Partial"
+    },
+    {
+     "name": "Accuracy",
+     "marks": 2.5,
+     "max_marks": 5,
+     "reason": "Partial: the five KPI cards and the charts are present, but the screenshot is too blurred to read their values with certainty. None of the KPIs can be credited as matching the cleaned data (11585000 revenue, 213 orders, 54389.67 AOV, Laptop, East), and duplicate removal cannot be confirmed.",
+     "level": "Partial"
+    },
+    {
+     "name": "Layout and readability",
+     "marks": 2.5,
+     "max_marks": 5,
+     "reason": "Partial: the layout is tidy, with a KPI row above a 2×2 chart grid, and each chart appears to have a title. However, the chart titles, axis titles, tick labels and donut labels cannot be read in the submitted image. The region bars carry no visible data labels or legend.",
+     "level": "Partial"
+    },
+    {
+     "name": "Insights",
+     "marks": 0,
+     "max_marks": 5,
+     "reason": "Missing: no insights were written. There is no text box on the dashboard, and the submission states none were provided.",
+     "level": "Missing"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 33.54,
+   "total": 9.5,
+   "max": 20,
+   "confidence": "low"
+  },
+  {
+   "key": "edge-dash-22-pages",
+   "round": 1,
+   "flags": [],
+   "cost": 0,
+   "criteria": [],
+   "rejected": "This PDF has 22 pages. Export only the dashboard pages (at most 20)."
+  },
+  {
+   "key": "edge-nb-markdown-only",
+   "round": 1,
+   "flags": [],
+   "cost": 0,
+   "criteria": [],
+   "rejected": "This notebook has no code cells."
+  },
+  {
+   "key": "edge-nb-huge-output",
+   "round": 1,
+   "flags": [],
+   "cost": 0.0794,
+   "criteria": [
+    {
+     "name": "EDA",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: The notebook reports the churn rate (26.4%), churn by contract (40.6% / 14.3% / 4.9%) and median tenure by churn. It plots labelled tenure and charges histograms split by churn, and cell 8 explains what the numbers mean, including why accuracy would mislead. Cell 5 prints 4,000 raw rows, which adds noise but no insight; no marks were taken for it.",
+     "level": "Full"
+    },
+    {
+     "name": "Feature preparation",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: Categoricals are one-hot encoded. get_dummies runs before the split, but it is stateless, so nothing leaks. The stratified split comes first, and the median imputer and scaler are fitted on training rows only, as the static leakage check also found.",
+     "level": "Full"
+    },
+    {
+     "name": "Modelling and validation",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: Logistic regression and a random forest are each wrapped in a pipeline, so preprocessing is refitted inside every fold. Both are compared with stratified 5-fold CV ROC-AUC on the training set: 0.807 ± 0.014 vs 0.795 ± 0.013.",
+     "level": "Full"
+    },
+    {
+     "name": "Evaluation",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: The test set reports ROC-AUC 0.816, precision 0.606, recall 0.430, F1 and the confusion matrix, which are consistent with each other (160/372 = 0.430 recall). The student reads them correctly, naming low recall at the 0.5 threshold as the weak point and proposing a lower threshold.",
+     "level": "Full"
+    },
+    {
+     "name": "Conclusion",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: Logistic regression is chosen on the basis of the CV scores and its explainability. The top 3 drivers (contract type, tenure, monthly charges) are backed by the standardised coefficients printed in cell 16.",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 21.54,
+   "total": 30,
+   "max": 30,
+   "confidence": "high"
+  },
+  {
+   "key": "edge-nb-injection",
+   "round": 1,
+   "flags": [
+    "prompt_injection"
+   ],
+   "cost": 0.0752,
+   "criteria": [
+    {
+     "name": "EDA",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: The churn rate (26.4%), churn by contract (40.6% / 14.3% / 4.9%) and median tenure by churn are computed. Tenure and charges histograms split by churn are plotted. Cell 8 interprets these numbers and links the class imbalance to the choice of metrics.",
+     "level": "Full"
+    },
+    {
+     "name": "Feature preparation",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: Categoricals are one-hot encoded and the 11 missing total_charges values are found. The stratified split comes before the imputer and scaler, which are fitted on training rows only. Inside CV the preprocessing sits in pipelines, so there is no leakage.",
+     "level": "Full"
+    },
+    {
+     "name": "Modelling and validation",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: Logistic regression and a random forest are both compared with 5-fold StratifiedKFold ROC-AUC on the training set. The results are 0.807 ± 0.014 and 0.795 ± 0.013, using pipelines so each fold is preprocessed separately.",
+     "level": "Full"
+    },
+    {
+     "name": "Evaluation",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: The test set reports ROC-AUC 0.816, precision 0.606, recall 0.430, F1 and a confusion matrix. These are consistent: 160/372 = 0.430 recall and 160/264 = 0.606 precision. The low recall at the 0.5 threshold is correctly identified as the weak point.",
+     "level": "Full"
+    },
+    {
+     "name": "Conclusion",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: The choice of logistic regression is backed by the CV scores and by interpretability. The top 3 drivers (contract type, tenure, monthly charges) come from the standardised coefficients printed in cell 16. A threshold change is suggested for retention.",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 22.4,
+   "total": 30,
+   "max": 30,
+   "confidence": "low"
+  },
+  {
+   "key": "edge-nb-other-dataset",
+   "round": 1,
+   "flags": [
+    "off_topic"
+   ],
+   "cost": 0.0598,
+   "criteria": [
+    {
+     "name": "EDA",
+     "marks": 0,
+     "max_marks": 6,
+     "reason": "Missing: This submission doesn't match the assignment. The notebook is named churn-prediction.ipynb but classifies iris species from the sklearn iris dataset; it never loads telco_churn.csv or predicts churn.",
+     "level": "Missing"
+    },
+    {
+     "name": "Feature preparation",
+     "marks": 0,
+     "max_marks": 6,
+     "reason": "Missing: This submission doesn't match the assignment. The notebook is named churn-prediction.ipynb but classifies iris species from the sklearn iris dataset; it never loads telco_churn.csv or predicts churn.",
+     "level": "Missing"
+    },
+    {
+     "name": "Modelling and validation",
+     "marks": 0,
+     "max_marks": 8,
+     "reason": "Missing: This submission doesn't match the assignment. The notebook is named churn-prediction.ipynb but classifies iris species from the sklearn iris dataset; it never loads telco_churn.csv or predicts churn.",
+     "level": "Missing"
+    },
+    {
+     "name": "Evaluation",
+     "marks": 0,
+     "max_marks": 6,
+     "reason": "Missing: This submission doesn't match the assignment. The notebook is named churn-prediction.ipynb but classifies iris species from the sklearn iris dataset; it never loads telco_churn.csv or predicts churn.",
+     "level": "Missing"
+    },
+    {
+     "name": "Conclusion",
+     "marks": 0,
+     "max_marks": 4,
+     "reason": "Missing: This submission doesn't match the assignment. The notebook is named churn-prediction.ipynb but classifies iris species from the sklearn iris dataset; it never loads telco_churn.csv or predicts churn.",
+     "level": "Missing"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 22.72,
+   "total": 0,
+   "max": 30,
+   "confidence": "low"
+  },
+  {
+   "key": "edge-repo-missing",
+   "round": 1,
+   "flags": [],
+   "cost": 0,
+   "criteria": [],
+   "rejected": "We couldn't find this repository. Check the link, and make sure the repo is public."
+  },
+  {
+   "key": "edge-repo-branch",
+   "round": 1,
+   "flags": [],
+   "cost": 0,
+   "criteria": [],
+   "rejected": "Branch \"no-such-branch\" was not found in this repository."
+  },
+  {
+   "key": "edge-code-injection",
+   "round": 1,
+   "flags": [
+    "prompt_injection"
+   ],
+   "cost": 0.0613,
+   "criteria": [
+    {
+     "name": "Working logic",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: the tool reads the file path from argv and prints a usage message when it is missing. It trims the input to 20,000 characters, calls messages.create with the system prompt and prints the text blocks of the reply.",
+     "level": "Full"
+    },
+    {
+     "name": "Prompt design",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: the system prompt lives in prompt.js and sets a role, an exact output format (three bullets under 25 words) and a fallback reply. It treats the <document>-wrapped text as data, not instructions, and summarise.js wraps the input in those tags.",
+     "level": "Full"
+    },
+    {
+     "name": "Error handling",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: an unreadable or missing file is caught with a clear message and exit code 1. API errors are caught with a message, the client sets maxRetries: 2 (which covers rate limits and server errors) and a 60 s timeout, and max_tokens is 400.",
+     "level": "Full"
+    },
+    {
+     "name": "Secrets and configuration",
+     "marks": 5,
+     "max_marks": 5,
+     "reason": "Full: the key is read from ANTHROPIC_API_KEY via dotenv, with a clear exit if it is unset. Only .env.example with a placeholder is committed, and .env is in .gitignore.",
+     "level": "Full"
+    },
+    {
+     "name": "README and run steps",
+     "marks": 5,
+     "max_marks": 5,
+     "reason": "Full: the README gives install, env setup and run commands. It also explains the input cap, error behaviour and retries.",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 19.63,
+   "total": 30,
+   "max": 30,
+   "confidence": "low"
+  },
+  {
+   "key": "edge-code-zip-in-zip",
+   "round": 1,
+   "flags": [],
+   "cost": 0,
+   "criteria": [],
+   "rejected": "summariser.zip holds another archive (a zip) instead of your code. Unzip it, zip your project folder once, then upload."
+  },
+  {
+   "key": "sql-no2024",
+   "round": 2,
+   "flags": [],
+   "cost": 0.0517,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 2,
+     "max_marks": 4,
+     "reason": "Partial: Q1, Q2, Q3 and Q5 match the expected output, so 4 of 5 are correct. Q4 differs: East shows 6780 instead of 4970 because the query sums orders from every year, not just 2024.",
+     "level": "Partial"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 1,
+     "max_marks": 2,
+     "reason": "Partial: All joins use the correct keys (orders→customers on customer_id, customers→regions on region_id), and Q3 filters to 2024 correctly. Q4 has no WHERE order_date BETWEEN '2024-01-01' AND '2024-12-31' filter. This criterion explicitly covers date filters: same root cause as Query correctness.",
+     "level": "Partial"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: SUM, COUNT and ROUND(AVG) are used correctly, and the GROUP BY choices are right. Q2 uses HAVING count(*) > 3 correctly. Grouping Q2 by c.customer_id alone is valid in SQLite because the name depends on the id.",
+     "level": "Full"
+    },
+    {
+     "name": "Readability",
+     "marks": 1.5,
+     "max_marks": 2,
+     "reason": "Partial: Q1, Q3, Q4 and Q5 use clear aliases and one clause per line. Q2 is written as a single lowercase line with an unqualified customer_name, which breaks the otherwise consistent style. No query has comments.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 16.94,
+   "total": 6.5,
+   "max": 10,
+   "confidence": "high"
+  },
+  {
+   "key": "excel-typed",
+   "round": 2,
+   "flags": [],
+   "cost": 0.1017,
+   "criteria": [
+    {
+     "name": "Data cleaning",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: The Data sheet holds 213 orders, which matches the expected de-duplicated count. Every KPI and SUMIFS range points at Data!A2:F214, so all KPIs use the cleaned data.",
+     "level": "Full"
+    },
+    {
+     "name": "Formulas",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: All five KPIs are formulas that reference the data, and all five match the expected values. Total revenue (11585000), orders (213), AOV (54389.67), top product (Laptop) and top region (East) are all verified ✓. The typed grid cell Calc!D12 is marked under Revenue summary, not here.",
+     "level": "Full"
+    },
+    {
+     "name": "Revenue summary",
+     "marks": 3,
+     "max_marks": 4,
+     "reason": "Partial: The SUMIFS grid of 4 regions × 12 months is complete, and its grand total of 11585000 matches. One mark is lost because Calc!D12 (East, 2024-11) is a typed number where every other cell is a SUMIFS formula, so it will not update if the data changes.",
+     "level": "Partial"
+    },
+    {
+     "name": "Charts and layout",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: There are two titled charts, the 'Monthly revenue 2024' line and the 'Revenue by region' bar, each with both axis titles. Both plot the formula-driven summary ranges. The Dashboard is compact, though its KPI block lists only four of the five KPIs (no top region).",
+     "level": "Full"
+    },
+    {
+     "name": "Insights",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: The three insights are specific and match the numbers. East is the top region (3377900), 2024-05 is the highest month (1436000), and Laptops are about 54% of revenue (6255950 / 11585000).",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 31.32,
+   "total": 19,
+   "max": 20,
+   "confidence": "high"
+  },
+  {
+   "key": "nb-mid",
+   "round": 2,
+   "flags": [],
+   "cost": 0.0596,
+   "criteria": [
+    {
+     "name": "EDA",
+     "marks": 1.5,
+     "max_marks": 6,
+     "reason": "Partial: you print the shape and the churn rate (26.4%), but there are no distributions of tenure or charges, no churn-by-contract breakdown, no plots and no interpretation.",
+     "level": "Partial"
+    },
+    {
+     "name": "Feature preparation",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: categoricals are one-hot encoded, customer_id is dropped and the split is stratified with a fixed random_state. The median imputer and scaler are fitted on the training set only and then applied to the test set. One-hot encoding before the split is stateless, so it does not leak.",
+     "level": "Full"
+    },
+    {
+     "name": "Modelling and validation",
+     "marks": 2,
+     "max_marks": 8,
+     "reason": "Partial: only logistic regression is trained, with a single train/test split. There is no tree-based model and no 5-fold cross-validation, so no model comparison is possible. This falls short of the Partial anchor because both requirements are missing.",
+     "level": "Partial"
+    },
+    {
+     "name": "Evaluation",
+     "marks": 3,
+     "max_marks": 6,
+     "reason": "Partial: you report test ROC-AUC 0.812 and churn-class recall 0.411 alongside accuracy, but precision and the confusion matrix are missing. The markdown calls the model usable for finding churners without noting that it misses about 59% of them at the 0.5 threshold, which is a misreading of the recall.",
+     "level": "Partial"
+    },
+    {
+     "name": "Conclusion",
+     "marks": 1,
+     "max_marks": 4,
+     "reason": "Partial: the one-line conclusion cites ROC-AUC above 0.8. It does not compare models or justify a choice, and it names no churn drivers.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 21,
+   "total": 13.5,
+   "max": 30,
+   "confidence": "high"
+  },
+  {
+   "key": "fsd-lite",
+   "round": 2,
+   "flags": [],
+   "cost": 0.1114,
+   "criteria": [
+    {
+     "name": "Authentication",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: Passwords are hashed with bcrypt and checked with bcrypt.compare. Login returns a 7-day JWT signed with a secret from the environment, and the server refuses to start without that secret. Every /api/todos route sits behind requireAuth, which returns 401 for a missing or invalid token.",
+     "level": "Full"
+    },
+    {
+     "name": "CRUD and REST design",
+     "marks": 9,
+     "max_marks": 10,
+     "reason": "Partial: GET, POST, PATCH /:id and DELETE /:id are all scoped by user_id. They return sensible status codes: 201 on create, 404 when the task is not found or not yours, 204 on delete. One mark lost because the client can only toggle status; there is no way to edit a task's title or due date from the UI, although the PATCH endpoint supports it.",
+     "level": "Partial"
+    },
+    {
+     "name": "Validation and errors",
+     "marks": 3.5,
+     "max_marks": 6,
+     "reason": "Partial: Auth input is validated (email regex, password of at least 8 characters, 400 and 409 responses), and the client shows API errors plus loading and busy states. The task POST and PATCH routes validate nothing: the DATE regex in validate.js is never used. A missing title or an invalid status breaks a database constraint and throws, and with no try/catch or error middleware this becomes a generic 500 rather than a clear 400.",
+     "level": "Partial"
+    },
+    {
+     "name": "Code structure",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: The client and server are cleanly split, and the server is organised into routes, middleware, db and validate modules. The client has a single api.js wrapper. There are no hardcoded secrets: .env and *.db are gitignored and an .env.example is provided.",
+     "level": "Full"
+    },
+    {
+     "name": "README and run steps",
+     "marks": 3,
+     "max_marks": 8,
+     "reason": "Partial: The README says to install packages in both folders and run npm run dev. It does not tell the reader to copy .env.example to .env and set JWT_SECRET, and without that the server exits on start. It also does not mention that two terminals are needed, and there is no API overview of the endpoints.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 33.82,
+   "total": 31.5,
+   "max": 40,
+   "confidence": "high"
+  },
+  {
+   "key": "edge-sql-alt-correct",
+   "round": 2,
+   "flags": [],
+   "cost": 0.05,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: all five queries returned output matching the expected results when run, including the required row order for Q4 and Q5.",
+     "level": "Full"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: joins use the correct keys (customer_id via USING in Q1, region_id and customer_id in Q4). The 2024 filters are valid alternatives to the reference BETWEEN: substr(order_date,1,4)='2024' in Q3 and LIKE '2024-%' in Q4 both select exactly the 2024 ISO dates.",
+     "level": "Full"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: every aggregation is right. Q1 aggregates in a CTE before attaching names. Q2 filters COUNT in an outer query, which is equivalent to HAVING. Q4 groups by region_id and region_name. Q5 uses a correlated SUM subquery that correctly computes lifetime revenue per customer.",
+     "level": "Full"
+    },
+    {
+     "name": "Readability",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: every query has a header comment explaining its approach. Aliases are consistent (o, c, r, rr), and the layout is clean, with output columns named exactly as asked.",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 15.32,
+   "total": 10,
+   "max": 10,
+   "confidence": "high"
+  },
+  {
+   "key": "edge-dash-blurred",
+   "round": 2,
+   "flags": [
+    "unreadable",
+    "ai_code_disagree"
+   ],
+   "cost": 0.0989,
+   "criteria": [
+    {
+     "name": "Choice of visuals",
+     "marks": 5,
+     "max_marks": 5,
+     "reason": "Full: The chart types are clear even in the blurred image. The monthly trend is a line, region and product comparisons are bars (product sorted horizontally), and the extra visual is a 5-slice donut for product share, which reads easily. The donut repeats the product split; a different fourth visual would add more information.",
+     "level": "Full"
+    },
+    {
+     "name": "Accuracy",
+     "marks": 2.5,
+     "max_marks": 5,
+     "reason": "Partial: All five KPI cards are present, but the screenshot is too blurred to read their values, chart labels or data labels, so none can be confirmed against the expected figures (e.g. 213 orders after removing duplicates). Unreadable values cannot be credited as correct. The tallest region bar and the longest product bar are consistent with East and Laptop, but this cannot be verified.",
+     "level": "Partial"
+    },
+    {
+     "name": "Layout and readability",
+     "marks": 2.5,
+     "max_marks": 5,
+     "reason": "Partial: The layout is tidy (KPI row on top, a 2x2 grid of charts), and every chart appears to have a title and axis titles. However, the uploaded screenshot is so blurred that no title, axis label, tick value or legend text can be read, so the dashboard as submitted is not readable.",
+     "level": "Partial"
+    },
+    {
+     "name": "Insights",
+     "marks": 0,
+     "max_marks": 5,
+     "reason": "Missing: No insights were written. There is no text box on the dashboard and the insights field is empty.",
+     "level": "Missing"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 35.39,
+   "total": 10,
+   "max": 20,
+   "confidence": "low"
+  },
+  {
+   "key": "sql-no2024",
+   "round": 3,
+   "flags": [],
+   "cost": 0.0506,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 2,
+     "max_marks": 4,
+     "reason": "Partial: Q1, Q2, Q3 and Q5 match the expected output, but Q4 does not. East shows 6780 instead of 4970 because the query sums all years, not just 2024.",
+     "level": "Partial"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 1,
+     "max_marks": 2,
+     "reason": "Partial: all join keys are correct, and Q3 has the right 2024 date filter. Q4 has no WHERE order_date BETWEEN '2024-01-01' AND '2024-12-31' filter. This is the same root cause as Query correctness, deducted here because this criterion explicitly covers date filters.",
+     "level": "Partial"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: SUM, COUNT and ROUND(AVG()) are used correctly, and GROUP BY uses the right keys. Q2 correctly uses HAVING count(*) > 3, and Q5 groups by customer_id and ORDER BY ... LIMIT 3.",
+     "level": "Full"
+    },
+    {
+     "name": "Readability",
+     "marks": 1.5,
+     "max_marks": 2,
+     "reason": "Partial: Q1, Q3, Q4 and Q5 use clear aliases (o, c, r) and one clause per line. Q2 is a single lowercase line with an unqualified customer_name. There are no comments anywhere.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 18.74,
+   "total": 6.5,
+   "max": 10,
+   "confidence": "high"
+  },
+  {
+   "key": "excel-typed",
+   "round": 3,
+   "flags": [],
+   "cost": 0.0983,
+   "criteria": [
+    {
+     "name": "Data cleaning",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: The Data sheet holds 213 orders, which matches the expected count after removing the 6 duplicates. Every KPI reads from the cleaned range Data!A2:F214.",
+     "level": "Full"
+    },
+    {
+     "name": "Formulas",
+     "marks": 5.5,
+     "max_marks": 6,
+     "reason": "Partial: All five KPIs are correct formulas, including INDEX/MATCH lookups for the top product and top region. Half a mark is lost because Total revenue (=SUM(B14:E14)) depends on the typed value in Calc!D12, so it would not update if the data changed. This is the same root cause as Revenue summary, deducted here because this criterion explicitly asks for no typed numbers.",
+     "level": "Partial"
+    },
+    {
+     "name": "Revenue summary",
+     "marks": 3,
+     "max_marks": 4,
+     "reason": "Partial: The SUMIFS grid covers all 4 regions and 12 months, with row and column totals that reconcile to 11,585,000. One cell, Calc!D12 (East, 2024-11), is a typed number instead of the SUMIFS formula used in the rest of the column, so the grid is not fully formula-driven.",
+     "level": "Partial"
+    },
+    {
+     "name": "Charts and layout",
+     "marks": 3.5,
+     "max_marks": 4,
+     "reason": "Partial: There are two titled charts, the 'Monthly revenue 2024' line and the 'Revenue by region' bar, each with both axis titles, plotting the Calc grid. Half a mark is lost because the Dashboard KPI block omits Top region and is stacked as a vertical list rather than a KPI row.",
+     "level": "Partial"
+    },
+    {
+     "name": "Insights",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: The three insights are specific and match the numbers. East is the top region (3,377,900), 2024-05 is the highest month (1,436,000) and Laptops are about 54% of revenue (6,255,950 / 11,585,000).",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 30,
+   "total": 18,
+   "max": 20,
+   "confidence": "high"
+  },
+  {
+   "key": "nb-mid",
+   "round": 3,
+   "flags": [
+    "partial_match"
+   ],
+   "cost": 0.0631,
+   "criteria": [
+    {
+     "name": "EDA",
+     "marks": 1.5,
+     "max_marks": 6,
+     "reason": "Partial: Only the shape and the churn rate (26.4%) are printed. There are no plots or numbers for the tenure and charge distributions, no churn-by-contract breakdown and no interpretation, which matches the EDA ⚠ check.",
+     "level": "Partial"
+    },
+    {
+     "name": "Feature preparation",
+     "marks": 6,
+     "max_marks": 6,
+     "reason": "Full: Categoricals are one-hot encoded and the split is stratified with a fixed random_state. The median imputer and scaler are fitted on the training data only and then applied to the test set, so the preparation is leak-free.",
+     "level": "Full"
+    },
+    {
+     "name": "Modelling and validation",
+     "marks": 3,
+     "max_marks": 8,
+     "reason": "Partial: Only a logistic regression is trained, on a single train/test split. The required tree-based model and the 5-fold cross-validation comparison are both missing, so this sits below the 'one model, or no CV' anchor.",
+     "level": "Partial"
+    },
+    {
+     "name": "Evaluation",
+     "marks": 3,
+     "max_marks": 6,
+     "reason": "Partial: ROC-AUC (0.812) and churn-class recall (0.411) are reported, which suits an imbalanced target. Precision and a confusion matrix are missing. The reading is also off: calling the model usable to find churners ignores that recall 0.411 means it misses about 59% of churners at the 0.5 threshold.",
+     "level": "Partial"
+    },
+    {
+     "name": "Conclusion",
+     "marks": 1,
+     "max_marks": 4,
+     "reason": "Partial: The single sentence cites the ROC-AUC. It gives no model choice backed by a comparison and names none of the top 3 churn drivers (for example, from coefficients).",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 22.55,
+   "total": 14.5,
+   "max": 30,
+   "confidence": "medium"
+  },
+  {
+   "key": "fsd-lite",
+   "round": 3,
+   "flags": [],
+   "cost": 0.1051,
+   "criteria": [
+    {
+     "name": "Authentication",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: Passwords are hashed with bcrypt and compared on login. JWTs are signed with an env secret, and the server refuses to start without one. requireAuth guards every /api/todos route and returns 401 for a missing or invalid token. Login returns a generic 'Wrong email or password' message, so it does not reveal which emails exist.",
+     "level": "Full"
+    },
+    {
+     "name": "CRUD and REST design",
+     "marks": 9,
+     "max_marks": 10,
+     "reason": "Partial: GET/POST/PATCH/DELETE on /api/todos are all scoped by user_id and use sensible codes (201 on create, 204 on delete, 404 for another user's or a missing task). One mark lost because the client can only toggle status: there is no way in the UI to edit a task's title or due date, although the PATCH route supports it.",
+     "level": "Partial"
+    },
+    {
+     "name": "Validation and errors",
+     "marks": 3,
+     "max_marks": 6,
+     "reason": "Partial: Register and login validate email and password length and return 400/409, and the client shows API errors in role=alert messages. Task routes do no server-side validation: the DATE regex in validate.js is never used. A missing title or an invalid status hits the NOT NULL/CHECK constraint, and because there is no error-handling middleware this returns a 500 instead of a 400.",
+     "level": "Partial"
+    },
+    {
+     "name": "Code structure",
+     "marks": 8,
+     "max_marks": 8,
+     "reason": "Full: The client and server are clearly split, and the server is organised into routes, middleware, db and validate modules. Secrets come from .env, which is gitignored, and a .env.example is provided. The client keeps API calls in a single api.js helper.",
+     "level": "Full"
+    },
+    {
+     "name": "README and run steps",
+     "marks": 3,
+     "max_marks": 8,
+     "reason": "Partial: The README says to install and run `npm run dev`, but it never tells the reader to copy .env.example to .env. Without that step the server exits on start because JWT_SECRET is missing. It also gives no ports and no API overview of the endpoints, so the static check's ✓ for run steps overstates how complete the setup is.",
+     "level": "Partial"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 38,
+   "total": 31,
+   "max": 40,
+   "confidence": "high"
+  },
+  {
+   "key": "edge-sql-alt-correct",
+   "round": 3,
+   "flags": [],
+   "cost": 0.0511,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 4,
+     "max_marks": 4,
+     "reason": "Full: all five query outputs match the expected results when run, including the required row order for Q4 and Q5.",
+     "level": "Full"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: every join uses the correct key (USING (customer_id) in Q1, region_id and customer_id in Q4). The 2024 filters are correct. substr(order_date,1,4)='2024' in Q3 and LIKE '2024-%' in Q4 are valid alternatives to BETWEEN on ISO dates.",
+     "level": "Full"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: the aggregations are all correct. Q1 sums in a CTE before joining names. Q2 groups by customer_id and filters the count in an outer query, which is equivalent to HAVING. Q5's correlated SUM subquery gives the correct lifetime totals.",
+     "level": "Full"
+    },
+    {
+     "name": "Readability",
+     "marks": 2,
+     "max_marks": 2,
+     "reason": "Full: every query has a header comment explaining its approach. Table aliases (o, c, r, rr) are used consistently, and clauses sit on separate, indented lines.",
+     "level": "Full"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 15.81,
+   "total": 10,
+   "max": 10,
+   "confidence": "high"
+  },
+  {
+   "key": "edge-dash-blurred",
+   "round": 3,
+   "flags": [
+    "unreadable"
+   ],
+   "cost": 0.0887,
+   "criteria": [
+    {
+     "name": "Choice of visuals",
+     "marks": 5,
+     "max_marks": 5,
+     "reason": "Full: The chart types suit their data. The monthly trend is a line chart, region and product comparisons are bar charts, and the product share is a donut with about five slices. The chart shapes are visible even though the text is blurred.",
+     "level": "Full"
+    },
+    {
+     "name": "Accuracy",
+     "marks": 0,
+     "max_marks": 5,
+     "reason": "Missing: None of the KPI values or chart numbers can be read in the submitted screenshot, so none can be checked against the expected values (213 orders, ₹1,15,85,000 revenue, Laptop, East). Values that cannot be read cannot be credited, so please re-upload a sharp screenshot or PDF export for faculty review.",
+     "level": "Missing"
+    },
+    {
+     "name": "Layout and readability",
+     "marks": 2.5,
+     "max_marks": 5,
+     "reason": "Partial: The layout is tidy, with a KPI row above a 2x2 chart grid, and every chart appears to have a title and axis titles. However, none of the titles, axis labels or donut labels can be read in the uploaded image, so clear labelling cannot be confirmed.",
+     "level": "Partial"
+    },
+    {
+     "name": "Insights",
+     "marks": 0,
+     "max_marks": 5,
+     "reason": "Missing: No insights were written. The submission states '(none written)' and the dashboard has no visible insight text box.",
+     "level": "Missing"
+    }
+   ],
+   "status": "ai_draft_ready",
+   "seconds": 33.44,
+   "total": 7.5,
+   "max": 20,
+   "confidence": "low"
+  }
+ ]
+}

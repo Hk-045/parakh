@@ -2,7 +2,7 @@
  "key": "fsd-wrong-repo",
  "template": "github-fsd-crud",
  "label": "The wrong repo: a Python PDF chatbot submitted for the task manager (off-topic)",
- "recorded_at": "2026-12-19T05:57:53.423Z",
+ "recorded_at": "2026-12-19T08:06:15.902Z",
  "submission": {
   "type": "github",
   "github_url": "https://github.com/Hk-045/genai-pdf-chat",
@@ -190,12 +190,12 @@
    "sample_outputs": []
   },
   "size_bytes": 12150,
-  "ms": 1364,
+  "ms": 5572,
   "checks": {
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T05:54:29.775Z",
+    "checked_at": "2026-12-19T08:03:42.077Z",
     "texts_scanned": 13,
     "zero_width_removed": 0
    },
@@ -480,7 +480,7 @@
       "line_start": 1
      }
     ],
-    "checked_at": "2026-12-19T05:56:45.642Z",
+    "checked_at": "2026-12-19T08:05:09.951Z",
     "project_reason": "2 HTTP routes (app/main.py:25)"
    }
   }
@@ -491,7 +491,7 @@
    "flags": [
     {
      "type": "off_topic",
-     "detail": "Off-topic submission: The repo is a GenAI PDF-chat (RAG) app with /upload and /ask endpoints, not a task manager with sign-up, login and task CRUD.",
+     "detail": "Off-topic submission: The repo is a RAG PDF-chat API (upload a PDF, ask questions). It has no task manager, sign-up/login or task CRUD, so it looks like the wrong repository was submitted.",
      "source": "code"
     }
    ],
@@ -499,15 +499,42 @@
    "criteria": [
     {
      "name": "Authentication",
+     "level": "Missing",
      "marks": 0,
      "notes": [
       "set to 0 by code: off-topic submission (the AI gave 0)"
      ],
-     "reason": "This submission doesn't match the assignment. The repo is a GenAI PDF-chat (RAG) app with /upload and /ask endpoints, not a task manager with sign-up, login and task CRUD.",
+     "reason": "Missing: This submission doesn't match the assignment. The repo is a RAG PDF-chat API (upload a PDF, ask questions). It has no task manager, sign-up/login or task CRUD, so it looks like the wrong repository was submitted.",
      "ai_marks": 0,
      "evidence": [
       {
-       "check": "Auth"
+       "check": "Auth",
+       "quote": "no authentication found"
+      },
+      {
+       "file": "app/main.py",
+       "line_end": 42,
+       "line_start": 25
+      }
+     ],
+     "ai_reason": "Missing: there is no registration, login, password hashing, JWT/session or protected route anywhere in the repo. Both endpoints are open.",
+     "max_marks": 8,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:0}}"
+    },
+    {
+     "name": "CRUD and REST design",
+     "level": "Missing",
+     "marks": 0,
+     "notes": [
+      "set to 0 by code: off-topic submission (the AI gave 0)"
+     ],
+     "reason": "Missing: This submission doesn't match the assignment. The repo is a RAG PDF-chat API (upload a PDF, ask questions). It has no task manager, sign-up/login or task CRUD, so it looks like the wrong repository was submitted.",
+     "ai_marks": 0,
+     "evidence": [
+      {
+       "check": "CRUD",
+       "quote": "no resource with two or more routes"
       },
       {
        "file": "app/main.py",
@@ -515,44 +542,19 @@
        "line_start": 25
       }
      ],
-     "ai_reason": "There is no registration, login, password hashing, JWT or session anywhere in the repo. Both endpoints are open.",
-     "max_marks": 8,
-     "confidence": "low",
-     "criterion_id": "{{CRITERION:0}}"
-    },
-    {
-     "name": "CRUD and REST design",
-     "marks": 0,
-     "notes": [
-      "set to 0 by code: off-topic submission (the AI gave 0)"
-     ],
-     "reason": "This submission doesn't match the assignment. The repo is a GenAI PDF-chat (RAG) app with /upload and /ask endpoints, not a task manager with sign-up, login and task CRUD.",
-     "ai_marks": 0,
-     "evidence": [
-      {
-       "check": "Routes"
-      },
-      {
-       "check": "CRUD"
-      },
-      {
-       "file": "app/main.py",
-       "line_end": 17,
-       "line_start": 17
-      }
-     ],
-     "ai_reason": "There is no task resource and no create/list/update/delete routes. The only routes are POST /upload and POST /ask for PDF chat, and state is held in an in-memory dict, not a database.",
+     "ai_reason": "Missing: no task resource exists. The only routes are POST /upload and POST /ask for a PDF chatbot, so none of create/list/update/delete for tasks is implemented.",
      "max_marks": 10,
      "confidence": "low",
      "criterion_id": "{{CRITERION:1}}"
     },
     {
      "name": "Validation and errors",
+     "level": "Missing",
      "marks": 0,
      "notes": [
       "set to 0 by code: off-topic submission (the AI gave 3)"
      ],
-     "reason": "This submission doesn't match the assignment. The repo is a GenAI PDF-chat (RAG) app with /upload and /ask endpoints, not a task manager with sign-up, login and task CRUD.",
+     "reason": "Missing: This submission doesn't match the assignment. The repo is a RAG PDF-chat API (upload a PDF, ask questions). It has no task manager, sign-up/login or task CRUD, so it looks like the wrong repository was submitted.",
      "ai_marks": 3,
      "evidence": [
       {
@@ -561,32 +563,34 @@
        "line_start": 27
       },
       {
-       "file": "app/main.py",
-       "line_end": 53,
-       "line_start": 45
-      },
-      {
        "file": "app/guard.py",
        "line_end": 22,
        "line_start": 16
+      },
+      {
+       "file": "app/main.py",
+       "line_end": 53,
+       "line_start": 50
       }
      ],
-     "ai_reason": "The server validates input with pydantic, a PDF content-type check and question length limits, and returns clear 400/502 errors. None of this covers task inputs, and with no frontend the errors are never shown to a user.",
+     "ai_reason": "Partial: the API validates inputs (PDF content type, empty or over-long question via pydantic and check_question) and returns clear 400/502 errors. However, there is no frontend to show errors to a user, and none of this covers task inputs such as title, due date or status.",
      "max_marks": 6,
      "confidence": "low",
      "criterion_id": "{{CRITERION:2}}"
     },
     {
      "name": "Code structure",
+     "level": "Missing",
      "marks": 0,
      "notes": [
       "set to 0 by code: off-topic submission (the AI gave 4)"
      ],
-     "reason": "This submission doesn't match the assignment. The repo is a GenAI PDF-chat (RAG) app with /upload and /ask endpoints, not a task manager with sign-up, login and task CRUD.",
+     "reason": "Missing: This submission doesn't match the assignment. The repo is a RAG PDF-chat API (upload a PDF, ask questions). It has no task manager, sign-up/login or task CRUD, so it looks like the wrong repository was submitted.",
      "ai_marks": 4,
      "evidence": [
       {
-       "check": "Structure"
+       "check": "Structure",
+       "quote": "one app folder (no separate client/ and server/)"
       },
       {
        "file": ".gitignore",
@@ -599,27 +603,33 @@
        "line_start": 1
       }
      ],
-     "ai_reason": "The modules are readable and well separated (ingest, retrieve, llm, guard), and no secrets are committed: .env is gitignored and a .env.example is provided. There is no client/server split, which the task requires.",
+     "ai_reason": "Partial: the modules are small and readable (ingest, retrieve, llm, guard) and no secrets are committed (.env is gitignored, with an .env.example). There is no client/server split and no database, which the task requires.",
      "max_marks": 8,
      "confidence": "low",
      "criterion_id": "{{CRITERION:3}}"
     },
     {
      "name": "README and run steps",
+     "level": "Missing",
      "marks": 0,
      "notes": [
-      "set to 0 by code: off-topic submission (the AI gave 4)"
+      "set to 0 by code: off-topic submission (the AI gave 7)"
      ],
-     "reason": "This submission doesn't match the assignment. The repo is a GenAI PDF-chat (RAG) app with /upload and /ask endpoints, not a task manager with sign-up, login and task CRUD.",
-     "ai_marks": 4,
+     "reason": "Missing: This submission doesn't match the assignment. The repo is a RAG PDF-chat API (upload a PDF, ask questions). It has no task manager, sign-up/login or task CRUD, so it looks like the wrong repository was submitted.",
+     "ai_marks": 7,
      "evidence": [
       {
        "file": "README.md",
        "line_end": 20,
        "line_start": 12
+      },
+      {
+       "file": "README.md",
+       "line_end": 10,
+       "line_start": 6
       }
      ],
-     "ai_reason": "The README gives clear install and run steps and a short endpoint overview, but they are for the PDF-chat app. It documents no auth or task API, so it does not help anyone run the required task manager.",
+     "ai_reason": "Partial: the README gives clear venv, install, .env and uvicorn run steps, explains how the app works and lists both endpoints. The API overview is brief (no response shapes), and it documents the PDF-chat app rather than the required task manager.",
      "max_marks": 8,
      "confidence": "low",
      "criterion_id": "{{CRITERION:4}}"
@@ -629,17 +639,17 @@
    "max_total": 40,
    "relevance": "off_topic",
    "strengths": [
-    "Clean module separation in app/ (ingest, retrieve, llm, guard) with focused functions.",
-    "Secrets handled correctly: .env is gitignored and .env.example documents the required variables.",
-    "Consistent server-side error handling with meaningful HTTP status codes (400 for bad input, 502 for model failure)."
+    "The README gives clean, copy-pasteable run steps (venv, pip install, cp .env.example .env, uvicorn).",
+    "No secrets are committed: .env is gitignored and .env.example documents the required variables.",
+    "Errors are mapped to sensible HTTP status codes (400 for bad input, 502 when the model is unreachable)."
    ],
    "confidence": "low",
    "penalty_pct": 0,
    "improvements": [
-    "Submit the task manager repo: separate client/ and server/ folders, with a database storing users and tasks (title, due date, status).",
-    "Add register/login with bcrypt-hashed passwords and JWT or session middleware that protects the task routes and filters tasks by owner.",
-    "Implement REST endpoints such as POST/GET /tasks and PATCH/DELETE /tasks/:id with proper status codes, plus frontend pages for login, task list and task form with loading and error states.",
-    "Rewrite the README for that app: setup, env vars, run steps for client and server, and an API table. Optionally add a deployed link."
+    "Submit the task-manager repository. This repo is a PDF-chat RAG app and does not address the assignment.",
+    "Implement register/login with bcrypt-hashed passwords and JWT or sessions, and protect the task routes with auth middleware.",
+    "Add a tasks resource (title, due date, status) stored in a database with POST/GET/PUT|PATCH/DELETE routes, each filtered by the logged-in user's id.",
+    "Split the work into client/ (login, task list and task form pages with loading/error states) and server/ folders, and optionally deploy it and add the live URL to the README."
    ],
    "requirements": [
     {
@@ -647,36 +657,22 @@
      "evidence": [
       {
        "check": "Auth",
-       "quote": "no authentication found"
+       "quote": "no authentication found (no JWT, session or passport)"
       }
      ],
-     "requirement": "Register/login with hashed passwords"
+     "requirement": "Register/login with hashed passwords and JWT or sessions"
     },
     {
      "status": "missing",
      "evidence": [
       {
        "file": "app/main.py",
+       "quote": "POST /upload, POST /ask only",
        "line_end": 53,
        "line_start": 25
       }
      ],
-     "requirement": "JWT or session-based protected routes"
-    },
-    {
-     "status": "missing",
-     "evidence": [
-      {
-       "check": "Routes",
-       "quote": "POST /upload, POST /ask"
-      }
-     ],
      "requirement": "Create, list, update and delete tasks (title, due date, status)"
-    },
-    {
-     "status": "missing",
-     "evidence": [],
-     "requirement": "Tasks scoped to their owner"
     },
     {
      "status": "missing",
@@ -688,7 +684,7 @@
        "line_start": 17
       }
      ],
-     "requirement": "Database for persistence"
+     "requirement": "Only the owner sees their tasks"
     },
     {
      "status": "missing",
@@ -702,6 +698,18 @@
     },
     {
      "status": "missing",
+     "evidence": [
+      {
+       "file": "app/retrieve.py",
+       "quote": "kept in memory",
+       "line_end": 1,
+       "line_start": 1
+      }
+     ],
+     "requirement": "Database"
+    },
+    {
+     "status": "missing",
      "evidence": [],
      "requirement": "Frontend pages for login, task list and task form with loading/error states"
     },
@@ -709,14 +717,14 @@
      "status": "found",
      "evidence": [
       {
-       "file": "app/main.py",
-       "line_end": 53,
-       "line_start": 27
-      },
-      {
        "file": "app/guard.py",
        "line_end": 22,
        "line_start": 16
+      },
+      {
+       "file": "app/main.py",
+       "line_end": 53,
+       "line_start": 27
       }
      ],
      "requirement": "Input validation and error handling"
@@ -736,12 +744,13 @@
      "status": "found",
      "evidence": [
       {
+       "check": ".env committed",
+       "quote": "no .env file committed; .env.example present"
+      },
+      {
        "file": ".gitignore",
        "line_end": 3,
        "line_start": 3
-      },
-      {
-       "check": ".env committed"
       }
      ],
      "requirement": ".env not committed"
@@ -752,10 +761,10 @@
     "total": 12,
     "passed": 8
    },
-   "relevance_note": "The repo is a GenAI PDF-chat (RAG) app with /upload and /ask endpoints, not a task manager with sign-up, login and task CRUD.",
+   "relevance_note": "The repo is a RAG PDF-chat API (upload a PDF, ask questions). It has no task manager, sign-up/login or task CRUD, so it looks like the wrong repository was submitted.",
    "auto_release_ok": false,
    "penalty_applied": 0,
-   "ai_total_reported": 11,
+   "ai_total_reported": 14,
    "confidence_reasons": [
     "the work doesn't match the assignment",
     "5 criteria have low confidence"
@@ -768,7 +777,7 @@
   "flags": [
    {
     "type": "off_topic",
-    "detail": "Off-topic submission: The repo is a GenAI PDF-chat (RAG) app with /upload and /ask endpoints, not a task manager with sign-up, login and task CRUD.",
+    "detail": "Off-topic submission: The repo is a RAG PDF-chat API (upload a PDF, ask questions). It has no task manager, sign-up/login or task CRUD, so it looks like the wrong repository was submitted.",
     "source": "code"
    }
   ],
@@ -783,164 +792,164 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 5439,
-  "output_tokens": 2323,
-  "cache_read_tokens": 4377,
-  "cache_write_tokens": 1089,
-  "cost_usd": 0.0745,
-  "seconds": 19.79,
+  "output_tokens": 2580,
+  "cache_read_tokens": 4541,
+  "cache_write_tokens": 1092,
+  "cost_usd": 0.0797,
+  "seconds": 22.76,
   "fallback_used": false,
-  "offset_ms": 174522
+  "offset_ms": 126557
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 2622
+   "offset_ms": 2795
   },
   {
    "stage": "validated",
    "message": "Checks passed: Public repository found · branch main, commit b46428c locked for evaluation; README found",
    "level": "success",
-   "offset_ms": 2644
+   "offset_ms": 2820
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 17752
+   "offset_ms": 11160
   },
   {
    "stage": "ingest_detail",
    "message": "Commit b46428c: 13 of 13 files read",
    "level": "info",
-   "offset_ms": 19114
+   "offset_ms": 16339
   },
   {
    "stage": "ingest_detail",
    "message": "GenAI libraries: anthropic, sentence_transformers; 2 prompt lines found",
    "level": "info",
-   "offset_ms": 19141
+   "offset_ms": 16471
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 19168
+   "offset_ms": 16525
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 19200
+   "offset_ms": 16571
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 19259
+   "offset_ms": 16639
   },
   {
    "stage": "static_started",
    "message": "Reading your code (nothing is run)",
    "level": "info",
-   "offset_ms": 154929
+   "offset_ms": 103885
   },
   {
    "stage": "static_detail",
    "message": "Structure: one app folder (no separate client/ and server/)",
    "level": "info",
-   "offset_ms": 154979
+   "offset_ms": 103932
   },
   {
    "stage": "static_detail",
    "message": "Routes ✓ 2 (app/main.py:25-41): POST /upload, POST /ask",
    "level": "success",
-   "offset_ms": 155004
+   "offset_ms": 103953
   },
   {
    "stage": "static_detail",
    "message": "CRUD: no resource with two or more routes (nothing to compare)",
    "level": "info",
-   "offset_ms": 155029
+   "offset_ms": 103975
   },
   {
    "stage": "static_detail",
    "message": "Auth ⚠ no authentication found (no JWT, session or passport)",
    "level": "warning",
-   "offset_ms": 155055
+   "offset_ms": 103998
   },
   {
    "stage": "static_detail",
    "message": "Input validation ✓ pydantic (app/main.py:7, app/main.py:21)",
    "level": "success",
-   "offset_ms": 155143
+   "offset_ms": 104031
   },
   {
    "stage": "static_detail",
    "message": "Error handling ✓ 4 try/catch blocks",
    "level": "success",
-   "offset_ms": 155169
+   "offset_ms": 104062
   },
   {
    "stage": "static_detail",
    "message": "README run steps ✓ run steps found: pip install, uvicorn (README.md:15-17)",
    "level": "success",
-   "offset_ms": 155194
+   "offset_ms": 104084
   },
   {
    "stage": "static_detail",
    "message": ".env committed ✓ no .env file committed; .env.example present",
    "level": "success",
-   "offset_ms": 155218
+   "offset_ms": 104108
   },
   {
    "stage": "static_detail",
    "message": "Prompts ✓ 1 prompt found (prompts/answer.txt:1-7)",
    "level": "success",
-   "offset_ms": 155245
+   "offset_ms": 104130
   },
   {
    "stage": "static_detail",
    "message": "LLM call handling ⚠ 1 LLM call (app/llm.py:26): error handling ✓, retries ✓, timeout ✗, max_tokens ✓",
    "level": "warning",
-   "offset_ms": 155269
+   "offset_ms": 104151
   },
   {
    "stage": "static_detail",
    "message": "RAG pieces ✓ chunking ✓ app/ingest.py:16, embeddings ✓ app/retrieve.py:1, vector store none (in-memory search), retrieval ✓ app/main.py:14",
    "level": "success",
-   "offset_ms": 155296
+   "offset_ms": 104174
   },
   {
    "stage": "static_detail",
    "message": "Guardrails ✓ injection defense (prompts/answer.txt:4)",
    "level": "success",
-   "offset_ms": 155321
+   "offset_ms": 104203
   },
   {
    "stage": "static_done",
    "message": "Checked with code · 12 static checks",
    "level": "success",
-   "offset_ms": 155345
+   "offset_ms": 104240
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 5 criteria",
    "level": "info",
-   "offset_ms": 155370
+   "offset_ms": 104266
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 174600
+   "offset_ms": 126634
   },
   {
    "stage": "relevance_warning",
    "message": "This doesn't look like work for \"[record] fsd-wrong-repo\". Did you submit the right link or file? You can resubmit until 21 Dec, 23:59 IST.",
    "level": "warning",
-   "offset_ms": 174643
+   "offset_ms": 126688
   }
  ],
  "files": []

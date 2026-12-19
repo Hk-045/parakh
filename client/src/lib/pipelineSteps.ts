@@ -6,7 +6,7 @@ import { istClock } from './deadline'
  * The live pipeline (CLAUDE.md §5 Student, design/Pipeline). Built only from real events and the
  * real status: a step is never shown as done before the server says so.
  */
-export type StepState = 'done' | 'running' | 'waiting' | 'stopped' | 'upcoming'
+export type StepState = 'done' | 'skipped' | 'running' | 'waiting' | 'stopped' | 'upcoming'
 
 export interface Step {
   key: string
@@ -163,12 +163,16 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
     if (defs[i].done) later = true
   }
 
-  // An optional step that has not started is skipped over: the step in progress is the next one.
-  const idx = defs.findIndex((d) => !d.done && !(d.optional && !d.started))
+  // Round 3 P1-8: strictly in order. The step in progress is the first one after the last done step (an optional
+  // step that has not started is passed over); an optional step left behind it never ran, so it reads "Not run".
+  let lastDone = -1
+  defs.forEach((d, i) => d.done && (lastDone = i))
+  const idx = defs.findIndex((d, i) => i > lastDone && !d.done && !(d.optional && !d.started))
   const stopped = status === 'needs_manual_review' || status === 'manual_review'
   const waiting = status === 'ready_for_evaluation'
   const steps: Step[] = defs.map((d, i) => {
     if (d.done) return { key: d.key, label: d.label, state: 'done', at: d.at, detail: d.detail, items: d.items?.length ? d.items : undefined }
+    if (i < idx || idx === -1) return { key: d.key, label: d.label, state: 'skipped', detail: /^Not run/.test(d.hint) ? d.hint : 'Not run for this submission' }
     if (i !== idx) return { key: d.key, label: d.label, state: 'upcoming', detail: d.hint }
     if (stopped)
       return {

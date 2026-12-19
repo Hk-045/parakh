@@ -1,4 +1,4 @@
-import { Check, Clock3, TriangleAlert } from 'lucide-react'
+import { Check, Clock3, Minus, TriangleAlert } from 'lucide-react'
 import { clock, type Step } from '@/lib/pipeline'
 import { cn } from '@/lib/utils'
 
@@ -8,7 +8,7 @@ export default function PipelineTimeline({ steps, mini = false }: { steps: Step[
     <ol className="flex flex-col" aria-label="Evaluation steps">
       {steps.map((s, i) => {
         const last = i === steps.length - 1
-        const dim = s.state === 'upcoming'
+        const dim = s.state === 'upcoming' || s.state === 'skipped'
         return (
           <li key={s.key} className={cn('flex', mini ? 'gap-2.5' : 'gap-4')} aria-current={s.state === 'running' || s.state === 'waiting' ? 'step' : undefined}>
             <div className="flex flex-col items-center pt-0.5">
@@ -44,7 +44,7 @@ export default function PipelineTimeline({ steps, mini = false }: { steps: Step[
   )
 }
 
-const STATE_TEXT: Record<Step['state'], string> = { done: 'done', running: 'in progress', waiting: 'waiting', stopped: 'stopped', upcoming: 'not started' }
+const STATE_TEXT: Record<Step['state'], string> = { done: 'done', skipped: 'not run', running: 'in progress', waiting: 'waiting', stopped: 'stopped', upcoming: 'not started' }
 
 function Dot({ state, mini }: { state: Step['state']; mini: boolean }) {
   const size = mini ? 'size-5' : 'size-6'
@@ -73,6 +73,13 @@ function Dot({ state, mini }: { state: Step['state']; mini: boolean }) {
     return (
       <span className={cn(size, 'flex shrink-0 items-center justify-center rounded-full bg-status-warning-bg text-status-warning-fg')}>
         <TriangleAlert className={mini ? 'size-3' : 'size-3.5'} />
+      </span>
+    )
+  }
+  if (state === 'skipped') {
+    return (
+      <span className={cn(size, 'flex shrink-0 items-center justify-center rounded-full bg-status-neutral-bg text-status-neutral-fg')}>
+        <Minus className={mini ? 'size-3' : 'size-3.5'} strokeWidth={3} />
       </span>
     )
   }

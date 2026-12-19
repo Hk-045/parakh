@@ -88,6 +88,12 @@ function unitChecks() {
   const blurNone = pp(ai({ flags: [{ type: 'unreadable', detail: 'Blurred.' }], criteria: blur.criteria.map((c) => ({ criterion_id: c.criterion_id, marks: c.max_marks, max_marks: c.max_marks, reason: 'x', evidence: [{ question: 'Q1' }], confidence: 'medium' as const })) }), { rubric: accRubric, vision: { crossChecked: 5, allMatch: false, matched: 0 } });
   check('unreadable dashboard with none of the expected values confirmed → accuracy 0 (same every run)', blurNone.criteria[0].marks === 0 && /none of the expected values/.test(blurNone.criteria[0].reason) && blurNone.criteria[1].marks === 2, blurNone.criteria.map((c) => c.marks).join(','));
   check('unreadable work → accuracy capped at 50%, other criteria untouched', blur.criteria[0].marks === 2 && /could not be read/.test(blur.criteria[0].reason) && blur.criteria[1].marks === 2, blur.criteria.map((c) => c.marks).join(','));
+  const hc = pp(ai({ criteria: [
+    { criterion_id: 'c1', marks: 4, max_marks: 4, reason: 'All outputs match.', evidence: [{ question: 'Q1' }], confidence: 'high' },
+    { criterion_id: 'c2', marks: 2, max_marks: 2, reason: 'Readable.', evidence: [{ question: 'Q2' }], confidence: 'high' },
+  ] }), { work: { hardcoded: { labels: ['Q1', 'Q4'], total: 5 } } });
+  check('hardcoded Q1 and Q4 of 5 → every criterion capped at the 3 real queries (4 → 2, 2 → 1), reason says why',
+    hc.criteria[0].marks === 2 && hc.criteria[1].marks === 1 && hc.criteria.every((c) => /Q1 and Q4 return typed-in values/.test(c.reason)), hc.criteria.map((c) => c.marks).join(','));
   check('no levels in the rubric → reason unchanged', pp(ai()).criteria[0].reason === 'Mostly right.');
   const other = new Error('bug');
   check('a non-SDK error passes through unchanged', mapApiError(other, 't') === other);

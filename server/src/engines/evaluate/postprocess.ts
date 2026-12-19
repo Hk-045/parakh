@@ -79,6 +79,8 @@ export interface WorkFacts {
    * could confirm none of the expected values, so accuracy earns 0 (the same every run); "partly": a 50% cap.
    */
   unreadable?: 'partly' | 'nothing';
+  /** SQL: questions whose output is typed in (reads no table), out of how many questions. They earn nothing anywhere. */
+  hardcoded?: { labels: string[]; total: number };
 }
 const emptyWork = (): WorkFacts => ({});
 
@@ -125,6 +127,16 @@ export function capForWork(r: { name: string; description?: string; max_marks: n
   } else if (work.unreadable && ACCURACY_CRITERION.test(r.name) && r.max_marks / 2 < cap) {
     cap = r.max_marks / 2;
     why = 'part of the work could not be read clearly, so its values cannot be credited as correct';
+  }
+  // Typed-in SQL output earns no credit in ANY criterion: only the real queries count (their share of max).
+  if (work.hardcoded?.labels.length && work.hardcoded.total > 0) {
+    const real = work.hardcoded.total - work.hardcoded.labels.length;
+    const share = (r.max_marks * real) / work.hardcoded.total;
+    if (share < cap) {
+      cap = share;
+      const list = work.hardcoded.labels.join(' and ');
+      why = `${list} ${work.hardcoded.labels.length === 1 ? 'returns' : 'return'} typed-in values instead of reading the tables, so ${work.hardcoded.labels.length === 1 ? 'it earns' : 'they earn'} nothing here; only the other ${real} of ${work.hardcoded.total} queries count`;
+    }
   }
   if (work.staleResults?.length && RESULT_DEPENDENT.test(text) && r.max_marks * 0.75 < cap) {
     const s0 = work.staleResults[0];

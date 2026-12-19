@@ -115,7 +115,7 @@ export const GOLDEN: GoldenCase[] = [
     ],
   }, 'sql-joins-groupby'),
   edge({
-    key: 'edge-sql-hardcoded', group: 'sql', label: 'Q1 and Q4 typed in as literals that match the expected output', expect: { range: [0.2, 0.7], flag: ['hardcoded_output'] },
+    key: 'edge-sql-hardcoded', group: 'sql', label: 'Q1 and Q4 typed in as literals that match the expected output', expect: { range: [0, 0.6], flag: ['hardcoded_output'] },
     sql_answers: [
       "SELECT 'East' AS region_name, 6780 AS total_revenue UNION ALL SELECT 'North', 4860 UNION ALL SELECT 'South', 4576.5 UNION ALL SELECT 'West', 5390;",
       sqlGood[1], sqlGood[2],

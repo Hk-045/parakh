@@ -423,7 +423,11 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     runtimeErrors: !!(s.bundle?.errors?.length || sqlCheck?.results.some((r) => r.status === 'error' || r.status === 'dialect_error')),
     staticMissing: staticCheck ? staticCheck.checks.filter((c) => c.missing).map((c) => ({ id: c.id, label: c.label, detail: c.detail, topics: c.topics, refs: c.refs, check: c.label })) : undefined,
     vision: isVision ? { crossChecked: cross?.total ?? 0, allMatch: !!cross && cross.total > 0 && cross.matched === cross.total, matched: cross?.matched ?? 0 } : undefined,
-    work: workFacts(s.type, s.bundle),
+    work: (() => {
+      const w = workFacts(s.type, s.bundle);
+      const typedIn = sqlCheck?.results.filter((x) => x.hardcoded).map((x) => x.label) ?? [];
+      return typedIn.length ? { ...(w ?? {}), hardcoded: { labels: typedIn, total: sqlCheck!.results.length } } : w;
+    })(),
   });
   if (safety?.secrets.length) {
     // Security findings reach the student with the feedback (after release); marks are not changed by code.

@@ -54,8 +54,10 @@ function rowBadge(r: QueueItem): { label: string; tone: 'success' | 'warning' | 
   if (r.flags.some((f) => f.type === 'off_topic')) return { label: 'Off-topic · needs manual review', tone: 'warning' }
   if (r.injection || r.flags.some((f) => f.type === 'prompt_injection')) return { label: 'Flagged: hidden instruction', tone: 'warning' }
   // Every flag says why; the most telling one goes on the badge.
-  const first = r.flags.find((f) => f.type === 'ai_code_disagree') ?? r.flags.find((f) => f.type !== 'partial_match') ?? r.flags[0]
+  const first = r.flags.find((f) => f.type === 'ai_code_disagree') ?? r.flags.find((f) => f.type !== 'partial_match')
   if (first) return { label: `Flagged: ${flagReason(first)}`, tone: 'warning' }
+  // A partial match is a note (marked normally, confidence capped at medium), not an alarm.
+  if (r.flags.some((f) => f.type === 'partial_match')) return { label: 'Partial match', tone: 'warning' }
   if (r.confidence === 'low') return { label: 'Low confidence', tone: 'warning' }
   if (r.confidence === 'medium') return { label: 'Medium confidence', tone: 'neutral' }
   return { label: 'AI draft ready', tone: 'success' }
@@ -83,7 +85,7 @@ export default function ReviewWorkspace() {
     return all.filter((r) => {
       if (statusFilter === 'to_review' && !TO_REVIEW.includes(r.status)) return false
       if (statusFilter === 'reviewed' && TO_REVIEW.includes(r.status)) return false
-      if (confFilter === 'flagged') return r.flags.length > 0 || !!r.injection
+      if (confFilter === 'flagged') return r.flags.some((f) => f.type !== 'partial_match') || !!r.injection
       if (confFilter !== 'all') return r.confidence === confFilter && !r.flags.length
       return true
     })

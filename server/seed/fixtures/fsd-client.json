@@ -1,0 +1,688 @@
+{
+ "key": "fsd-client",
+ "template": "github-fsd-crud",
+ "label": "Only the client folder: no server, no README",
+ "recorded_at": "2026-12-19T04:17:22.213Z",
+ "submission": {
+  "type": "github",
+  "github_url": "https://github.com/Hk-045/fsd-todo-app/tree/main/client",
+  "deployed_url": null,
+  "commit_sha": "c1cbf6bc295bd0e479837f895aeab371bba40750",
+  "file_paths": [],
+  "text_answer": null,
+  "sql_answers": null,
+  "insights_text": null,
+  "sample_outputs": null,
+  "checks": [
+   {
+    "text": "Public repository found · branch main, commit c1cbf6b locked for evaluation",
+    "level": "ok"
+   },
+   {
+    "text": "No README found. Add one with what the app does and how to run it; it is part of the marks.",
+    "level": "warning"
+   }
+  ],
+  "status": "ai_draft_ready",
+  "manual_review_reason": null
+ },
+ "bundle": {
+  "type": "github",
+  "bundle": {
+   "kind": "repo",
+   "repo": {
+    "url": "https://github.com/Hk-045/fsd-todo-app/tree/main/client",
+    "name": "fsd-todo-app",
+    "owner": "Hk-045",
+    "branch": "main",
+    "subfolder": "client",
+    "commit_sha": "c1cbf6bc295bd0e479837f895aeab371bba40750"
+   },
+   "tree": {
+    "languages": {
+     "HTML": 1,
+     "JavaScript": 6
+    },
+    "top_level": [
+     "index.html",
+     "package.json",
+     "src/",
+     "vite.config.js"
+    ],
+    "truncated": false,
+    "total_files": 8
+   },
+   "facts": {
+    "has_tests": false,
+    "manifests": [
+     "package.json"
+    ],
+    "has_readme": false,
+    "has_env_example": false,
+    "client_server_split": false,
+    "env_files_committed": []
+   },
+   "files": [
+    {
+     "path": "package.json",
+     "bytes": 268,
+     "lines": 8,
+     "numbered": "1| {\n2|   \"name\": \"todo-client\",\n3|   \"version\": \"1.0.0\",\n4|   \"type\": \"module\",\n5|   \"scripts\": { \"dev\": \"vite\", \"build\": \"vite build\" },\n6|   \"dependencies\": { \"react\": \"^18.3.1\", \"react-dom\": \"^18.3.1\" },\n7|   \"devDependencies\": { \"@vitejs/plugin-react\": \"^4.3.1\", \"vite\": \"^5.4.8\" }\n8| }",
+     "truncated": false
+    },
+    {
+     "path": "src/App.jsx",
+     "bytes": 404,
+     "lines": 10,
+     "numbered": " 1| import { useState } from 'react';\n 2| import { getToken, setToken } from './api.js';\n 3| import Login from './pages/Login.jsx';\n 4| import Todos from './pages/Todos.jsx';\n 5| \n 6| export default function App() {\n 7|   const [loggedIn, setLoggedIn] = useState(Boolean(getToken()));\n 8|   if (!loggedIn) return <Login onDone={() => setLoggedIn(true)} />;\n 9|   return <Todos onLogout={() => { setToken(null); setLoggedIn(false); }} />;\n10| }",
+     "truncated": false
+    },
+    {
+     "path": "src/main.jsx",
+     "bytes": 165,
+     "lines": 5,
+     "numbered": "1| import React from 'react';\n2| import { createRoot } from 'react-dom/client';\n3| import App from './App.jsx';\n4| \n5| createRoot(document.getElementById('root')).render(<App />);",
+     "truncated": false
+    },
+    {
+     "path": "vite.config.js",
+     "bytes": 189,
+     "lines": 4,
+     "numbered": "1| import { defineConfig } from 'vite';\n2| import react from '@vitejs/plugin-react';\n3| \n4| export default defineConfig({ plugins: [react()], server: { proxy: { '/api': 'http://localhost:4000' } } });",
+     "truncated": false
+    },
+    {
+     "path": "src/api.js",
+     "bytes": 689,
+     "lines": 15,
+     "numbered": " 1| const TOKEN_KEY = 'todo_token';\n 2| export const getToken = () => localStorage.getItem(TOKEN_KEY);\n 3| export const setToken = (t) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY));\n 4| \n 5| export async function api(path, { method = 'GET', body } = {}) {\n 6|   const res = await fetch(`/api${path}`, {\n 7|     method,\n 8|     headers: { 'Content-Type': 'application/json', ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) },\n 9|     body: body ? JSON.stringify(body) : undefined,\n10|   });\n11|   if (res.status === 204) return null;\n12|   const data = await res.json().catch(() => ({}));\n13|   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);\n14|   return data;\n15| }",
+     "truncated": false
+    },
+    {
+     "path": "src/pages/Login.jsx",
+     "bytes": 1419,
+     "lines": 38,
+     "numbered": " 1| import { useState } from 'react';\n 2| import { api, setToken } from '../api.js';\n 3| \n 4| export default function Login({ onDone }) {\n 5|   const [mode, setMode] = useState('login');\n 6|   const [email, setEmail] = useState('');\n 7|   const [password, setPassword] = useState('');\n 8|   const [error, setError] = useState('');\n 9|   const [busy, setBusy] = useState(false);\n10| \n11|   async function submit(e) {\n12|     e.preventDefault();\n13|     setBusy(true);\n14|     setError('');\n15|     try {\n16|       const { token } = await api(`/auth/${mode}`, { method: 'POST', body: { email, password } });\n17|       setToken(token);\n18|       onDone();\n19|     } catch (err) {\n20|       setError(err.message);\n21|     } finally {\n22|       setBusy(false);\n23|     }\n24|   }\n25| \n26|   return (\n27|     <form onSubmit={submit} className=\"card\">\n28|       <h1>{mode === 'login' ? 'Log in' : 'Create an account'}</h1>\n29|       <label>Email <input type=\"email\" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>\n30|       <label>Password <input type=\"password\" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required /></label>\n31|       {error && <p role=\"alert\">{error}</p>}\n32|       <button disabled={busy}>{busy ? 'Please wait...' : mode === 'login' ? 'Log in' : 'Sign up'}</button>\n33|       <button type=\"button\" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>\n34|         {mode === 'login' ? 'New here? Sign up' : 'Have an account? Log in'}\n35|       </button>\n36|     </form>\n37|   );\n38| }",
+     "truncated": false
+    },
+    {
+     "path": "src/pages/Todos.jsx",
+     "bytes": 1973,
+     "lines": 59,
+     "numbered": " 1| import { useEffect, useState } from 'react';\n 2| import { api } from '../api.js';\n 3| \n 4| export default function Todos({ onLogout }) {\n 5|   const [todos, setTodos] = useState([]);\n 6|   const [title, setTitle] = useState('');\n 7|   const [due, setDue] = useState('');\n 8|   const [loading, setLoading] = useState(true);\n 9|   const [error, setError] = useState('');\n10| \n11|   async function load() {\n12|     try {\n13|       setTodos(await api('/todos'));\n14|     } catch (err) {\n15|       setError(err.message);\n16|     } finally {\n17|       setLoading(false);\n18|     }\n19|   }\n20|   useEffect(() => { load(); }, []);\n21| \n22|   async function run(fn) {\n23|     setError('');\n24|     try { await fn(); await load(); } catch (err) { setError(err.message); }\n25|   }\n26| \n27|   const add = (e) => {\n28|     e.preventDefault();\n29|     run(async () => {\n30|       await api('/todos', { method: 'POST', body: { title, due_date: due || null } });\n31|       setTitle('');\n32|       setDue('');\n33|     });\n34|   };\n35| \n36|   return (\n37|     <main>\n38|       <header><h1>My tasks</h1><button onClick={onLogout}>Log out</button></header>\n39|       <form onSubmit={add}>\n40|         <input placeholder=\"New task\" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} />\n41|         <input type=\"date\" value={due} onChange={(e) => setDue(e.target.value)} />\n42|         <button>Add</button>\n43|       </form>\n44|       {error && <p role=\"alert\">{error}</p>}\n45|       {loading ? <p>Loading...</p> : todos.length === 0 ? <p>No tasks yet. Add your first one above.</p> : (\n46|         <ul>\n47|           {todos.map((t) => (\n48|             <li key={t.id}>\n49|               <input type=\"checkbox\" checked={t.status === 'done'}\n50|                 onChange={() => run(() => api(`/todos/${t.id}`, { method: 'PATCH', body: { status: t.status === 'done' ? 'open' : 'done' } }))} />\n51|               <span>{t.title}</span> {t.due_date && <small>due {t.due_date}</small>}\n52|               <button onClick={() => run(() => api(`/todos/${t.id}`, { method: 'DELETE' }))}>Delete</button>\n53|             </li>\n54|           ))}\n55|         </ul>\n56|       )}\n57|     </main>\n58|   );\n59| }",
+     "truncated": false
+    },
+    {
+     "path": "index.html",
+     "bytes": 260,
+     "lines": 5,
+     "numbered": "1| <!doctype html>\n2| <html lang=\"en\">\n3|   <head><meta charset=\"UTF-8\" /><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" /><title>Todo</title></head>\n4|   <body><div id=\"root\"></div><script type=\"module\" src=\"/src/main.jsx\"></script></body>\n5| </html>",
+     "truncated": false
+    }
+   ],
+   "genai": {
+    "libraries": [],
+    "prompt_snippets": [],
+    "files_with_llm_calls": []
+   },
+   "skipped": {
+    "counts": {},
+    "sample": []
+   },
+   "summary": "Commit c1cbf6b: 8 of 8 files read",
+   "deployed": null,
+   "env_secrets": [],
+   "sample_outputs": []
+  },
+  "size_bytes": 7501,
+  "ms": 1276,
+  "checks": {
+   "safety": {
+    "secrets": [],
+    "injection": [],
+    "checked_at": "2026-12-19T04:16:46.065Z",
+    "texts_scanned": 8,
+    "zero_width_removed": 0
+   },
+   "static": {
+    "kind": "repo",
+    "cells": [],
+    "total": 7,
+    "checks": [
+     {
+      "id": "structure",
+      "refs": [],
+      "group": "structure",
+      "label": "Structure",
+      "detail": "one app folder (no separate client/ and server/)",
+      "status": "info",
+      "topics": [
+       "structure",
+       "organi",
+       "architecture"
+      ]
+     },
+     {
+      "id": "routes",
+      "refs": [],
+      "group": "api",
+      "label": "Routes",
+      "detail": "no Express, FastAPI or Flask routes found",
+      "status": "warn",
+      "topics": [
+       "route",
+       "api",
+       "endpoint",
+       "rest",
+       "backend"
+      ],
+      "missing": true
+     },
+     {
+      "id": "crud",
+      "refs": [],
+      "group": "api",
+      "label": "CRUD",
+      "detail": "no routes, so no CRUD to check",
+      "status": "info",
+      "topics": [
+       "crud",
+       "api",
+       "route",
+       "endpoint",
+       "rest",
+       "backend",
+       "functional",
+       "feature"
+      ]
+     },
+     {
+      "id": "validation",
+      "refs": [],
+      "group": "quality",
+      "label": "Input validation",
+      "detail": "none found (no schema library, no 400 responses)",
+      "status": "warn",
+      "topics": [
+       "validation",
+       "validate",
+       "input",
+       "robust"
+      ],
+      "missing": true
+     },
+     {
+      "id": "error_handling",
+      "refs": [],
+      "group": "quality",
+      "label": "Error handling",
+      "detail": "none found (no error middleware, no try/catch)",
+      "status": "warn",
+      "topics": [
+       "error",
+       "robust",
+       "handling",
+       "quality"
+      ],
+      "missing": true
+     },
+     {
+      "id": "readme",
+      "refs": [],
+      "group": "structure",
+      "label": "README run steps",
+      "detail": "no README",
+      "status": "fail",
+      "topics": [
+       "readme",
+       "documentation",
+       "docs",
+       "setup",
+       "run steps",
+       "instructions"
+      ],
+      "missing": true
+     },
+     {
+      "id": "env_committed",
+      "refs": [],
+      "group": "security",
+      "label": ".env committed",
+      "detail": "no .env file committed",
+      "status": "pass",
+      "topics": [
+       "security",
+       "secret",
+       "env",
+       "config"
+      ]
+     }
+    ],
+    "passed": 1,
+    "domains": [
+     "fsd"
+    ],
+    "metrics": [],
+    "project": "web",
+    "prompts": [],
+    "checked_at": "2026-12-19T04:16:47.257Z",
+    "project_reason": "HTML pages with client code"
+   }
+  }
+ },
+ "evaluation": {
+  "ai_result": {
+   "badge": "ai_read",
+   "flags": [
+    {
+     "type": "partial_match",
+     "detail": "Partially matches the task: This is the React client for the task manager, but only the client/ folder was submitted, so the server, database, password hashing and README are not visible.",
+     "source": "code"
+    }
+   ],
+   "total": 15,
+   "criteria": [
+    {
+     "name": "Authentication",
+     "marks": 3,
+     "notes": [],
+     "reason": "The client handles register/login, stores the token and sends it as a Bearer header, and App gates the task page on a token. The server is not in the submission, so password hashing, JWT issuing and protected routes cannot be seen. Storing the token in localStorage is also less secure than an httpOnly cookie.",
+     "evidence": [
+      {
+       "file": "src/pages/Login.jsx",
+       "line_end": 18,
+       "line_start": 16
+      },
+      {
+       "file": "src/api.js",
+       "line_end": 8,
+       "line_start": 1
+      },
+      {
+       "file": "src/App.jsx",
+       "line_end": 9,
+       "line_start": 7
+      }
+     ],
+     "max_marks": 8,
+     "confidence": "medium",
+     "criterion_id": "{{CRITERION:0}}"
+    },
+    {
+     "name": "CRUD and REST design",
+     "marks": 4,
+     "notes": [],
+     "reason": "The client calls sensible REST routes: GET/POST /todos, PATCH /todos/:id and DELETE /todos/:id. The 204 response is handled. No server routes or user scoping were submitted (the static check found no routes). Update only toggles status, so the title and due date cannot be edited.",
+     "evidence": [
+      {
+       "file": "src/pages/Todos.jsx",
+       "line_end": 30,
+       "line_start": 30
+      },
+      {
+       "file": "src/pages/Todos.jsx",
+       "line_end": 52,
+       "line_start": 50
+      },
+      {
+       "file": "src/api.js",
+       "line_end": 13,
+       "line_start": 11
+      },
+      {
+       "check": "Routes"
+      }
+     ],
+     "max_marks": 10,
+     "confidence": "medium",
+     "criterion_id": "{{CRITERION:1}}"
+    },
+    {
+     "name": "Validation and errors",
+     "marks": 3,
+     "notes": [],
+     "reason": "The client validates with required, type=email, minLength=8 and maxLength=200, and the api helper turns non-OK responses into errors shown in role=alert messages. The static check found no try/catch, but the client does use it, so I disagree with that part. There is no server-side validation or error handling to see.",
+     "evidence": [
+      {
+       "file": "src/pages/Login.jsx",
+       "line_end": 31,
+       "line_start": 29
+      },
+      {
+       "file": "src/pages/Todos.jsx",
+       "line_end": 25,
+       "line_start": 22
+      },
+      {
+       "file": "src/api.js",
+       "line_end": 13,
+       "line_start": 13
+      },
+      {
+       "check": "Input validation"
+      }
+     ],
+     "max_marks": 6,
+     "confidence": "medium",
+     "criterion_id": "{{CRITERION:2}}"
+    },
+    {
+     "name": "Code structure",
+     "marks": 5,
+     "notes": [],
+     "reason": "The client is cleanly split into an api module and pages, has no hardcoded secrets, and proxies /api to a server. However, the submission contains no server, so the required client/server split cannot be verified.",
+     "evidence": [
+      {
+       "file": "src/api.js",
+       "line_end": 15,
+       "line_start": 5
+      },
+      {
+       "file": "vite.config.js",
+       "line_end": 4,
+       "line_start": 4
+      },
+      {
+       "check": "Structure"
+      }
+     ],
+     "max_marks": 8,
+     "confidence": "medium",
+     "criterion_id": "{{CRITERION:3}}"
+    },
+    {
+     "name": "README and run steps",
+     "marks": 0,
+     "notes": [],
+     "reason": "No README was submitted, so there are no setup steps, run steps or API overview.",
+     "evidence": [
+      {
+       "check": "README run steps"
+      }
+     ],
+     "max_marks": 8,
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:4}}"
+    }
+   ],
+   "relevant": true,
+   "max_total": 40,
+   "relevance": "partial",
+   "strengths": [
+    "A central api() helper attaches the Bearer token, handles 204 responses and turns error responses into readable messages (src/api.js).",
+    "Loading, empty and error states are all handled on the task list (Todos.jsx lines 44-45).",
+    "Login and register share one form with a busy state on the button that prevents double submission.",
+    "The Vite proxy to /api keeps the backend URL out of the client code."
+   ],
+   "confidence": "medium",
+   "penalty_pct": 0,
+   "improvements": [
+    "Submit the whole repository, including the server folder with hashed passwords (e.g. bcrypt), JWT middleware, user-scoped task routes and the database layer.",
+    "Add a README with install and run steps for both client and server, required environment variables (plus a .env.example), and an API route overview.",
+    "Let users edit a task's title and due date, not only toggle its status.",
+    "Optionally deploy the app and add the live link to the README."
+   ],
+   "requirements": [
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "src/pages/Login.jsx",
+       "line_end": 24,
+       "line_start": 11
+      }
+     ],
+     "requirement": "Register/login UI that calls auth endpoints"
+    },
+    {
+     "status": "missing",
+     "evidence": [],
+     "requirement": "Passwords hashed on the server"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "src/api.js",
+       "quote": "Authorization: `Bearer ${getToken()}`",
+       "line_end": 10,
+       "line_start": 1
+      }
+     ],
+     "requirement": "JWT/session used for requests"
+    },
+    {
+     "status": "missing",
+     "evidence": [],
+     "requirement": "Server REST endpoints for task CRUD scoped to the user"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "src/pages/Todos.jsx",
+       "line_end": 52,
+       "line_start": 11
+      }
+     ],
+     "requirement": "Client create, list, update (status) and delete of tasks"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "src/pages/Todos.jsx",
+       "line_end": 51,
+       "line_start": 40
+      }
+     ],
+     "requirement": "Task fields: title, due date, status"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "src/pages/Todos.jsx",
+       "line_end": 45,
+       "line_start": 44
+      },
+      {
+       "file": "src/pages/Login.jsx",
+       "line_end": 32,
+       "line_start": 31
+      }
+     ],
+     "requirement": "Loading and error states on the frontend"
+    },
+    {
+     "status": "missing",
+     "evidence": [],
+     "requirement": "Database"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "check": "Structure"
+      }
+     ],
+     "requirement": "Separate client and server"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "check": "README run steps"
+      }
+     ],
+     "requirement": "README with setup steps and API overview"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "check": ".env committed"
+      }
+     ],
+     "requirement": ".env not committed"
+    }
+   ],
+   "ai_confidence": "medium",
+   "static_checks": {
+    "total": 7,
+    "passed": 1
+   },
+   "relevance_note": "This is the React client for the task manager, but only the client/ folder was submitted, so the server, database, password hashing and README are not visible.",
+   "auto_release_ok": false,
+   "penalty_applied": 0,
+   "ai_total_reported": 15,
+   "confidence_reasons": [],
+   "total_after_penalty": 15
+  },
+  "total_ai": 15,
+  "confidence": "medium",
+  "badge": "ai_read",
+  "flags": [
+   {
+    "type": "partial_match",
+    "detail": "Partially matches the task: This is the React client for the task manager, but only the client/ folder was submitted, so the server, database, password hashing and README are not visible.",
+    "source": "code"
+   }
+  ],
+  "ingestion_report": {
+   "dropped": [],
+   "cut_ratio": 0,
+   "truncated": [],
+   "attachments": 0,
+   "sent_tokens": 1874,
+   "budget_tokens": 60000,
+   "overrides_used": 0
+  },
+  "model": "claude-opus-5-5",
+  "input_tokens": 3136,
+  "output_tokens": 2534,
+  "cache_read_tokens": 4157,
+  "cache_write_tokens": 1088,
+  "cost_usd": 0.0695,
+  "seconds": 23.02,
+  "fallback_used": false,
+  "offset_ms": 32115
+ },
+ "events": [
+  {
+   "stage": "submitted",
+   "message": "Submitted on time",
+   "level": "success",
+   "offset_ms": 2341
+  },
+  {
+   "stage": "validated",
+   "message": "Checks passed, 1 warning: Public repository found · branch main, commit c1cbf6b locked for evaluation",
+   "level": "warning",
+   "offset_ms": 2370
+  },
+  {
+   "stage": "ingest_started",
+   "message": "Reading your work",
+   "level": "info",
+   "offset_ms": 7169
+  },
+  {
+   "stage": "ingest_detail",
+   "message": "Commit c1cbf6b: 8 of 8 files read",
+   "level": "info",
+   "offset_ms": 8192
+  },
+  {
+   "stage": "ingest_detail",
+   "message": "No README found.",
+   "level": "warning",
+   "offset_ms": 8218
+  },
+  {
+   "stage": "safety_started",
+   "message": "Running safety checks",
+   "level": "info",
+   "offset_ms": 8244
+  },
+  {
+   "stage": "safety_done",
+   "message": "Safety checks done · nothing found",
+   "level": "success",
+   "offset_ms": 8271
+  },
+  {
+   "stage": "ingest_done",
+   "message": "Your work was read. Ready for evaluation.",
+   "level": "success",
+   "offset_ms": 8321
+  },
+  {
+   "stage": "static_started",
+   "message": "Reading your code with code (nothing is run)",
+   "level": "info",
+   "offset_ms": 9370
+  },
+  {
+   "stage": "static_detail",
+   "message": "Structure: one app folder (no separate client/ and server/)",
+   "level": "info",
+   "offset_ms": 9439
+  },
+  {
+   "stage": "static_detail",
+   "message": "Routes ⚠ no Express, FastAPI or Flask routes found",
+   "level": "warning",
+   "offset_ms": 9466
+  },
+  {
+   "stage": "static_detail",
+   "message": "CRUD: no routes, so no CRUD to check",
+   "level": "info",
+   "offset_ms": 9502
+  },
+  {
+   "stage": "static_detail",
+   "message": "Input validation ⚠ none found (no schema library, no 400 responses)",
+   "level": "warning",
+   "offset_ms": 9561
+  },
+  {
+   "stage": "static_detail",
+   "message": "Error handling ⚠ none found (no error middleware, no try/catch)",
+   "level": "warning",
+   "offset_ms": 9588
+  },
+  {
+   "stage": "static_detail",
+   "message": "README run steps ✗ no README",
+   "level": "warning",
+   "offset_ms": 9613
+  },
+  {
+   "stage": "static_detail",
+   "message": ".env committed ✓ no .env file committed",
+   "level": "success",
+   "offset_ms": 9645
+  },
+  {
+   "stage": "static_done",
+   "message": "Checked with code · 7 static checks",
+   "level": "success",
+   "offset_ms": 9692
+  },
+  {
+   "stage": "ai_started",
+   "message": "AI evaluation started · scoring 5 criteria",
+   "level": "info",
+   "offset_ms": 9718
+  },
+  {
+   "stage": "ai_done",
+   "message": "AI draft ready",
+   "level": "success",
+   "offset_ms": 32188
+  }
+ ],
+ "files": []
+}

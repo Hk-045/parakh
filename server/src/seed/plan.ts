@@ -38,12 +38,12 @@ export const ASSIGNMENT_PLAN: AssignmentPlan[] = [
   {
     key: 'excel', template: 'excel-sales-dashboard', faculty: FA, cohorts: ['ioi_da', 'ioi_ds'],
     publishedDaysAgo: 57, dueInDays: -50, phase: 'released', releaseDaysAgo: 46, submitRate: 0.93,
-    variants: { strong: ['excel-good', 'excel-good', 'excel-typed'], mid: ['excel-typed', 'excel-good', 'excel-mistakes'], weak: ['excel-mistakes'] },
+    variants: { strong: ['excel-good', 'excel-typed', 'excel-typed'], mid: ['excel-typed', 'excel-mistakes'], weak: ['excel-mistakes'] },
   },
   {
     key: 'code', template: 'code-llm-summariser', faculty: FB, cohorts: ['skills_fsd', 'skills_genai'],
     publishedDaysAgo: 55, dueInDays: -47, phase: 'released', releaseDaysAgo: 43, submitRate: 0.92,
-    variants: { strong: ['code-good', 'code-good', 'code-secrets'], mid: ['code-good', 'code-secrets'], weak: ['code-secrets'] },
+    variants: { strong: ['code-good', 'code-ok'], mid: ['code-ok', 'code-secrets', 'code-ok', 'code-mid'], weak: ['code-mid', 'code-secrets'] },
   },
   {
     key: 'dash', template: 'dashboard-sales-powerbi', faculty: FA, cohorts: ['ioi_da'],
@@ -60,12 +60,13 @@ export const ASSIGNMENT_PLAN: AssignmentPlan[] = [
   {
     key: 'fsd', template: 'github-fsd-crud', faculty: FB, cohorts: ['skills_fsd', 'skills_genai'],
     publishedDaysAgo: 18, dueInDays: -5, phase: 'reviewing', releaseDaysAgo: 2, submitRate: 0.92,
-    variants: { strong: ['fsd-good', 'fsd-good', 'fsd-weak'], mid: ['fsd-weak', 'fsd-good'], weak: ['fsd-weak'] },
+    // fsd-weak (flagged: only the server folder) goes to one story student, so Adfar's queue has 3 flagged, not most of it.
+    variants: { strong: ['fsd-good', 'fsd-client', 'fsd-good'], mid: ['fsd-good', 'fsd-client', 'fsd-good'], weak: ['fsd-client', 'fsd-good'] },
   },
   {
     key: 'nb', template: 'notebook-churn', faculty: FA, cohorts: ['ioi_ds'],
     publishedDaysAgo: 16, dueInDays: -4, phase: 'reviewing', releaseDaysAgo: 1, submitRate: 0.76,
-    variants: { strong: ['nb-good'], mid: ['nb-good', 'nb-leakage'], weak: ['nb-leakage'] },
+    variants: { strong: ['nb-good'], mid: ['nb-mid', 'nb-good', 'nb-mid'], weak: ['nb-mid', 'nb-leakage'] },
   },
   {
     key: 'rag', template: 'github-genai-rag', faculty: FB, cohorts: ['skills_genai', 'skills_fsd'],
@@ -103,12 +104,17 @@ export const STORIES: Record<string, StudentStory> = {
   // typed-number point, released weeks ago (concerns closed). The notebook draft waits in Neha's queue, and the
   // SQL practice is left open for the judge to submit live.
   'Harish Kumar': { positive: true, answers: { excel: 'excel-typed', dash: 'dash-png', sqlq: 'sqlc-nofilter', nb: 'nb-good', sql: 'none' }, hold: ['nb'] },
-  // FSD + GenAI demo student: released results above average; the RAG chatbot is left open.
-  Arman: { positive: true, answers: { code: 'code-good', fsd: 'fsd-good', rag: 'none' } },
+  // FSD + GenAI demo student, 6.5-9 like Harish: the solid-but-plain summariser is released; the full todo app
+  // waits as an AI draft in Adfar's queue; the RAG chatbot is left open.
+  Arman: { positive: true, answers: { code: 'code-ok', fsd: 'fsd-good', rag: 'none' }, hold: ['fsd'] },
   // Riya (student3, DA): a mid student; the SQL practice is open for her too.
   'Riya Sharma': { level: 'mid', answers: { excel: 'excel-good', dash: 'dash-mistakes', sql: 'none' } },
   // The one prompt-injection flag (FSD, Adfar's queue).
   'Kabir Sethi': { level: 'mid', answers: { fsd: 'fsd-flagged', excel: 'excel-typed', dash: 'dash-good', sql: 'none', rag: 'none' }, early: { fsd: 1.2 } },
+  // Submitted the wrong repo (a PDF chatbot for the task manager): off-topic, 0 marks, Adfar decides.
+  'Tanya Kapoor': { level: 'mid', answers: { fsd: 'fsd-wrong-repo' }, early: { fsd: 1.5 } },
+  // Submitted only the server folder of the repo (flagged: faculty may check whether the client exists elsewhere).
+  'Joseph Thomas': { level: 'mid', answers: { fsd: 'fsd-weak' } },
   // At risk: missing work.
   'Rohan Gupta': { level: 'weak', answers: { code: 'missing', fsd: 'missing', rag: 'none' } },
   'Sneha Pillai': { level: 'weak', answers: { excel: 'missing', nb: 'missing', sql: 'none' } },
@@ -125,7 +131,7 @@ export const STORIES: Record<string, StudentStory> = {
   'Dev Malhotra': { level: 'mid', answers: { excel: 'excel-mistakes' } },
   'Sana Shaikh': { level: 'mid', answers: { dash: 'dash-mistakes' } },
   // Early submissions on the open SQL practice (one with a syntax error).
-  'Lavanya Subramanian': { level: 'strong', answers: { sql: 'sql-good' } },
+  'Lavanya Subramanian': { level: 'strong' },
   'Nikhil Reddy': { level: 'mid', answers: { sql: 'sql-no2024' } },
   'Shreya Kulkarni': { level: 'mid', answers: { sql: 'sql-wrong-join' } },
   'Siddharth Menon': { level: 'weak', answers: { sql: 'sql-syntax' } },

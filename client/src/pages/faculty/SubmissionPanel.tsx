@@ -154,7 +154,11 @@ export function flagReason(f: { type: string; detail: string }): string {
     case 'check_failed': return 'code check failed'
     case 'not_relevant': return 'may not match'
     default:
-      return /secret|api key|\.env|credential/i.test(f.detail) ? 'secret in code' : 'see note'
+      if (/secret|api key|\.env|credential/i.test(f.detail)) return 'secret in code'
+      if (/not run|no outputs|no cells run/i.test(f.detail)) return 'not run'
+      if (/subfolder|only the server|only the client|wrong (link|repo)/i.test(f.detail)) return 'partial repo'
+      // Otherwise the AI's own words, cut short: never a bare "see note".
+      return f.detail.split(/[.:;,(]/)[0].trim().toLowerCase().split(/\s+/).slice(0, 4).join(' ') || 'see note'
   }
 }
 

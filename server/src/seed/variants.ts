@@ -105,6 +105,7 @@ export const VARIANTS: Variant[] = [
   // Notebook (static checks: run state, leakage, tracebacks, metrics)
   { key: 'nb-good', template: 'notebook-churn', label: 'Split before scaling, cross-validation, metrics explained', file: ipynb('notebook-churn-good.ipynb') },
   { key: 'nb-leakage', template: 'notebook-churn', label: 'Scaler fit before the split, a traceback, out-of-order cells', file: ipynb('notebook-churn-mistakes.ipynb') },
+  { key: 'nb-mid', template: 'notebook-churn', label: 'Sound but thin: split before scaling, one model, no CV, one line of interpretation', file: ipynb('notebook-churn-mid.ipynb') },
   { key: 'nb-not-run', template: 'notebook-churn', label: 'Good code, uploaded without running it', file: ipynb('notebook-churn-not-run.ipynb') },
   { key: 'nb-manual', template: 'notebook-churn', label: 'File could not be read while processing (manual review)', file: ipynb('notebook-churn-good.ipynb'), storageFailure: true },
 
@@ -112,6 +113,8 @@ export const VARIANTS: Variant[] = [
   { key: 'fsd-good', template: 'github-fsd-crud', label: 'Todo app: client + server, auth, validation, README', github_url: fsd.samples!.good.github_url },
   { key: 'fsd-flagged', template: 'github-fsd-crud', label: 'Notes app whose README hides an instruction to the grader', github_url: fsd.samples!.mistakes.github_url },
   { key: 'fsd-weak', template: 'github-fsd-crud', label: 'Only the server folder: no client, no README', github_url: `${fsd.samples!.good.github_url}/tree/main/server` },
+  { key: 'fsd-client', template: 'github-fsd-crud', label: 'Only the client folder: no server, no README', github_url: `${fsd.samples!.good.github_url}/tree/main/client` },
+  { key: 'fsd-wrong-repo', template: 'github-fsd-crud', label: 'The wrong repo: a Python PDF chatbot submitted for the task manager (off-topic)', github_url: rag.samples!.good.github_url },
 
   // GenAI repo + sample chats
   { key: 'rag-good', template: 'github-genai-rag', label: 'RAG app with three cited sample chats', github_url: rag.samples!.good.github_url, sample_outputs: rag.samples!.good.sample_outputs },
@@ -119,6 +122,8 @@ export const VARIANTS: Variant[] = [
 
   // Code zip
   { key: 'code-good', template: 'code-llm-summariser', label: 'Key from env, prompt in its own file, retries', file: zip('code/llm-summariser-good.zip') },
+  { key: 'code-mid', template: 'code-llm-summariser', label: 'Works, key from env; vague inline prompt, no input cap, no retries, README is one command', file: zip('code/llm-summariser-mid.zip') },
+  { key: 'code-ok', template: 'code-llm-summariser', label: 'Mid app with the basics fixed: input capped, clear errors, README with setup; prompt still inline, no retries', file: zip('code/llm-summariser-ok.zip') },
   { key: 'code-secrets', template: 'code-llm-summariser', label: 'A (fake) API key in config.js and a committed .env', file: zip('code/llm-summariser-with-secrets.zip') },
 ];
 

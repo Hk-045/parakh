@@ -155,7 +155,10 @@ async function evidenceChecks() {
           const result = JSON.stringify(((r.checks?.sql?.results ?? []) as { label: string }[]).find((x) => x.label === ev.question) ?? {});
           const norm = (x: string) => x.replace(/\\n/g, ' ').replace(/[\s"'()\[\],]+/g, ' ').trim().toLowerCase();
           const quote = norm(String(ev.quote).replace(/(\.\.\.|…)\s*$/, ''));
-          if (!norm(q).includes(quote) && !norm(result).includes(quote) && !quoteParts(quote).every((p) => norm(result).includes(p))) {
+          // An elided quote ("FROM orders o JOIN customers c ... GROUP BY") counts when every piece is in the query, in order.
+          const pieces = String(ev.quote).split(/\.\.\.|…/).map(norm).filter(Boolean);
+          const inOrder = (text: string) => { let at = 0; for (const p of pieces) { const i = text.indexOf(p, at); if (i < 0) return false; at = i + p.length; } return true; };
+          if (!norm(q).includes(quote) && !norm(result).includes(quote) && !quoteParts(quote).every((p) => norm(result).includes(p)) && !inOrder(norm(q))) {
             bad.push(`sql quote not in ${ev.question}: ${ev.quote}`);
           }
         }
@@ -240,6 +243,14 @@ async function screenChecks() {
   const q2 = await get('faculty.b', `/faculty/review/assignments/${fsd.id}/queue`);
   check('Adfar Rasheed: Kabir Sethi (prompt injection) is first in the FSD queue',
     q2.items[0]?.student_name === 'Kabir Sethi' && q2.items[0].flags.some((f: any) => f.type === 'prompt_injection'), q2.items[0]?.student_name);
+  // Audit 14: varied marks, only 2-3 flagged (a partial match is a note, not a flag), Tanya's off-topic link at 0.
+  const blocking = q2.items.filter((i: any) => (i.flags ?? []).some((f: any) => f.type !== 'partial_match'));
+  check('Adfar Rasheed: 2-3 flagged in the FSD queue', blocking.length >= 2 && blocking.length <= 3, blocking.map((i: any) => i.student_name).join(', '));
+  const marks = new Set(q2.items.map((i: any) => i.total_ai).filter((t: any) => t !== null && t !== undefined));
+  check('Adfar Rasheed: FSD queue marks vary (4+ distinct totals)', marks.size >= 4, [...marks].join(', '));
+  const tanya = q2.items.find((i: any) => i.student_name === 'Tanya Kapoor');
+  check('Tanya Kapoor (fictional): off-topic link scored 0 and flagged off-topic',
+    !!tanya && Number(tanya.total_ai) === 0 && tanya.flags.some((f: any) => f.type === 'off_topic'), tanya ? `${tanya.total_ai}` : 'missing');
 
   // Harish Kumar: 3 released results (65-90%, none at 100%), two with the concern window open, one closed;
   // the SQL result with one question ✗ (its own questions, not the practice's); the SQL practice open and not submitted.
@@ -248,8 +259,8 @@ async function screenChecks() {
   check('Harish Kumar: "Joins and GROUP BY practice" is open and not submitted', !!joins && !joins.latest && !joins.closed);
   const res1 = await get('student1', '/student/results');
   const pcts = res1.results.map((r: any) => (r.total / r.max_total) * 100);
-  check('Harish Kumar: 3 released results between 65% and 95% (none at 100%)',
-    res1.results.length === 3 && pcts.every((p: number) => p >= 65 && p < 95), pcts.map((p: number) => Math.round(p)).join(', '));
+  check('Harish Kumar: 3 released results between 65% and 90% (none at 100%)',
+    res1.results.length === 3 && pcts.every((p: number) => p >= 65 && p <= 90), pcts.map((p: number) => Math.round(p)).join(', '));
   const details1 = await Promise.all(res1.results.map((r: any) => get('student1', `/student/submissions/${r.submission_id}`)));
   const openWindows = details1.filter((d: any) => d.result?.concerns_open).length;
   check('Harish Kumar: 2 results with the concern window open, 1 closed', openWindows === 2 && details1.length - openWindows === 1, `${openWindows} open`);
@@ -268,7 +279,8 @@ async function screenChecks() {
     details1.some((d: any) => (d.result?.checks ?? []).some((c: any) => /typed/i.test(`${c.label} ${c.detail}`) && c.status !== 'pass')));
   check('Harish Kumar: no random faculty edits on his results', details1.every((d: any) => d.result.criteria.every((c: any) => !c.adjusted)));
   const res2 = await get('student2', '/student/results');
-  check('Arman: released results above 70%', res2.results.length >= 2 && res2.results.every((r: any) => r.total / r.max_total >= 0.7));
+  check('Arman: released results between 65% and 90% (same rule as Harish)', res2.results.length >= 1 && res2.results.every((r: any) => r.total / r.max_total >= 0.65 && r.total / r.max_total <= 0.9),
+    res2.results.map((r: any) => Math.round((r.total / r.max_total) * 100)).join(', '));
   const res3 = await get('student3', '/student/results');
   check('Riya Sharma: has released results', res3.results.length >= 1);
 
@@ -283,6 +295,9 @@ async function screenChecks() {
   check('Himanshu: heatmap, histogram and at-risk students are filled', org.heatmap.cells.length >= 8 && org.distribution.total >= 20 && org.at_risk.total >= 2 && org.at_risk.total <= 4, `${org.heatmap.cells.length} cells, ${org.distribution.total} results, ${org.at_risk.total} at risk`);
   check('Himanshu: at-risk students are fictional, each with a reason', org.at_risk.top.every((s: any) => !POSITIVE_ONLY_NAMES.includes(s.name) && s.reasons.length > 0), org.at_risk.top.map((s: any) => `${s.name}: ${s.reasons}`).join('; '));
   check('Himanshu: AI accuracy card has enough data', org.accuracy.enough && org.accuracy.kept_pct > 60 && org.accuracy.kept_pct < 100, `${org.accuracy.kept_pct}% kept`);
+  const org90 = await get('head.org', '/head/overview?days=90');
+  const avgs = [...org.cohorts, ...org90.cohorts].map((c: any) => c.average);
+  check('every cohort average is 65-85% (30 and 90 days)', avgs.every((v: any) => v !== null && v >= 65 && v <= 85), avgs.join(', '));
   check('accuracy card: demo data is labelled "demo" for the badge', org.scope.data === 'demo');
   const daHead = await get('head.da', '/head/overview?days=30');
   check('Meera Krishnan (DA head): only DA cohorts, with data', daHead.cohorts.length >= 1 && daHead.cohorts.every((c: any) => c.domain === 'DA') && daHead.kpis.average !== null && daHead.distribution.total > 0);

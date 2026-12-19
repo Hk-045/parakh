@@ -221,7 +221,7 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
             (select count(*) from public.submissions s left join public.evaluations e on e.submission_id = s.id
               where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
                 and s.status in ('ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review')
-                and (e.confidence = 'low' or jsonb_array_length(coalesce(e.flags, '[]'::jsonb)) > 0 or s.status in ('needs_manual_review', 'manual_review')))::int as needs_attention
+                and (e.confidence = 'low' or jsonb_path_exists(coalesce(e.flags, '[]'::jsonb), '$[*] ? (@.type != "partial_match")') or s.status in ('needs_manual_review', 'manual_review')))::int as needs_attention
        from public.assignments a
       where a.created_by = $1
          or (a.status = 'published' and exists (select 1 from public.assignment_cohorts ac

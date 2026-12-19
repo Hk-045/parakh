@@ -5,6 +5,8 @@
   test metrics, and a written conclusion.
 - notebook-churn-mistakes.ipynb: scaler.fit_transform(X) before the split (data leakage), a KeyError
   traceback cell, cells run out of order, and metrics printed with no interpretation.
+- notebook-churn-mid.ipynb: a sound but thin notebook: split before scaling (no leakage), one model, no
+  cross-validation, little EDA, and one line of interpretation.
 - notebook-churn-not-run.ipynb: the good notebook saved without running it (no outputs), for the demo seed.
 
 Both notebooks are really executed with `jupyter nbconvert --execute`, so every output is genuine.
@@ -221,6 +223,40 @@ print('roc_auc', roc_auc_score(y_test, model.predict_proba(X_test)[:, 1]))
     md("## Results"),
 ]
 
+MID = [
+    md("# Churn prediction"),
+    code("""
+import pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, roc_auc_score, recall_score
+
+df = pd.read_csv('telco_churn.csv')
+print(df.shape)
+print(df['churn'].value_counts(normalize=True).round(3))
+"""),
+    code("""
+y = (df['churn'] == 'Yes').astype(int)
+X = pd.get_dummies(df.drop(columns=['customer_id', 'churn']), drop_first=True, dtype=float)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, stratify=y, random_state=1)
+imputer = SimpleImputer(strategy='median')
+scaler = StandardScaler()
+X_train_s = scaler.fit_transform(imputer.fit_transform(X_train))
+X_test_s = scaler.transform(imputer.transform(X_test))
+"""),
+    code("""
+model = LogisticRegression(max_iter=1000)
+model.fit(X_train_s, y_train)
+proba = model.predict_proba(X_test_s)[:, 1]
+print('accuracy', round(accuracy_score(y_test, proba >= 0.5), 3))
+print('roc_auc', round(roc_auc_score(y_test, proba), 3))
+print('recall', round(recall_score(y_test, proba >= 0.5), 3))
+"""),
+    md("The model is decent (ROC-AUC above 0.8), so it can be used to find customers who may churn."),
+]
+
 
 def execute(path: Path) -> None:
     subprocess.run(
@@ -312,6 +348,14 @@ def write_not_run(src: Path, dst: Path):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["mid"]:
+        # Only the mid notebook (the others and the dataset stay exactly as they are).
+        path = HERE / "notebook-churn-mid.ipynb"
+        path.write_text(json.dumps(notebook(MID), indent=1) + "\n", encoding="utf-8")
+        execute(path)
+        strip_env_noise(path)
+        print("executed", path.name)
+        sys.exit(0)
     make_dataset()
     for name, cells in [("notebook-churn-good.ipynb", GOOD), ("notebook-churn-mistakes.ipynb", MISTAKES)]:
         path = HERE / name

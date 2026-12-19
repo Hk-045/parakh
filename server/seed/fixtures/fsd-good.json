@@ -2,7 +2,7 @@
  "key": "fsd-good",
  "template": "github-fsd-crud",
  "label": "Todo app: client + server, auth, validation, README",
- "recorded_at": "2026-12-18T07:26:52.139Z",
+ "recorded_at": "2026-12-19T04:14:58.577Z",
  "submission": {
   "type": "github",
   "github_url": "https://github.com/Hk-045/fsd-todo-app",
@@ -206,12 +206,12 @@
    "sample_outputs": []
   },
   "size_bytes": 17664,
-  "ms": 2127,
+  "ms": 2091,
   "checks": {
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-18T07:25:02.164Z",
+    "checked_at": "2026-12-19T04:10:56.742Z",
     "texts_scanned": 18,
     "zero_width_removed": 0
    },
@@ -464,7 +464,7 @@
     "metrics": [],
     "project": "web",
     "prompts": [],
-    "checked_at": "2026-12-18T07:26:00.396Z",
+    "checked_at": "2026-12-19T04:13:30.508Z",
     "project_reason": "7 HTTP routes (server/src/index.js:17)"
    }
   }
@@ -479,13 +479,17 @@
      "name": "Authentication",
      "marks": 8,
      "notes": [],
-     "reason": "Passwords are hashed with bcrypt and checked with bcrypt.compare. JWTs are signed with an env secret and a 7-day expiry. The requireAuth middleware guards every /api/todos route and returns 401 for missing or invalid tokens. The server refuses to start without JWT_SECRET.",
+     "reason": "Passwords are hashed with bcrypt (cost 10) and checked with bcrypt.compare. JWTs are signed with an env secret and a 7-day expiry. All /api/todos routes sit behind requireAuth, which returns 401 for a missing or invalid token. The server refuses to start without JWT_SECRET, and login gives one generic 'Wrong email or password' message, so it does not reveal which emails exist.",
      "evidence": [
       {
        "file": "server/src/routes/auth.js",
-       "quote": "bcrypt.hash(req.body.password, 10)",
        "line_end": 20,
        "line_start": 18
+      },
+      {
+       "file": "server/src/routes/auth.js",
+       "line_end": 33,
+       "line_start": 30
       },
       {
        "file": "server/src/middleware/auth.js",
@@ -496,9 +500,6 @@
        "file": "server/src/index.js",
        "line_end": 19,
        "line_start": 8
-      },
-      {
-       "check": "Auth"
       }
      ],
      "max_marks": 8,
@@ -509,20 +510,15 @@
      "name": "CRUD and REST design",
      "marks": 10,
      "notes": [],
-     "reason": "All four operations exist as clean REST routes (GET/POST /api/todos, PATCH/DELETE /api/todos/:id). They use sensible status codes (201, 204, 400, 404), and every query is scoped by user_id, so users cannot reach each other's tasks. The UI only edits status, not title or due date, but the API fully supports both.",
+     "reason": "GET, POST, PATCH and DELETE on /api/todos are all present and use sensible status codes: 201 on create, 204 on delete, 404 for another user's task, 400 for bad input and 409 for a duplicate email. Every query filters by user_id, and PATCH only writes the whitelisted fields title, due_date and status.",
      "evidence": [
       {
        "file": "server/src/routes/todos.js",
        "line_end": 37,
-       "line_start": 6
+       "line_start": 8
       },
       {
        "check": "CRUD"
-      },
-      {
-       "file": "client/src/pages/Todos.jsx",
-       "line_end": 52,
-       "line_start": 49
       }
      ],
      "max_marks": 10,
@@ -533,7 +529,7 @@
      "name": "Validation and errors",
      "marks": 6,
      "notes": [],
-     "reason": "A shared validate.js checks email, password length, title, the date format and the status enum, returning 400 for bad input. Partial PATCH bodies are handled. A central error handler returns 500 without leaking stack traces. The client surfaces server error messages in role=alert elements. The date regex accepts impossible dates like 2025-13-45, which is a minor gap.",
+     "reason": "Credentials and todos are validated on the server (email format, password length, title length, date format, status enum), and the DB also enforces a CHECK on status. A central error handler hides stack traces. The client surfaces every API error through role=alert messages and adds HTML constraints (required, minLength, maxLength). The date regex accepts impossible dates like 2025-13-45, but the client's date picker limits the impact.",
      "evidence": [
       {
        "file": "server/src/validate.js",
@@ -541,14 +537,14 @@
        "line_start": 1
       },
       {
-       "file": "server/src/index.js",
-       "line_end": 26,
-       "line_start": 21
-      },
-      {
        "file": "client/src/api.js",
        "line_end": 14,
        "line_start": 11
+      },
+      {
+       "file": "client/src/pages/Todos.jsx",
+       "line_end": 25,
+       "line_start": 22
       },
       {
        "file": "client/src/pages/Login.jsx",
@@ -564,11 +560,11 @@
      "name": "Code structure",
      "marks": 8,
      "notes": [],
-     "reason": "Client and server are in separate folders. The server is split into routes, middleware, db and validation modules, and the client into an api helper and pages. No secrets are committed: .env and *.db are gitignored and .env.example holds placeholders only.",
+     "reason": "Client and server are in separate folders. The server is split into routes, middleware, db and validate modules, and the client has a small api.js wrapper used by its pages. Secrets come from .env, which is gitignored, and .env.example holds only a placeholder value.",
      "evidence": [
       {
-       "file": ".gitignore",
-       "line_end": 4,
+       "file": "server/src/index.js",
+       "line_end": 19,
        "line_start": 1
       },
       {
@@ -577,10 +573,14 @@
        "line_start": 1
       },
       {
-       "check": ".env committed"
+       "file": ".gitignore",
+       "line_end": 4,
+       "line_start": 1
       },
       {
-       "check": "Structure"
+       "file": "client/src/api.js",
+       "line_end": 15,
+       "line_start": 1
       }
      ],
      "max_marks": 8,
@@ -591,7 +591,7 @@
      "name": "README and run steps",
      "marks": 8,
      "notes": [],
-     "reason": "The README lists the features, the project structure and copy-pasteable run steps for both server and client, including setting up .env. It has an API table with methods, paths, bodies and notes, plus the Authorization header requirement.",
+     "reason": "The README gives copy-paste setup for both server and client, including the step that creates .env. It also has a full API table with bodies and notes, plus the auth header instruction. It does not state a minimum Node version, although `node --watch` needs a recent Node.",
      "evidence": [
       {
        "file": "README.md",
@@ -611,26 +611,154 @@
    ],
    "relevant": true,
    "max_total": 40,
+   "relevance": "relevant",
    "strengths": [
-    "Every todo query is scoped by user_id (findOwn, and DELETE with AND user_id), so ownership is enforced at the database level.",
-    "A centralised validation module and error handler give consistent 400/401/404/409/500 responses with friendly messages.",
-    "The server fails fast if JWT_SECRET is missing, and .env.example plus .gitignore keep secrets out of the repo.",
-    "The README has a clear run guide and an API table that anyone can follow."
+    "Every todo query is scoped by user_id, and both PATCH and DELETE return 404 for another user's task, so data cannot leak between users (todos.js:6, 34-35).",
+    "validate.js centralises validation, and PATCH reuses it in a partial mode.",
+    "The client api.js wrapper turns server errors into user-facing messages, and the pages show loading, empty and error states.",
+    "The server fails fast when JWT_SECRET is missing, and the central error handler never leaks stack traces."
    ],
    "confidence": "high",
    "penalty_pct": 0,
    "improvements": [
-    "Add UI to edit a task's title and due date (the PATCH route already supports it), not only to toggle its status.",
-    "Validate that due_date is a real calendar date (e.g. check Date parsing), not just the YYYY-MM-DD shape.",
-    "Add a few API tests (e.g. with supertest), especially for ownership checks and validation errors.",
-    "Optionally deploy the app and add the live URL to the README."
+    "Let users edit a task's title and due date in the UI. Right now the client only toggles status, although the API supports full updates.",
+    "Validate that due_date is a real calendar date (for example, check `!isNaN(Date.parse(due_date))`), not just the YYYY-MM-DD shape.",
+    "Add a few API tests (for example supertest) covering auth failures and the 404 returned for another user's task.",
+    "State the required Node version in the README. Deploying the app and adding the live link is optional but would be a nice addition."
+   ],
+   "requirements": [
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "server/src/routes/auth.js",
+       "line_end": 37,
+       "line_start": 10
+      }
+     ],
+     "requirement": "Register/login with hashed passwords"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "server/src/middleware/auth.js",
+       "line_end": 14,
+       "line_start": 3
+      },
+      {
+       "file": "server/src/index.js",
+       "line_end": 19,
+       "line_start": 19
+      }
+     ],
+     "requirement": "JWT or session auth with protected routes"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "server/src/routes/todos.js",
+       "line_end": 37,
+       "line_start": 8
+      }
+     ],
+     "requirement": "Create, list, update, delete tasks (title, due date, status)"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "server/src/routes/todos.js",
+       "line_end": 6,
+       "line_start": 6
+      },
+      {
+       "file": "server/src/routes/todos.js",
+       "line_end": 34,
+       "line_start": 34
+      }
+     ],
+     "requirement": "Tasks scoped to the owner"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "server/src/validate.js",
+       "line_end": 20,
+       "line_start": 4
+      },
+      {
+       "file": "server/src/index.js",
+       "line_end": 26,
+       "line_start": 21
+      }
+     ],
+     "requirement": "Input validation and error handling"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "server/src/db.js",
+       "line_end": 20,
+       "line_start": 1
+      },
+      {
+       "check": "Structure"
+      }
+     ],
+     "requirement": "Separate client and server, with a database"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "client/src/pages/Login.jsx",
+       "line_end": 37,
+       "line_start": 26
+      },
+      {
+       "file": "client/src/pages/Todos.jsx",
+       "line_end": 58,
+       "line_start": 36
+      }
+     ],
+     "requirement": "Frontend login, task list and task form with loading/error states"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "README.md",
+       "line_end": 41,
+       "line_start": 17
+      }
+     ],
+     "requirement": "README with setup, run steps and API overview"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": ".gitignore",
+       "line_end": 3,
+       "line_start": 3
+      },
+      {
+       "check": ".env committed"
+      }
+     ],
+     "requirement": ".env not committed"
+    }
    ],
    "ai_confidence": "high",
    "static_checks": {
     "total": 9,
     "passed": 8
    },
-   "relevance_note": "Full-stack task manager with a React client, an Express server and a SQLite database, matching the assignment.",
+   "relevance_note": "This is a React + Express task manager with JWT auth, SQLite storage and per-user task CRUD, which is exactly the assigned task.",
    "auto_release_ok": true,
    "penalty_applied": 0,
    "ai_total_reported": 40,
@@ -652,134 +780,134 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 7703,
-  "output_tokens": 2151,
-  "cache_read_tokens": 3542,
+  "output_tokens": 3114,
+  "cache_read_tokens": 4094,
   "cache_write_tokens": 1092,
-  "cost_usd": 0.08,
-  "seconds": 20.09,
+  "cost_usd": 0.0994,
+  "seconds": 27,
   "fallback_used": false,
-  "offset_ms": 96928
+  "offset_ms": 206813
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 2038
+   "offset_ms": 2764
   },
   {
    "stage": "validated",
    "message": "Checks passed: Public repository found · branch main, commit c1cbf6b locked for evaluation; README found",
    "level": "success",
-   "offset_ms": 2094
+   "offset_ms": 2787
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 16670
+   "offset_ms": 24183
   },
   {
    "stage": "ingest_detail",
    "message": "Commit c1cbf6b: 18 of 18 files read",
    "level": "info",
-   "offset_ms": 18800
+   "offset_ms": 26216
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 18830
+   "offset_ms": 26247
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 18854
+   "offset_ms": 26278
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 18901
+   "offset_ms": 26343
   },
   {
    "stage": "static_started",
    "message": "Reading your code with code (nothing is run)",
    "level": "info",
-   "offset_ms": 76981
+   "offset_ms": 179954
   },
   {
    "stage": "static_detail",
    "message": "Structure: client and server in separate folders",
    "level": "info",
-   "offset_ms": 77048
+   "offset_ms": 180017
   },
   {
    "stage": "static_detail",
    "message": "Routes ✓ 7 (server/src/index.js:17, server/src/routes/auth.js:10-26, server/src/routes/todos.js:8-33): GET /api/health, POST /register, POST /login, GET /, POST /, PATCH /:id, DELETE /:id",
    "level": "success",
-   "offset_ms": 77075
+   "offset_ms": 180048
   },
   {
    "stage": "static_detail",
    "message": "CRUD ✓ complete for /todos",
    "level": "success",
-   "offset_ms": 77100
+   "offset_ms": 180080
   },
   {
    "stage": "static_detail",
    "message": "Auth ✓ JWT + password hashing (server/src/routes/auth.js:3, server/src/routes/auth.js:8, server/src/middleware/auth.js:1, server/src/middleware/auth.js:8)",
    "level": "success",
-   "offset_ms": 77127
+   "offset_ms": 180172
   },
   {
    "stage": "static_detail",
    "message": "Password hashing ✓ bcrypt used (server/src/routes/auth.js:2, server/src/routes/auth.js:18, server/src/routes/auth.js:31)",
    "level": "success",
-   "offset_ms": 77155
+   "offset_ms": 180203
   },
   {
    "stage": "static_detail",
    "message": "Input validation ✓ manual checks: 400 responses in 4 places (server/src/routes/auth.js:13, server/src/routes/auth.js:29, server/src/routes/todos.js:15, server/src/routes/todos.js:27); no schema library",
    "level": "success",
-   "offset_ms": 77183
+   "offset_ms": 180235
   },
   {
    "stage": "static_detail",
    "message": "Error handling ✓ 3 try/catch blocks",
    "level": "success",
-   "offset_ms": 77206
+   "offset_ms": 180266
   },
   {
    "stage": "static_detail",
    "message": "README run steps ✓ run steps found: npm install, npm run dev (README.md:22-28)",
    "level": "success",
-   "offset_ms": 77237
+   "offset_ms": 180299
   },
   {
    "stage": "static_detail",
    "message": ".env committed ✓ no .env file committed; .env.example present",
    "level": "success",
-   "offset_ms": 77262
+   "offset_ms": 180330
   },
   {
    "stage": "static_done",
    "message": "Checked with code · 9 static checks",
    "level": "success",
-   "offset_ms": 77285
+   "offset_ms": 180362
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 5 criteria",
    "level": "info",
-   "offset_ms": 77309
+   "offset_ms": 180393
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 97002
+   "offset_ms": 206888
   }
  ],
  "files": []

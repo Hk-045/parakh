@@ -2,7 +2,7 @@
  "key": "fsd-weak",
  "template": "github-fsd-crud",
  "label": "Only the server folder: no client, no README",
- "recorded_at": "2026-12-18T07:26:52.648Z",
+ "recorded_at": "2026-12-19T04:17:22.049Z",
  "submission": {
   "type": "github",
   "github_url": "https://github.com/Hk-045/fsd-todo-app/tree/main/server",
@@ -133,12 +133,12 @@
    "sample_outputs": []
   },
   "size_bytes": 9064,
-  "ms": 1104,
+  "ms": 1399,
   "checks": {
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-18T07:25:01.441Z",
+    "checked_at": "2026-12-19T04:16:46.188Z",
     "texts_scanned": 8,
     "zero_width_removed": 0
    },
@@ -386,7 +386,7 @@
     "metrics": [],
     "project": "web",
     "prompts": [],
-    "checked_at": "2026-12-18T07:25:50.216Z",
+    "checked_at": "2026-12-19T04:16:47.272Z",
     "project_reason": "7 HTTP routes (src/index.js:17)"
    }
   }
@@ -396,9 +396,14 @@
    "badge": "ai_read",
    "flags": [
     {
-     "type": "incomplete",
-     "detail": "Only the server/ folder was submitted (URL points to /tree/main/server). No frontend (Q3) and no README (Q4) were found in the submitted work.",
+     "type": "other",
+     "detail": "The submitted URL points to the /tree/main/server subfolder, so only the server was read. Faculty may want to check whether a client folder and README exist elsewhere in the repo; if they do, the submission should be re-marked with them.",
      "source": "ai"
+    },
+    {
+     "type": "partial_match",
+     "detail": "Partially matches the task: Only the server folder was submitted: it is a working task API with auth, but the client pages (Q3) and the README (Q4) are missing.",
+     "source": "code"
     }
    ],
    "total": 27,
@@ -407,36 +412,27 @@
      "name": "Authentication",
      "marks": 8,
      "notes": [],
-     "reason": "Passwords are hashed with bcrypt and checked with bcrypt.compare. JWTs are signed with an env secret and a 7-day expiry. All /api/todos routes sit behind requireAuth, which returns 401 for a missing or invalid token. The server also refuses to start without JWT_SECRET.",
+     "reason": "Passwords are hashed with bcrypt and checked with bcrypt.compare. JWTs are signed with an expiry, and requireAuth protects every /api/todos route. The server also refuses to start without JWT_SECRET.",
      "evidence": [
       {
        "file": "src/routes/auth.js",
-       "quote": "jwt.sign({ sub: userId }, process.env.JWT_SECRET, { expiresIn: '7d' })",
-       "line_end": 8,
-       "line_start": 8
-      },
-      {
-       "file": "src/routes/auth.js",
-       "line_end": 20,
+       "line_end": 18,
        "line_start": 18
       },
       {
        "file": "src/routes/auth.js",
        "line_end": 32,
-       "line_start": 30
+       "line_start": 31
       },
       {
        "file": "src/middleware/auth.js",
-       "line_end": 14,
-       "line_start": 3
+       "line_end": 13,
+       "line_start": 4
       },
       {
        "file": "src/index.js",
-       "line_end": 19,
-       "line_start": 19
-      },
-      {
-       "check": "Auth"
+       "line_end": 11,
+       "line_start": 8
       }
      ],
      "max_marks": 8,
@@ -447,21 +443,20 @@
      "name": "CRUD and REST design",
      "marks": 10,
      "notes": [],
-     "reason": "GET, POST, PATCH /:id and DELETE /:id on /api/todos give full CRUD. Every query is scoped by user_id, and another user's task returns 404. Status codes are sensible: 201 on create, 204 on delete, 404 when not found, 409 for a duplicate email.",
+     "reason": "All four operations are present with sensible routes (GET, POST, PATCH /:id, DELETE /:id). They return correct status codes (201, 204, 404, 409). Every query is scoped to req.userId, so users cannot read or change other users' tasks.",
      "evidence": [
       {
        "file": "src/routes/todos.js",
        "line_end": 37,
-       "line_start": 6
-      },
-      {
-       "file": "src/routes/todos.js",
-       "quote": "DELETE FROM todos WHERE id = ? AND user_id = ?",
-       "line_end": 36,
-       "line_start": 34
+       "line_start": 8
       },
       {
        "check": "CRUD"
+      },
+      {
+       "file": "src/routes/auth.js",
+       "line_end": 16,
+       "line_start": 16
       }
      ],
      "max_marks": 10,
@@ -472,7 +467,7 @@
      "name": "Validation and errors",
      "marks": 4,
      "notes": [],
-     "reason": "Server-side validation is consistent: email format, password length, title length, date format and the status enum all return clear 400 messages. A central error handler hides stack traces. The rubric also asks for errors shown to the user, but no frontend was submitted, so that half cannot be credited.",
+     "reason": "Server-side validation is consistent: email/password and title/date/status are checked with clear 400 messages, and a central handler hides stack traces. There is no client, so nothing shows these errors to the user (same root cause as Code structure).",
      "evidence": [
       {
        "file": "src/validate.js",
@@ -487,10 +482,7 @@
       {
        "file": "src/index.js",
        "line_end": 26,
-       "line_start": 21
-      },
-      {
-       "check": "Input validation"
+       "line_start": 22
       }
      ],
      "max_marks": 6,
@@ -501,23 +493,20 @@
      "name": "Code structure",
      "marks": 5,
      "notes": [],
-     "reason": "The server is cleanly split into routes, middleware, db and validate modules. No secrets are committed; only .env.example is present. However, only the server folder was submitted, so the required client/server split cannot be seen and no client code exists in the work.",
+     "reason": "The server is cleanly split into routes, middleware, db and validate modules, with secrets read from env and only .env.example committed. The required client/server split is missing because only a server folder was submitted, with no frontend code.",
      "evidence": [
       {
        "check": "Structure"
       },
       {
-       "file": ".env.example",
-       "line_end": 3,
+       "file": "src/index.js",
+       "line_end": 19,
        "line_start": 1
       },
       {
-       "file": "src/index.js",
-       "line_end": 11,
-       "line_start": 8
-      },
-      {
-       "check": ".env committed"
+       "file": ".env.example",
+       "line_end": 3,
+       "line_start": 1
       }
      ],
      "max_marks": 8,
@@ -528,10 +517,15 @@
      "name": "README and run steps",
      "marks": 0,
      "notes": [],
-     "reason": "No README is present, so there are no setup steps, run steps or API overview. The only setup hint is the startup error message telling the user to copy .env.example.",
+     "reason": "There is no README, so no setup steps, run steps or API overview. Only package.json scripts and the JWT_SECRET error message hint at how to run it.",
      "evidence": [
       {
        "check": "README run steps"
+      },
+      {
+       "file": "package.json",
+       "line_end": 5,
+       "line_start": 5
       }
      ],
      "max_marks": 8,
@@ -541,26 +535,147 @@
    ],
    "relevant": true,
    "max_total": 40,
+   "relevance": "partial",
    "strengths": [
-    "bcrypt hashing plus JWT middleware protects every task route, and the server refuses to start without JWT_SECRET (src/index.js:8-11).",
-    "Every task query is scoped by user_id via findOwn and the DELETE WHERE clause, so users cannot read or change others' tasks.",
-    "Correct REST status codes: 201 on create, 204 on delete, 404 when not found, 409 for a duplicate email, 400 for validation errors.",
-    "A central validate.js module with clear messages, and a DB CHECK constraint on status."
+    "Every task query is scoped to the logged-in user (findOwn, and DELETE with user_id), so ownership is enforced.",
+    "Correct REST status codes: 201 on create, 204 on delete, 404 for missing or foreign tasks, 409 for a duplicate email.",
+    "Central validation module with clear messages, plus a DB CHECK constraint on status.",
+    "Fails fast when JWT_SECRET is missing, and the error handler does not leak stack traces."
    ],
    "confidence": "low",
    "penalty_pct": 0,
    "improvements": [
-    "Add a README with prerequisites, `cp .env.example .env`, `npm install`, `npm run dev`, and a table of the endpoints with example request and response bodies.",
-    "Submit the whole repository (client/ and server/), or link the repo root, so the frontend pages for login, the task list and the task form can be graded.",
-    "In the client, show the API's error messages and a loading state on every form and list.",
-    "Optionally deploy the app and add the live URL to the README."
+    "Add a client app (e.g. React in client/) with login, task list and task form pages, showing loading states and the API's error messages.",
+    "Add a README covering prerequisites, copying .env.example to .env, npm install, npm run dev, and a table of the API endpoints with example bodies.",
+    "Validate that due_date is a real calendar date, not just the YYYY-MM-DD pattern (e.g. reject 2025-13-45).",
+    "Optionally deploy the API and client, and add the live URL to the README."
+   ],
+   "requirements": [
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "src/routes/auth.js",
+       "line_end": 37,
+       "line_start": 10
+      }
+     ],
+     "requirement": "Register and login with hashed passwords"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "src/middleware/auth.js",
+       "line_end": 14,
+       "line_start": 3
+      },
+      {
+       "file": "src/index.js",
+       "line_end": 19,
+       "line_start": 19
+      }
+     ],
+     "requirement": "JWT and protected routes"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "src/routes/todos.js",
+       "line_end": 37,
+       "line_start": 8
+      }
+     ],
+     "requirement": "Create, list, update and delete tasks"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "src/db.js",
+       "line_end": 19,
+       "line_start": 12
+      }
+     ],
+     "requirement": "Task fields: title, due date, status, stored in a database"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "src/routes/todos.js",
+       "line_end": 9,
+       "line_start": 6
+      },
+      {
+       "file": "src/routes/todos.js",
+       "line_end": 34,
+       "line_start": 34
+      }
+     ],
+     "requirement": "Only the owner sees and edits their tasks"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "src/validate.js",
+       "line_end": 20,
+       "line_start": 4
+      },
+      {
+       "file": "src/index.js",
+       "line_end": 26,
+       "line_start": 21
+      }
+     ],
+     "requirement": "Input validation and error handling"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "check": "Structure"
+      }
+     ],
+     "requirement": "Separate client app"
+    },
+    {
+     "status": "missing",
+     "evidence": [],
+     "requirement": "Frontend pages: login, task list, task form with loading/error states"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "check": "README run steps"
+      }
+     ],
+     "requirement": "README with run steps and API overview"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "check": ".env committed"
+      },
+      {
+       "file": ".env.example",
+       "line_end": 3,
+       "line_start": 1
+      }
+     ],
+     "requirement": ".env not committed"
+    }
    ],
    "ai_confidence": "medium",
    "static_checks": {
     "total": 9,
     "passed": 7
    },
-   "relevance_note": "This is a task-manager API (auth plus task CRUD) for the assignment. Only the server/ folder was submitted and read; no client code and no README were included.",
+   "relevance_note": "Only the server folder was submitted: it is a working task API with auth, but the client pages (Q3) and the README (Q4) are missing.",
    "auto_release_ok": false,
    "penalty_applied": 0,
    "ai_total_reported": 27,
@@ -574,9 +689,14 @@
   "badge": "ai_read",
   "flags": [
    {
-    "type": "incomplete",
-    "detail": "Only the server/ folder was submitted (URL points to /tree/main/server). No frontend (Q3) and no README (Q4) were found in the submitted work.",
+    "type": "other",
+    "detail": "The submitted URL points to the /tree/main/server subfolder, so only the server was read. Faculty may want to check whether a client folder and README exist elsewhere in the repo; if they do, the submission should be re-marked with them.",
     "source": "ai"
+   },
+   {
+    "type": "partial_match",
+    "detail": "Partially matches the task: Only the server folder was submitted: it is a working task API with auth, but the client pages (Q3) and the README (Q4) are missing.",
+    "source": "code"
    }
   ],
   "ingestion_report": {
@@ -590,140 +710,140 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 4224,
-  "output_tokens": 2241,
-  "cache_read_tokens": 3542,
-  "cache_write_tokens": 1093,
-  "cost_usd": 0.0679,
-  "seconds": 21.5,
+  "output_tokens": 3226,
+  "cache_read_tokens": 4157,
+  "cache_write_tokens": 1096,
+  "cost_usd": 0.0877,
+  "seconds": 28.7,
   "fallback_used": false,
-  "offset_ms": 83168
+  "offset_ms": 39629
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 1564
+   "offset_ms": 2554
   },
   {
    "stage": "validated",
    "message": "Checks passed, 1 warning: Public repository found · branch main, commit c1cbf6b locked for evaluation",
    "level": "warning",
-   "offset_ms": 1587
+   "offset_ms": 2578
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 12207
+   "offset_ms": 9073
   },
   {
    "stage": "ingest_detail",
    "message": "Commit c1cbf6b: 8 of 8 files read",
    "level": "info",
-   "offset_ms": 13363
+   "offset_ms": 10152
   },
   {
    "stage": "ingest_detail",
    "message": "No README found.",
    "level": "warning",
-   "offset_ms": 13396
+   "offset_ms": 10177
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 13421
+   "offset_ms": 10202
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 13449
+   "offset_ms": 10254
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 13511
+   "offset_ms": 10306
   },
   {
    "stage": "static_started",
    "message": "Reading your code with code (nothing is run)",
    "level": "info",
-   "offset_ms": 62037
+   "offset_ms": 11213
   },
   {
    "stage": "static_detail",
    "message": "Structure: one app folder (no separate client/ and server/)",
    "level": "info",
-   "offset_ms": 62118
+   "offset_ms": 11269
   },
   {
    "stage": "static_detail",
    "message": "Routes ✓ 7 (src/index.js:17, src/routes/auth.js:10-26, src/routes/todos.js:8-33): GET /api/health, POST /register, POST /login, GET /, POST /, PATCH /:id, DELETE /:id",
    "level": "success",
-   "offset_ms": 62162
+   "offset_ms": 11298
   },
   {
    "stage": "static_detail",
    "message": "CRUD ✓ complete for /todos",
    "level": "success",
-   "offset_ms": 62278
+   "offset_ms": 11361
   },
   {
    "stage": "static_detail",
    "message": "Auth ✓ JWT + password hashing (src/routes/auth.js:3, src/routes/auth.js:8, src/middleware/auth.js:1, src/middleware/auth.js:8)",
    "level": "success",
-   "offset_ms": 62303
+   "offset_ms": 11391
   },
   {
    "stage": "static_detail",
    "message": "Password hashing ✓ bcrypt used (src/routes/auth.js:2, src/routes/auth.js:18, src/routes/auth.js:31)",
    "level": "success",
-   "offset_ms": 62332
+   "offset_ms": 11417
   },
   {
    "stage": "static_detail",
    "message": "Input validation ✓ manual checks: 400 responses in 4 places (src/routes/auth.js:13, src/routes/auth.js:29, src/routes/todos.js:15, src/routes/todos.js:27); no schema library",
    "level": "success",
-   "offset_ms": 62357
+   "offset_ms": 11443
   },
   {
    "stage": "static_detail",
    "message": "Error handling ✓ 3 try/catch blocks",
    "level": "success",
-   "offset_ms": 62381
+   "offset_ms": 11471
   },
   {
    "stage": "static_detail",
    "message": "README run steps ✗ no README",
    "level": "warning",
-   "offset_ms": 62406
+   "offset_ms": 11502
   },
   {
    "stage": "static_detail",
    "message": ".env committed ✓ no .env file committed; .env.example present",
    "level": "success",
-   "offset_ms": 62524
+   "offset_ms": 11548
   },
   {
    "stage": "static_done",
    "message": "Checked with code · 9 static checks",
    "level": "success",
-   "offset_ms": 62550
+   "offset_ms": 11581
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 5 criteria",
    "level": "info",
-   "offset_ms": 62574
+   "offset_ms": 11606
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 83251
+   "offset_ms": 39703
   }
  ],
  "files": []

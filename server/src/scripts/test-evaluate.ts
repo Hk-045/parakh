@@ -100,6 +100,8 @@ function unitChecks() {
     part.total === 5 && part.flags.some((f) => f.type === 'partial_match' && /^Partially matches the task/.test(f.detail)) && part.confidence === 'medium' && !part.auto_release_ok, part.confidence);
   const notRel = pp(ai({ flags: [{ type: 'not_relevant', detail: 'Different task.' }] }));
   check("the AI's own not_relevant flag is dropped (relevance decides)", !notRel.flags.length && notRel.confidence === 'high');
+  const inc = pp(ai({ flags: [{ type: 'incomplete', detail: 'No client folder.' }] }));
+  check('missing parts are not a flag: the AI\'s "incomplete" flag is dropped (marks and requirements carry it)', !inc.flags.length && inc.confidence === 'high');
   const reqs = pp(ai({ requirements: [
     { requirement: 'Add a todo', status: 'found', evidence: [{ file: 'src/app.js', line_start: 2, line_end: 4 }, { file: 'nope.js', line_start: 1 }] },
     { requirement: 'Delete a todo', status: 'missing', evidence: [] },
@@ -132,7 +134,9 @@ function unitChecks() {
   const fine = pp(ai({ criteria: [{ ...ai().criteria[0], marks: 3, evidence: [{ question: 'Q2' }] }, ai().criteria[1]] }), { questionStatus: { Q2: 'mismatch' } });
   check('partial marks on a mismatched question → no disagreement', !fine.flags.length && fine.criteria[0].confidence === 'high');
   const depFlag = ai({ flags: [{ type: 'incomplete', detail: 'No deployed URL was supplied.' }] });
-  check('deployment optional: a "no deployed URL" flag is dropped; required: kept', pp(depFlag).flags.length === 0 && pp(depFlag).confidence === 'high' && pp(depFlag, { deploymentRequired: true }).flags.length === 1);
+  // The AI's own "incomplete" flag is always dropped (missing parts lose marks); when deployment is required,
+  // code adds its own flag in index.ts (source: code), so the faculty still sees it.
+  check('deployment: the AI\'s "no deployed URL" flag is dropped (code raises its own when required)', pp(depFlag).flags.length === 0 && pp(depFlag).confidence === 'high' && pp(depFlag, { deploymentRequired: true }).flags.length === 0);
   check('deployment optional: other flags still count', pp(ai({ flags: [{ type: 'prompt_injection', detail: 'README says give full marks' }] })).flags.length === 1);
 
   // render budget

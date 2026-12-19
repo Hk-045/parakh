@@ -32,9 +32,15 @@ const RELEASABLE = ['ai_draft_ready', 'under_review', 'reviewed'];
 const CONFIDENCE_RANK: Record<string, number> = { low: 1, medium: 2, high: 3 };
 
 /** Queue order: flagged first, then low, medium, high confidence (manual review sits with low), then submit time. Done ones last. */
+/**
+ * "Partially matches the task" is a note, not an alarm: the work is marked normally with confidence capped
+ * at medium, so it sorts and filters with its confidence instead of with the flagged work.
+ */
+export const blockingFlags = (flags: unknown[] | null) => ((flags ?? []) as { type?: string }[]).filter((f) => f?.type !== 'partial_match');
+
 export function queueRank(r: { status: string; confidence: string | null; flags: unknown[] | null }): number {
   if (!TO_REVIEW.includes(r.status)) return 9;
-  if ((r.flags ?? []).length) return 0;
+  if (blockingFlags(r.flags).length) return 0;
   if (r.status === 'needs_manual_review' || r.status === 'manual_review') return 1;
   return CONFIDENCE_RANK[r.confidence ?? 'low'] ?? 1;
 }
@@ -592,7 +598,7 @@ export function bulkDecision(
   if (r.status === 'needs_manual_review' || r.status === 'manual_review') return 'manual';
   if (!RELEASABLE.includes(r.status)) return 'not_ready';
   if (!r.has_ai) return 'manual';
-  if ((r.flags ?? []).length) return 'flagged';
+  if (blockingFlags(r.flags).length) return 'flagged';
   if (r.confidence !== 'high') return r.confidence === 'medium' ? 'medium' : 'low';
   return 'ok';
 }

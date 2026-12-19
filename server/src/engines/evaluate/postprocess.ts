@@ -216,7 +216,9 @@ export function postprocess(input: PostprocessInput): StoredResult {
   const { ai, rubric, index } = input;
   // Deployment optional: the AI may suggest it in improvements, but it is never a flag.
   // Relevance is decided by the relevance field (code adds its own flag), so the AI's not_relevant flag would be a duplicate.
-  const aiFlags = (input.deploymentRequired ? ai.flags : ai.flags.filter((f) => !isDeploymentFlag(f))).filter((f) => f.type !== 'not_relevant');
+  // Missing parts are not a flag either: they lose marks, show as "missing" in the requirements, and a largely
+  // missing task is relevance "partial". (A required deployment that is missing is flagged by code.)
+  const aiFlags = (input.deploymentRequired ? ai.flags : ai.flags.filter((f) => !isDeploymentFlag(f))).filter((f) => f.type !== 'not_relevant' && f.type !== 'incomplete');
   const flags: Flag[] = [...aiFlags.map((f) => ({ type: f.type, detail: f.detail, source: 'ai' as const })), ...(input.codeFlags ?? [])];
   const confidenceReasons: string[] = [];
   const qs = input.questionStatus ?? {};

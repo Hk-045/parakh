@@ -10,7 +10,7 @@ const { env } = await import('../env.js');
 const { pool } = await import('../lib/db.js');
 const { createClient } = await import('@supabase/supabase-js');
 const { findTemplate } = await import('../assignments/templates.js');
-const { queueRank, clampMarks } = await import('../routes/review.js');
+const { queueRank, clampMarks, bulkDecision } = await import('../routes/review.js');
 const { postprocess, UNKNOWN_NAME_CLAIM } = await import('../engines/evaluate/postprocess.js');
 const { runStaticChecks } = await import('../engines/static/index.js');
 const { ingestCode } = await import('../ingest/code.js');
@@ -40,6 +40,9 @@ function units() {
     .map((r) => r.id)
     .join(',');
   check('queue order: flagged → low (and manual review, by submit time) → medium → high → done', order === 'flagged,low,manual,medium,high,done', order);
+  const partial = { status: 'ai_draft_ready', confidence: 'medium', flags: [{ type: 'partial_match' }] };
+  check('a partial match is a note: it sorts with its confidence (medium), not with flagged work', queueRank(partial) === queueRank({ ...partial, flags: [] }) && queueRank(partial) > 0);
+  check('a partial match is skipped in bulk as medium, not as flagged', bulkDecision({ ...partial, has_ai: true }, 'high_confidence') === 'medium');
   check('marks clamp to 0..max in steps of 0.5', clampMarks(99, 6) === 6 && clampMarks(-2, 6) === 0 && clampMarks(1.3, 6) === 1.5 && clampMarks(2.2, 6) === 2);
 }
 

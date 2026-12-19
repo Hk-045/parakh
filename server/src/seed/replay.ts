@@ -95,6 +95,9 @@ export interface StorySummary {
  * notifications. Runs inside the reset transaction; makes no AI calls.
  */
 export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySummary> {
+  // Per run: a second reset in the same server process must build the same demo.
+  missedSoFar.clear();
+  const turn = new Map<string, number>();
   resetStoryState();
   const fixtures = await loadFixtures();
   const fx = (key: string): Fixture => {
@@ -180,7 +183,15 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
         continue;
       }
       const lvl = level.get(s.name)!;
-      answer ??= pick(plan.variants[lvl], rand);
+      // Round-robin through the level's variants (not a random pick): the mix, and so each cohort's
+      // average, follows the plan's proportions even in a small batch.
+      if (!answer) {
+        const list = plan.variants[lvl];
+        const k = `${plan.key}:${cohort}:${lvl}`; // per cohort, so each cohort gets the mix
+        const n = turn.get(k) ?? 0;
+        turn.set(k, n + 1);
+        answer = list[n % list.length];
+      }
       const f = fx(answer);
 
       // Submit time: on time somewhere in the window, or late by the story's days (a few random late ones too).
@@ -486,7 +497,7 @@ export function resetStoryState() {
 
 /**
  * Problems with real colleagues' names in the demo data: flagged, late, missing, at risk, lowest score,
- * a rejected concern, or a released result below 65% (about 6.5/10). The seed throws (and rolls back) if any is found.
+ * a rejected concern, or a released result outside 65-90% (about 6.5-9 out of 10). The seed throws (and rolls back) if any is found.
  */
 export async function positiveOnlyProblems(db: Pick<PoolClient, 'query'>, now = new Date()): Promise<string[]> {
   const { rows } = await db.query<{ problem: string }>(
@@ -500,6 +511,8 @@ export async function positiveOnlyProblems(db: Pick<PoolClient, 'query'>, now = 
      union all select name || ': late on ' || title from mine where is_late
      union all select name || ': released result below 65% on ' || title from mine
        where status = 'released' and total_final is not null and total_final < 0.65 * total_marks
+     union all select name || ': released result above 90% on ' || title from mine
+       where status = 'released' and total_final is not null and total_final > 0.9 * total_marks
      union all select m.name || ': lowest score on ' || m.title from mine m
        where m.status = 'released' and m.total_final <= (
          select min(e2.total_final) from public.submissions s2 join public.evaluations e2 on e2.submission_id = s2.id

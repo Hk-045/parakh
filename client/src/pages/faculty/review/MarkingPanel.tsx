@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import StatusBadge from '@/components/StatusBadge'
 import CheckBadge from '@/components/CheckBadge'
@@ -209,9 +210,11 @@ export default function MarkingPanel({
       {ai && (
         <div className="flex flex-wrap gap-1">
           <CheckBadge kind={ai.badge} crossChecked={!!ai.cross_check?.total} staticChecks={ai.static_checks?.total} />
-          <StatusBadge status={`${ai.confidence}_confidence`} />
+          <ConfidenceBadge confidence={ai.confidence} reasons={ai.confidence_reasons} />
         </div>
       )}
+      {/* What code checked, as a fact of its own: "4 of 5 outputs matched" is not the AI's confidence. */}
+      {codeFact(detail) && <p className="text-meta tabular-nums">{codeFact(detail)}</p>}
       {t.pct > 0 && (
         <p className="rounded-lg bg-status-warning-bg px-3 py-2 text-[13px] text-status-warning-fg tabular-nums">
           Late: {fmt(t.total)} minus {fmt(t.penalty)} late penalty ({t.pct}%) = {fmt(t.after)}. Computed by code; the student sees it with the result.
@@ -624,5 +627,37 @@ function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking 
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+/** The code check's own result, kept apart from confidence. */
+function codeFact(d: Detail | undefined): string | null {
+  if (!d) return null
+  if (d.sql_check) return `Code check: ${d.sql_check.matched} of ${d.sql_check.total} outputs matched the reference.`
+  const cross = d.evaluation?.ai_result?.cross_check
+  if (cross?.total) return `KPI cross-check: ${cross.matched} of ${cross.total} values match the dataset.`
+  if (d.excel_check?.total) return `Code check: ${d.excel_check.passed} of ${d.excel_check.total} Excel checks passed.`
+  return null
+}
+
+const CONFIDENCE_RULE =
+  "How sure the AI draft is, rolled up by code: start from the AI's own rating, take the lowest criterion, " +
+  'drop to low on any flag (hidden instruction, off-topic, AI and code disagree, missing evidence), ' +
+  'and cap at medium for AI-read dashboards and partial matches. It says nothing about the marks themselves.'
+
+/** Confidence badge with the roll-up rule and this draft's reasons in a tooltip. */
+function ConfidenceBadge({ confidence, reasons }: { confidence: 'high' | 'medium' | 'low'; reasons: string[] }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" className="rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" aria-label={`${confidence} confidence: what it means`}>
+          <StatusBadge status={`${confidence}_confidence`} />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-72 text-[12px] leading-snug">
+        <p>{CONFIDENCE_RULE}</p>
+        {reasons.length > 0 && <p className="mt-1.5 font-medium">Here: {reasons.join('; ')}.</p>}
+      </TooltipContent>
+    </Tooltip>
   )
 }

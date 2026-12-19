@@ -68,22 +68,54 @@ export default function FacultyHome() {
   )
 }
 
-/** "To review": AI drafts and manual reviews waiting in my cohorts; opens the assignment with the most to look at first. */
+/** "To review": AI drafts and manual reviews waiting in my cohorts, then one row per assignment (closed ones too), each with its own Review link. */
 function ToReview({ rows }: { rows: AssignmentListItem[] }) {
-  const waiting = rows.filter((a) => a.status === 'published' && (a.to_review ?? 0) > 0)
+  const waiting = rows
+    .filter((a) => a.status === 'published' && (a.to_review ?? 0) > 0)
+    .sort((x, y) => (y.needs_attention ?? 0) - (x.needs_attention ?? 0) || (y.to_review ?? 0) - (x.to_review ?? 0))
   const count = waiting.reduce((n, a) => n + (a.to_review ?? 0), 0)
   const attention = waiting.reduce((n, a) => n + (a.needs_attention ?? 0), 0)
-  const first = [...waiting].sort((x, y) => (y.needs_attention ?? 0) - (x.needs_attention ?? 0) || (y.to_review ?? 0) - (x.to_review ?? 0))[0]
+  const first = waiting[0]
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      <StatCard
-        label="To review"
-        value={count}
-        hint={count ? `${attention} flagged or low confidence · ${waiting.length} ${waiting.length === 1 ? 'assignment' : 'assignments'}` : 'Nothing is waiting for you'}
-        to={first ? `/faculty/review/${first.id}` : undefined}
-        action={first ? 'Start reviewing' : undefined}
-      />
-      <Concerns />
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <StatCard
+          label="To review"
+          value={count}
+          hint={count ? `${attention} flagged, low confidence or manual · ${waiting.length} ${waiting.length === 1 ? 'assignment' : 'assignments'}` : 'Nothing is waiting for you'}
+          to={first ? `/faculty/review/${first.id}` : undefined}
+          action={first ? 'Start reviewing' : undefined}
+        />
+        <Concerns />
+      </div>
+      {waiting.length > 0 && (
+        <section className="overflow-hidden rounded-xl border bg-card">
+          <h2 className="border-b px-4 py-2.5 text-[13px] font-semibold">To review by assignment</h2>
+          <ul className="divide-y">
+            {waiting.map((a) => {
+              const manual = a.manual_review ?? 0
+              const closed = !!a.deadline && Date.parse(a.deadline) < Date.now()
+              return (
+                <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
+                  <span className="min-w-0">
+                    <span className="font-medium">{a.title}</span>
+                    <span className="text-meta">
+                      {' '}
+                      · <span className="tabular-nums">{a.to_review}</span>
+                      {manual ? ` (${manual} manual)` : ''}
+                      {(a.needs_attention ?? 0) - manual > 0 ? ` · ${(a.needs_attention ?? 0) - manual} flagged or low` : ''}
+                      {closed ? ' · closed' : ''}
+                    </span>
+                  </span>
+                  <Link to={`/faculty/review/${a.id}`} className="text-[13px] font-semibold text-link hover:underline">
+                    Review →
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
     </div>
   )
 }
@@ -113,7 +145,11 @@ function Concerns() {
 /** Each of my cohorts at a glance: average, at-risk count, two weakest rubric areas. Hidden until the API answers. */
 function CohortsAtAGlance() {
   const q = useQuery({ queryKey: ['faculty', 'cohorts-glance'], queryFn: () => api<{ items: Glance[] }>('/faculty/cohorts-glance') })
-  if (!q.data?.items.length) return null
+  // Loading and errors are visible (a slow answer used to leave the card silently missing).
+  if (q.isPending) return <TableSkeleton rows={2} cols={3} />
+  if (q.isError)
+    return <EmptyState title="Couldn't load your cohorts at a glance" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
+  if (!q.data.items.length) return null
   return (
     <section className="flex flex-col gap-3">
       <h2 className="font-semibold">Cohorts at a glance</h2>

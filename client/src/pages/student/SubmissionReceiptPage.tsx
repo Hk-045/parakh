@@ -100,7 +100,11 @@ export default function SubmissionReceiptPage() {
                 {reason && <span>Reason: {reason}</span>}
                 <span>
                   You don't lose marks because of this.
-                  {s.is_latest && s.can_resubmit ? ' You can also fix the file and submit again before the deadline.' : ''}
+                  {s.is_latest && s.can_resubmit
+                    ? s.resubmit_request
+                      ? ' Your faculty asked you to submit again; it won\'t count as late.'
+                      : ` You can also fix the file and submit again until ${formatWhen(s.deadline)}.`
+                    : ''}
                 </span>
               </div>
             </section>
@@ -124,21 +128,7 @@ export default function SubmissionReceiptPage() {
         <aside className="flex min-w-0 flex-col gap-4">
           <section className="flex flex-col gap-2.5 rounded-xl border bg-card px-5 py-4">
             <h2 className="text-[15px] font-semibold">What happens next</h2>
-            <p className="leading-relaxed text-[#34403A]">
-              Marks stay hidden until your faculty releases them. You'll get a notification, and the full feedback opens on this page.
-            </p>
-            <p className="leading-relaxed text-[#34403A]">
-              {!s.is_latest
-                ? 'This is an earlier submission. Only your latest submission is evaluated.'
-                : s.can_resubmit
-                  ? `Spotted a mistake? You can resubmit until ${formatWhen(s.deadline)}. Only your latest submission is evaluated.`
-                  : 'The deadline has passed, so this is the submission that gets evaluated.'}
-            </p>
-            {s.is_latest && s.can_resubmit && (
-              <Button asChild variant="outline" size="sm" className="self-start">
-                <Link to={`/student/assignments/${s.assignment_id}`}>Submit again</Link>
-              </Button>
-            )}
+            <NextStep s={s} />
           </section>
           <Activity events={live.data?.events ?? []} />
         </aside>
@@ -294,3 +284,40 @@ function FileRow({ submissionId, file }: { submissionId: string; file: Receipt['
   )
 }
 
+
+/** The next step comes from the status: released → the result; asked to resubmit → submit again; before the deadline → resubmit is possible. */
+function NextStep({ s }: { s: Receipt }) {
+  const p = 'leading-relaxed text-[#34403A]'
+  if (s.result) {
+    const close = s.result.concerns_close_at
+    const open = close && Date.now() <= Date.parse(close)
+    return (
+      <p className={p}>
+        Result released ·{' '}
+        <Link to={`/student/submissions/${s.id}`} className="font-semibold text-primary">
+          View result →
+        </Link>
+        {close ? (open ? ` · Concerns open until ${formatWhen(close)}` : ` · Concerns closed on ${formatWhen(close)}`) : ''}
+      </p>
+    )
+  }
+  if (!s.is_latest) return <p className={p}>This is an earlier submission. Only your latest submission is evaluated.</p>
+  const again = s.can_resubmit && (
+    <Button asChild variant="outline" size="sm" className="self-start">
+      <Link to={`/student/assignments/${s.assignment_id}`}>Submit again</Link>
+    </Button>
+  )
+  return (
+    <>
+      <p className={p}>Marks stay hidden until your faculty releases them. You'll get a notification, and the full feedback opens on this page.</p>
+      <p className={p}>
+        {s.resubmit_request
+          ? `Your faculty asked you to submit again: ${s.resubmit_request.reason} It won't count as late.`
+          : s.can_resubmit
+            ? `Spotted a mistake? You can resubmit until ${formatWhen(s.deadline)}. Only your latest submission is evaluated.`
+            : 'The deadline has passed, so this is the submission that gets evaluated.'}
+      </p>
+      {again}
+    </>
+  )
+}

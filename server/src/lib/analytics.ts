@@ -513,16 +513,20 @@ export async function headList(cohortIds: string[], days: number, kind: ListKind
 
 export type CellState = 'released' | 'in_review' | 'submitted' | 'missing' | 'open';
 export async function cohortProgress(cohortId: string, now = new Date()) {
-  const [cohort] = await cohortNames([cohortId]);
+  // Every read at once: one round trip of waiting instead of three.
+  const [[cohort], rows, crit, { rows: enrolled }] = await Promise.all([
+    cohortNames([cohortId]),
+    pairRows([cohortId], null),
+    criterionRows([cohortId], null),
+    // Students enrolled but with no published assignment yet still show up (empty row).
+    pool.query<{ id: string; name: string }>(
+      `select p.id, p.name from public.cohort_students cs join public.profiles p on p.id = cs.student_id where cs.cohort_id = $1 order by p.name`,
+      [cohortId],
+    ),
+  ]);
   if (!cohort) return null;
-  const [rows, crit] = await Promise.all([pairRows([cohortId], null), criterionRows([cohortId], null)]);
   const assignments = [...new Map(rows.map((r) => [r.assignment_id, { id: r.assignment_id, title: r.title, deadline: r.deadline, total_marks: r.total_marks }])).values()].sort(
     (a, b) => +new Date(a.deadline) - +new Date(b.deadline),
-  );
-  // Students enrolled but with no published assignment yet still show up (empty row).
-  const { rows: enrolled } = await pool.query<{ id: string; name: string }>(
-    `select p.id, p.name from public.cohort_students cs join public.profiles p on p.id = cs.student_id where cs.cohort_id = $1 order by p.name`,
-    [cohortId],
   );
   const stats = new Map(studentStats(rows, now).map((s) => [s.student_id, s]));
   const state = (r: PairRow): CellState =>

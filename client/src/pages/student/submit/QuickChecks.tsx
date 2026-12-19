@@ -1,7 +1,10 @@
 import { AlertTriangle, Check, CircleX, Loader2 } from 'lucide-react'
 import type { QuickCheck } from '@/lib/student'
 
-/** "Quick checks before you submit" (design/Submit): ✓ facts, amber warnings, errors that block. */
+/**
+ * "Quick checks before you submit" (design/Submit): facts, amber warnings, errors that block.
+ * A passed check is a fact ("it runs"), never a grade, so it wears a quiet grey tick, not the green of a correct answer.
+ */
 export default function QuickChecks({ checks, checking, title = 'Quick checks before you submit' }: { checks: QuickCheck[] | null; checking?: boolean; title?: string }) {
   if (!checks && !checking) return null
   return (
@@ -13,7 +16,7 @@ export default function QuickChecks({ checks, checking, title = 'Quick checks be
       {checks?.map((c, i) =>
         c.level === 'ok' ? (
           <div key={i} className="flex items-start gap-2.5 text-sm">
-            <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-label="OK" />
+            <Check className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Checked" />
             <span>{c.text}</span>
           </div>
         ) : (

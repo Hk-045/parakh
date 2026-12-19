@@ -216,6 +216,8 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
                 and s.status in ('ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review'))::int as to_review,
             (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
                 and s.status = 'ai_draft_ready')::int as drafts_ready,
+            (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
+                and s.status in ('needs_manual_review', 'manual_review'))::int as manual_review,
             (select count(*) from public.submissions s left join public.evaluations e on e.submission_id = s.id
               where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
                 and s.status in ('ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review')

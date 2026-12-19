@@ -5,6 +5,10 @@ services:
     name: parakh-api
     runtime: node
     plan: free # switch to a paid instance before judging so it never sleeps
+    # Region: the database is in Mumbai (Supabase ap-south-1). Singapore is Render's closest region
+    # (~60 ms per round trip instead of ~230 ms from the default Oregon). A region is fixed when a
+    # service is created: to move, create the service again in Singapore and point the client to it.
+    # region: singapore   (uncomment only for a newly created service; an existing one keeps its region)
     buildCommand: npm ci --workspace server && npm run build -w server
     startCommand: npm start -w server
     healthCheckPath: /api/health

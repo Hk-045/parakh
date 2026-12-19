@@ -171,8 +171,10 @@ function viewerOf(type: string, bundle: Bundle | null, s: { sql_answers?: unknow
 
 reviewRouter.get('/faculty/review/:id', async (req, res) => {
   const s = await submissionForReview(req, String(req.params.id));
-  const rubric = await rubricOf(s.assignment_id);
-  const { rows } = await pool.query(
+  // Rubric, evaluation and my autosaved draft in parallel: one wait instead of three.
+  const [rubric, { rows }, draftQ] = await Promise.all([
+    rubricOf(s.assignment_id),
+    pool.query(
     `select e.id, e.ai_result, e.final_result, e.review_version, e.reviewed_at, rp.name as reviewed_by_name,
             e.released_at, e.concerns_close_at, lp.name as released_by_name,
             b.bundle, b.type as bundle_type
@@ -183,11 +185,11 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
        left join public.evidence_bundles b on b.submission_id = s.id
       where s.id = $1`,
     [s.id],
-  );
+    ),
+    pool.query(`select draft, base_version, updated_at from public.review_drafts where submission_id = $1 and faculty_id = $2`, [s.id, req.user!.id]),
+  ]);
   const r = rows[0];
-  const draft = (
-    await pool.query(`select draft, base_version, updated_at from public.review_drafts where submission_id = $1 and faculty_id = $2`, [s.id, req.user!.id])
-  ).rows[0];
+  const draft = draftQ.rows[0];
   const { sql_answers: _sa, student_id: _st, file_paths, ...sub } = s;
   // The original work is always reachable (also with no AI draft): files by index (signed URL on click), or the repo + locked commit.
   sub.files = ((file_paths ?? []) as { name: string; size: number; mime: string }[]).map((f, index) => ({ index, name: f.name, size: f.size, mime: f.mime }));

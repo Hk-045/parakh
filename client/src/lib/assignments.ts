@@ -1,3 +1,4 @@
+import { istDay, relativeDeadline } from './deadline'
 import type { Category } from './head'
 import type { Domain } from './types'
 import type { Tone } from '@/components/StatusBadge'
@@ -122,6 +123,8 @@ export interface AssignmentListItem {
   submitted: number
   /** In my cohorts: waiting for a person (AI drafts + manual review) */
   to_review?: number
+  /** Among to_review: no AI draft, faculty mark by hand */
+  manual_review?: number
   drafts_ready?: number
   /** Flagged, low confidence or manual review, among to_review */
   needs_attention?: number
@@ -160,20 +163,12 @@ export function assignmentStatus(a: { status: string; deadline: string | null })
   return { label: 'Open', tone: 'success' }
 }
 
-/** "Tomorrow, 23:59" / "In 4 days" / "22 Dec, 23:59" / "Closed 3 Dec" */
+/** "Tomorrow, 23:59 IST" / "In 4 days" / "On 22 Dec" / "Closed 3 Dec". Same rule as students (lib/deadline). */
 export function formatDeadline(iso: string | null): string {
   if (!iso) return '–'
-  const d = new Date(iso)
-  const now = new Date()
-  const time = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })
-  const day = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
-  if (d < now) return `Closed ${day}`
-  const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
-  const days = Math.round((startOf(d) - startOf(now)) / 86400000)
-  if (days === 0) return `Today, ${time}`
-  if (days === 1) return `Tomorrow, ${time}`
-  if (days < 7) return `In ${days} days`
-  return `${day}, ${time}`
+  const r = relativeDeadline(iso, Date.now())
+  if (r.passed) return `Closed ${istDay(Date.parse(iso))}`
+  return r.text.charAt(0).toUpperCase() + r.text.slice(1)
 }
 
 // ---------------------------------------------------------------------------

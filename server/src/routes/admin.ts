@@ -3,7 +3,8 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { supabaseAdmin } from '../lib/supabase.js';
-import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
+import { HttpError, clearProfileCache, requireAuth, requireRole } from '../middleware/auth.js';
+import { clearHeadCache } from './analytics.js';
 import { resetDemoData } from '../seed/seed.js';
 
 export const adminRouter = Router();
@@ -249,6 +250,8 @@ adminRouter.post('/admin/reset-demo', async (_req, res) => {
   resetRunning = true;
   try {
     const summary = await resetDemoData();
+    clearProfileCache();
+    clearHeadCache();
     res.json(summary);
   } finally {
     resetRunning = false;

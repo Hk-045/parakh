@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 import { pool } from '../lib/db.js';
 import { supabaseAdmin } from '../lib/supabase.js';
+import { recordAuth } from '../lib/timing.js';
 
 export type Role = 'admin' | 'faculty' | 'student' | 'head';
 
@@ -36,19 +37,37 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   if (!token) return next(new HttpError(401, 'Sign in to continue.'));
 
   // getClaims verifies the JWT signature (locally via JWKS for asymmetric keys, otherwise via the Auth server).
+  const t0 = performance.now();
   const { data, error } = await supabaseAdmin.auth.getClaims(token);
+  recordAuth(performance.now() - t0);
   const userId = data?.claims?.sub;
   if (error || !userId) return next(new HttpError(401, 'Your session expired. Sign in again.'));
 
+  const cached = profileCache.get(userId);
+  if (cached && cached.until > Date.now()) {
+    req.user = cached.user;
+    return next();
+  }
   const { rows } = await pool.query<AuthUser>(
     `select id, email, name, role, head_scope, head_domain, is_demo from public.profiles where id = $1`,
     [userId],
   );
   if (rows.length === 0) return next(new HttpError(403, 'Your account has no Parakh profile yet. Ask an admin to add you.'));
 
+  profileCache.set(userId, { user: rows[0], until: Date.now() + PROFILE_TTL_MS });
   req.user = rows[0];
   next();
 };
+
+/**
+ * Profiles change rarely (role and scope are set when a user is created), so each one is kept for a
+ * minute instead of read on every request. Cleared whenever profiles are written (user creation, demo reset).
+ */
+const PROFILE_TTL_MS = 60_000;
+const profileCache = new Map<string, { user: AuthUser; until: number }>();
+export function clearProfileCache() {
+  profileCache.clear();
+}
 
 /** Allows only the given roles. Use after requireAuth. */
 export const requireRole =

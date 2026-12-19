@@ -246,18 +246,19 @@ function QueuePanel({
             </span>
           )}
         </div>
-        <div className="flex gap-2">
-          <select aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)} className="h-8 min-w-0 flex-1 rounded-md border bg-card px-1.5 text-[13px]">
+        {/* Stacked, full width: side by side they were cut off in the 240px column ("Any confid…"). */}
+        <div className="flex flex-col gap-1.5">
+          <select aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)} className="h-8 w-full rounded-md border bg-card px-1.5 text-[13px]">
             <option value="to_review">To review</option>
             <option value="reviewed">Reviewed</option>
             <option value="all">All</option>
           </select>
-          <select aria-label="Confidence" value={confFilter} onChange={(e) => setConfFilter(e.target.value as ConfFilter)} className="h-8 min-w-0 flex-1 rounded-md border bg-card px-1.5 text-[13px]">
+          <select aria-label="Confidence" value={confFilter} onChange={(e) => setConfFilter(e.target.value as ConfFilter)} className="h-8 w-full rounded-md border bg-card px-1.5 text-[13px]">
             <option value="all">Any confidence</option>
             <option value="flagged">Flagged</option>
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
+            <option value="low">Low confidence</option>
+            <option value="medium">Medium confidence</option>
+            <option value="high">High confidence</option>
           </select>
         </div>
       </div>

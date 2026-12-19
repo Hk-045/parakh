@@ -1,3 +1,4 @@
+import { formatIst } from '@/lib/deadline'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -683,7 +684,7 @@ function PublishedSummary({ detail, cohorts }: { detail: AssignmentDetail; cohor
       </div>
       <div>
         <dt className="text-meta">Deadline</dt>
-        <dd className="font-medium">{detail.deadline ? new Date(detail.deadline).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '–'}</dd>
+        <dd className="font-medium">{detail.deadline ? formatIst(detail.deadline) : '–'}</dd>
       </div>
       <div>
         <dt className="text-meta">Late policy</dt>

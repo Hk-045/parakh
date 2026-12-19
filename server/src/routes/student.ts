@@ -482,14 +482,19 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
   const ai = e.ai_result ?? {};
   const afterDeadline = Date.now() > new Date(deadline).getTime();
 
-  const avg = (
-    await pool.query(
+  const open = !e.concerns_close_at || Date.now() <= new Date(e.concerns_close_at).getTime();
+  // The cohort average, this result's concerns and the reply hint don't depend on each other: one wait, not three.
+  const [avgQ, concerns, replyHintText] = await Promise.all([
+    pool.query(
       `select count(*)::int as n, avg(e.total_final)::float as avg
          from public.submissions s join public.evaluations e on e.submission_id = s.id
         where s.assignment_id = $1 and s.is_latest and s.cohort_id is not distinct from $2 and e.released_at is not null`,
       [assignmentId, cohortId],
-    )
-  ).rows[0];
+    ),
+    concernsForResult(e.id),
+    open ? replyHint(e.released_by, e.released_by_name) : Promise.resolve(null),
+  ]);
+  const avg = avgQ.rows[0];
 
   const checks = e.checks ?? {};
   // SQL: ✓/✗ per question and the student's own output; the expected rows only once the deadline has passed.
@@ -540,8 +545,6 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
           ? `AI-read · ${checks.static.total} static checks`
           : 'AI-read';
 
-  const concerns = await concernsForResult(e.id);
-  const open = !e.concerns_close_at || Date.now() <= new Date(e.concerns_close_at).getTime();
   return {
     total: f.total,
     max_total: f.max_total,
@@ -567,7 +570,7 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
     })),
     concerns_open: open,
     concern_min_chars: MIN_CONCERN_CHARS,
-    concern_reply_hint: open ? await replyHint(e.released_by, e.released_by_name) : null,
+    concern_reply_hint: replyHintText,
     // criterion_id null = an overall concern. Before/after marks only when the faculty changed them.
     concerns: concerns.map((c) => ({
       id: c.id,

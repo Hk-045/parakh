@@ -174,9 +174,9 @@ export const TEMPLATES: Template[] = [
         },
       ],
       rubric: [
-        { name: 'Query correctness', category: 'correctness', description: 'All outputs match the reference.', max_marks: 4, levels: lv(4, 2, 'All 5 outputs match.', '3 or 4 outputs match.') },
-        { name: 'Joins and filters', category: 'correctness', description: 'Correct join keys and date filters.', max_marks: 2, levels: lv(2, 1, 'Every join and filter is right.', 'One join or filter is wrong.') },
-        { name: 'Aggregation logic', category: 'correctness', description: 'Right GROUP BY, HAVING and aggregate functions.', max_marks: 2, levels: lv(2, 1, 'Every aggregation is right.', 'One aggregation is wrong.') },
+        { name: 'Query correctness', category: 'correctness', description: 'Output only: how many query results match the reference (verified by running them). Method mistakes are judged under Joins and filters or Aggregation logic.', max_marks: 4, levels: lv(4, 2, 'All 5 outputs match.', '3 or 4 outputs match.') },
+        { name: 'Joins and filters', category: 'correctness', description: 'Method only: correct join keys and join type, and the right WHERE / date filters. A wrong output is judged under Query correctness.', max_marks: 2, levels: lv(2, 1, 'Every join and filter is right.', 'One join or filter is wrong.') },
+        { name: 'Aggregation logic', category: 'correctness', description: 'Method only: the right GROUP BY, HAVING and aggregate functions. A wrong output is judged under Query correctness.', max_marks: 2, levels: lv(2, 1, 'Every aggregation is right.', 'One aggregation is wrong.') },
         { name: 'Readability', category: 'code_quality', description: 'Clear aliases, formatting and comments.', max_marks: 2, levels: lv(2, 1, 'Consistent aliases and layout.', 'Works but hard to read.') },
       ],
       sql_schema: SQL_SCHEMA,
@@ -247,9 +247,9 @@ export const TEMPLATES: Template[] = [
         },
       ],
       rubric: [
-        { name: 'Query correctness', category: 'correctness', description: 'All outputs match the reference.', max_marks: 4, levels: lv(4, 2, 'All 5 outputs match.', '3 or 4 outputs match.') },
-        { name: 'Joins and filters', category: 'correctness', description: 'Right join type (LEFT JOIN where rows may be missing) and date filters.', max_marks: 2, levels: lv(2, 1, 'Every join and filter is right.', 'One join or filter is wrong.') },
-        { name: 'Aggregation logic', category: 'correctness', description: 'Right GROUP BY, HAVING, MIN and percentage maths.', max_marks: 2, levels: lv(2, 1, 'Every aggregation is right.', 'One aggregation is wrong.') },
+        { name: 'Query correctness', category: 'correctness', description: 'Output only: how many query results match the reference (verified by running them). Method mistakes are judged under Joins and filters or Aggregation logic.', max_marks: 4, levels: lv(4, 2, 'All 5 outputs match.', '3 or 4 outputs match.') },
+        { name: 'Joins and filters', category: 'correctness', description: 'Method only: the right join type (LEFT JOIN where rows may be missing) and the right WHERE / date filters. A wrong output is judged under Query correctness.', max_marks: 2, levels: lv(2, 1, 'Every join and filter is right.', 'One join or filter is wrong.') },
+        { name: 'Aggregation logic', category: 'correctness', description: 'Method only: the right GROUP BY, HAVING, MIN and percentage maths. A wrong output is judged under Query correctness.', max_marks: 2, levels: lv(2, 1, 'Every aggregation is right.', 'One aggregation is wrong.') },
         { name: 'Readability', category: 'code_quality', description: 'Clear aliases, formatting and comments.', max_marks: 2, levels: lv(2, 1, 'Consistent aliases and layout.', 'Works but hard to read.') },
       ],
       sql_schema: SQL_SCHEMA,
@@ -436,7 +436,7 @@ export const TEMPLATES: Template[] = [
       total_marks: 40,
       problem_statement:
         'Build a chatbot that answers questions about an uploaded PDF using retrieval-augmented generation. Chunk the PDF, embed the chunks, ' +
-        'retrieve the most relevant ones and answer with citations. Submit the public repo and 3 sample question/answer pairs (a deployed URL is optional).',
+        'retrieve the most relevant ones and answer with citations. Submit the public repo and exactly 3 sample question/answer pairs in the submit form (as text or screenshots). Examples that are only in your README don\'t count. A deployed URL is optional.',
       type_notes:
         'Required features: PDF upload, chunking with overlap, embeddings + vector search, answers that cite page numbers, ' +
         'a refusal when the answer is not in the PDF, API errors and token limits handled, a guard against prompt injection in the PDF text, keys in .env.',
@@ -444,14 +444,14 @@ export const TEMPLATES: Template[] = [
         { prompt: 'Ingestion: upload a PDF, chunk it and store embeddings.', reference_query: '', order_matters: false },
         { prompt: 'Retrieval and answer: top-k search, a grounded prompt, page citations.', reference_query: '', order_matters: false },
         { prompt: 'Guardrails: say "not in the document" when unsure; resist instructions hidden in the PDF.', reference_query: '', order_matters: false },
-        { prompt: 'Add 3 sample question/answer pairs or screenshots to the README (deploying is optional).', reference_query: '', order_matters: false },
+        { prompt: 'Evidence: enter 3 sample question/answer pairs in the submit form, as text or screenshots. README examples don\'t count; deploying is optional.', reference_query: '', order_matters: false },
       ],
       rubric: [
         { name: 'Retrieval pipeline', category: 'correctness', description: 'Sensible chunking, embeddings and top-k retrieval.', max_marks: 10, levels: lv(10, 5, 'Complete and tuned.', 'Works but naive.') },
         { name: 'Prompt design and grounding', category: 'code_quality', description: 'Prompt keeps answers to the retrieved text and cites pages.', max_marks: 8, levels: lv(8, 4, 'Grounded with citations.', 'Answers drift or no citations.') },
         { name: 'Guardrails', category: 'edge_cases', description: 'Refuses out-of-document questions; handles injection in the PDF.', max_marks: 8, levels: lv(8, 4, 'Both handled.', 'One handled.') },
         { name: 'Reliability', category: 'edge_cases', description: 'API errors, retries and token limits handled; keys not committed.', max_marks: 6, levels: lv(6, 3, 'Robust.', 'Some failures unhandled.') },
-        { name: 'Evidence it works', category: 'correctness', description: 'The sample question/answer pairs are correct, cite the source and show the app working.', max_marks: 8, levels: lv(8, 4, 'Three good, cited samples.', 'Samples missing, wrong or uncited.') },
+        { name: 'Evidence it works', category: 'correctness', description: 'The 3 sample question/answer pairs from the submit form are correct, cite the page and show the app working. README examples don\'t count.', max_marks: 8, levels: lv(8, 4, 'All 3 samples correct and cited.', 'Fewer than 3, wrong or uncited.') },
       ],
       sql_schema: '',
       sql_seed: '',

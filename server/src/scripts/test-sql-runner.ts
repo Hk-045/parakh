@@ -4,7 +4,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { env } from '../env.js';
 import { pool } from '../lib/db.js';
-import { runSql } from '../engines/sql/runner.js';
+import { friendlyError, runSql } from '../engines/sql/runner.js';
+import { samplePairChecks, SAMPLE_PAIRS } from '../submissions/checks.js';
 import { findTemplate } from '../assignments/templates.js';
 
 const API = (process.argv[2] || `http://localhost:${env.PORT}`).replace(/\/$/, '');
@@ -159,9 +160,30 @@ async function apiChecks(startedAt: Date) {
   console.log(`      cleaned up ${del.rowCount} test assignment(s)`);
 }
 
+/** Audit P1-10 (an error line only when certain) and P1-11 (one sample-pair count). */
+async function errorLineChecks() {
+  const q3 = 'SELECT region,\n  SUM(amount) AS revenue\nFROM orders\nGROUP region\nORDER BY revenue DESC';
+  const real = await runSql({ schema: 'CREATE TABLE orders (region TEXT, amount REAL);', seed: "INSERT INTO orders VALUES ('East', 1);", query: q3 });
+  check('GROUP without BY: named, on the line where it is (4), not line 1', !real.ok && real.line === 4 && /GROUP needs BY/.test(real.error), JSON.stringify(real));
+  const amb = friendlyError('no such column: amount', 'SELECT amount\nFROM t\nWHERE amount > 2');
+  check('a word that appears twice: no line number, only the error', amb.line === undefined && !/^Line/.test(amb.error), JSON.stringify(amb));
+  const once = friendlyError('no such column: regon', "SELECT region\nFROM orders\nWHERE regon = 'East'");
+  check('a word that appears once: its line', once.line === 3 && once.error.startsWith('Line 3:'), JSON.stringify(once));
+  const sub = friendlyError('no such column: amount', 'SELECT amountx\nFROM t\nWHERE amount > 2');
+  check('whole words only: "amountx" does not count as "amount"', sub.line === 3, JSON.stringify(sub));
+  const two = samplePairChecks([{ input: 'a', output: 'b' }, { input: 'c', output: 'd' }], 0).checks;
+  check(`GenAI samples: 2 of ${SAMPLE_PAIRS} → asks for 1 more and says README examples don't count`, SAMPLE_PAIRS === 3 && two.length === 1 && two[0].level === 'warning' && /Add 1 more/.test(two[0].text) && /README/.test(two[0].text), JSON.stringify(two));
+  const three = samplePairChecks([{ input: 'a', output: 'b' }, { input: 'c', output: 'd' }, { input: 'e', output: 'f' }], 0).checks;
+  check('GenAI samples: 3 → ok', three.length === 1 && three[0].level === 'ok');
+  const rag = findTemplate('github-genai-rag');
+  const texts = rag ? [rag.draft.problem_statement, rag.draft.questions.map((x) => x.prompt).join(' '), rag.draft.rubric.map((c) => `${c.description} ${JSON.stringify(c.levels)}`).join(' ')] : [];
+  check('RAG template: task, questions and rubric all say 3 and that README examples do not count', texts.length === 3 && texts.every((t) => /\b3\b/.test(t) && /README/.test(t)) && !texts.some((t) => /2–3|2-3/.test(t)), rag ? '' : 'template not found');
+}
+
 async function main() {
   const startedAt = new Date(Date.now() - 1000);
   await runnerChecks();
+  await errorLineChecks();
   const reachable = await fetch(`${API}/api/health`).then((r) => r.ok).catch(() => false);
   if (reachable) await apiChecks(startedAt);
   else {

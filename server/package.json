@@ -17,6 +17,7 @@
     "test:static": "tsx src/scripts/test-static.ts",
     "test:safety": "tsx src/scripts/test-safety.ts",
     "test:review": "tsx src/scripts/test-review.ts",
+    "perf": "tsx src/scripts/perf.ts",
     "test:release": "tsx src/scripts/test-release.ts",
     "test:concerns": "tsx src/scripts/test-concerns.ts",
     "test:head": "tsx src/scripts/test-head.ts",

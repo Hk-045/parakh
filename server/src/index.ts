@@ -11,11 +11,14 @@ import { reviewRouter } from './routes/review.js';
 import { concernsRouter } from './routes/concerns.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { analyticsRouter } from './routes/analytics.js';
+import { timing } from './lib/timing.js';
+import { warmPool } from './lib/db.js';
 import { evaluateHandler, ingestHandler, startWorker } from './jobs/worker.js';
 
 const app = express();
 
-app.use(cors({ origin: allowedOrigins }));
+app.use(timing);
+app.use(cors({ origin: allowedOrigins, exposedHeaders: ['Server-Timing'] }));
 app.use(express.json({ limit: '2mb' }));
 
 app.get('/api/health', (_req, res) => {
@@ -78,6 +81,7 @@ if (env.MEMORY_LOG_SECONDS > 0) {
 
 app.listen(env.PORT, () => {
   console.log(`Parakh API listening on http://localhost:${env.PORT}`);
+  warmPool().catch((e) => console.error('[db] warm-up failed:', (e as Error).message));
   // The job worker lives in the same service (CLAUDE.md §3): poll every 2 s, 2 jobs at a time.
   // Off by default locally: local and live share one database (WORKER_ENABLED, see .env.example).
   if (env.WORKER_ENABLED) {

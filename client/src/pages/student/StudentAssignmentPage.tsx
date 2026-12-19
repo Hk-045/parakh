@@ -549,7 +549,7 @@ function SubmitPanel({
 }
 
 // ---------------------------------------------------------------------------
-// GenAI: 2-3 sample inputs with the app's output (text or a screenshot)
+// GenAI: 3 sample inputs with the app's output (text or a screenshot)
 // ---------------------------------------------------------------------------
 interface PairDraft {
   input: string
@@ -563,7 +563,7 @@ function SamplePairs({ pairs, onChange, disabled }: { pairs: PairDraft[]; onChan
   return (
     <fieldset className="flex flex-col gap-3">
       <legend className="mb-1 text-sm font-medium">Sample inputs and outputs</legend>
-      <p className="text-meta -mt-1">Add 2–3 things you asked your app and what it answered. Paste the answer or attach a screenshot.</p>
+      <p className="text-meta -mt-1">Add 3 things you asked your app and what it answered. Paste the answer or attach a screenshot. These 3 are marked; examples only in your README don't count.</p>
       {pairs.map((p, i) => (
         <div key={i} className="flex flex-col gap-2 rounded-[10px] border bg-background p-3">
           <div className="flex items-center justify-between">

@@ -1,3 +1,4 @@
+import { formatIst, relativeDeadline } from './deadline'
 import type { Tone } from '@/components/StatusBadge'
 import type { SubmissionType } from './assignments'
 
@@ -232,27 +233,18 @@ export interface SubmitResult {
 }
 
 const DAY = 86_400_000
-const time = (d: Date) => d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })
-const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString()
 
-/** "Due today, 23:59" / "Due tomorrow, 23:59" / "Due in 4 days" / "Due 24 Dec" / "Deadline passed". */
+/** "Due today, 23:59 IST" / "Due tomorrow, 23:59 IST" / "Due in 4 days" / "Due on 24 Dec" / "Deadline passed". Same rule as faculty (lib/deadline). */
 export function dueLabel(deadline: string, now: number): { text: string; tone: Tone } {
-  const d = new Date(deadline)
-  const diff = d.getTime() - now
-  if (diff < 0) return { text: 'Deadline passed', tone: 'warning' }
-  const today = new Date(now)
-  const tomorrow = new Date(now + DAY)
-  const soon = diff < 2 * DAY
-  if (sameDay(d, today)) return { text: `Due today, ${time(d)}`, tone: 'warning' }
-  if (sameDay(d, tomorrow)) return { text: `Due tomorrow, ${time(d)}`, tone: 'warning' }
-  const days = Math.ceil(diff / DAY)
-  if (days <= 7) return { text: `Due in ${days} days`, tone: soon ? 'warning' : 'neutral' }
-  return { text: `Due ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`, tone: 'neutral' }
+  const r = relativeDeadline(deadline, now)
+  if (r.passed) return { text: 'Deadline passed', tone: 'warning' }
+  const soon = Date.parse(deadline) - now < 2 * DAY
+  return { text: `Due ${r.text}`, tone: r.days <= 1 || soon ? 'warning' : 'neutral' }
 }
 
+/** "22 Dec, 23:59 IST" */
 export function formatWhen(iso: string) {
-  const d = new Date(iso)
-  return d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
+  return formatIst(iso)
 }
 
 /** Status + next action for one row of "Due next". */

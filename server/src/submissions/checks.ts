@@ -42,7 +42,7 @@ export interface SubmissionInput {
   deployed_url?: string;
   insights_text?: string;
   text_answer?: string;
-  /** GenAI repos: 2-3 sample inputs with the app's output as text or a screenshot (index into files). */
+  /** GenAI repos: 3 sample inputs (SAMPLE_PAIRS) with the app's output as text or a screenshot (index into files). */
   sample_outputs?: SamplePair[];
 }
 
@@ -394,13 +394,20 @@ async function sqlChecks(a: AssignmentForCheck, answers: string[]): Promise<{ ch
     if (r.ok) runs++;
     else notRun.push({ level: 'warning', text: `${q.label} doesn't run on the sample data: ${r.error} You can still submit, but it will likely lose marks.` });
   }
-  if (!out.some((c) => c.level === 'error')) out.push({ level: 'ok', text: `${runs} of ${list.length} queries run on the sample data` });
+  if (!out.some((c) => c.level === 'error')) out.push({
+      level: 'ok',
+      // A query that runs is not a correct answer: say only what was checked.
+      text: `${runs === list.length ? `All ${runs}` : `${runs} of ${list.length}`} ${list.length === 1 ? 'query' : 'queries'} ran on sample data. Correctness is checked after submission.`,
+    });
   return { checks: [...out, ...notRun], answers: list };
 }
 
 // ---------------------------------------------------------------------------
 /** GenAI repos may attach up to 3 screenshots of the app's output. */
 export const GENAI_SCREENSHOTS = { exts: ['png', 'jpg', 'jpeg'], maxFiles: 3, label: "up to 3 PNG/JPG screenshots of your app's output" };
+
+/** GenAI evidence: how many sample input/output pairs the task, the form and the rubric ask for. */
+export const SAMPLE_PAIRS = 3;
 
 export function samplePairChecks(raw: SamplePair[], imageCount: number): { checks: QuickCheck[]; pairs: SamplePair[] } {
   const pairs = raw
@@ -414,8 +421,10 @@ export function samplePairChecks(raw: SamplePair[], imageCount: number): { check
     if (img !== undefined && (!Number.isInteger(img) || img < 0 || img >= imageCount)) out.push({ level: 'error', text: `Sample ${i + 1}: the screenshot is missing. Attach it again.` });
     else if (!p.output && img === undefined) out.push({ level: 'error', text: `Sample ${i + 1}: add your app's output as text or a screenshot.` });
   });
-  if (pairs.length < 2) {
-    out.push({ level: 'warning', text: `Add ${pairs.length === 0 ? '2–3' : 'at least one more'} sample input/output ${pairs.length === 0 ? 'pairs' : 'pair'}. They show your app works and are part of the marks.` });
+  // One count everywhere (task, form, rubric): 3 pairs, entered here. README examples don't count.
+  if (pairs.length < SAMPLE_PAIRS) {
+    const more = SAMPLE_PAIRS - pairs.length;
+    out.push({ level: 'warning', text: `Add ${more} more sample input/output ${more === 1 ? 'pair' : 'pairs'}: the task asks for ${SAMPLE_PAIRS}, and they are part of the marks. Examples only in your README don't count.` });
   } else if (!out.length) {
     out.push({ level: 'ok', text: `${pairs.length} sample input/output pairs added` });
   }

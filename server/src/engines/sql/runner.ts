@@ -103,14 +103,20 @@ const TYPO_FIX: Record<string, string> = {
 export function friendlyError(raw: string, query: string, tables: string[] = []): { error: string; line?: number } {
   const msg = raw.replace(/^Error:\s*/, '').trim();
   const masked = maskSql(query);
+  // A line number only when it is certain: the word SQLite names appears exactly once in the query.
+  // ("near region" with region in the SELECT list and in the GROUP BY would otherwise point at line 1.)
   const find = (token: string) => {
-    const i = masked.toLowerCase().indexOf(token.toLowerCase());
-    return i === -1 ? undefined : lineAt(query, i);
+    const esc = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const hits = [...masked.matchAll(new RegExp(`(?<![\\w])${esc}(?![\\w])`, 'gi'))];
+    return hits.length === 1 ? lineAt(query, hits[0].index!) : undefined;
   };
   const tableList = tables.length ? ` Tables: ${tables.join(', ')}.` : '';
   const withLine = (line: number | undefined, text: string) => ({ error: line ? `Line ${line}: ${text}` : text, line });
 
   let m = msg.match(/near "(.+?)": syntax error/);
+  // GROUP / ORDER without BY: name the real mistake, at the line where it is.
+  const noBy = m && /\b(GROUP|ORDER)\b(?!\s+BY\b)/i.exec(masked);
+  if (m && noBy) return withLine(lineAt(query, noBy.index), `${noBy[1].toUpperCase()} needs BY: write ${noBy[1].toUpperCase()} BY.`);
   if (m) {
     // SQLite often reports the word after a misspelled keyword ("SELECT a FORM t" -> near "t"); name the typo.
     const typo = /\b(FORM|FRMO|FRM|FOM|WHRE|WEHRE|WHER|GROPU|GRUOP|GRUP|ODER|ORDR|SELET|SELCT|JION|JOIN\s+ON|HAVNG|LIMT)\b/i.exec(masked);

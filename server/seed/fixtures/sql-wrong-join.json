@@ -2,7 +2,7 @@
  "key": "sql-wrong-join",
  "template": "sql-joins-groupby",
  "label": "Q1 and Q4 join regions on the wrong key",
- "recorded_at": "2026-12-19T15:08:24.557Z",
+ "recorded_at": "2026-12-19T17:59:02.674Z",
  "submission": {
   "type": "sql",
   "github_url": null,
@@ -112,7 +112,7 @@
    "summary": "5 of 5 queries parsed"
   },
   "size_bytes": 2007,
-  "ms": 220,
+  "ms": 337,
   "checks": {
    "sql": {
     "total": 5,
@@ -482,12 +482,12 @@
       }
      }
     ],
-    "checked_at": "2026-12-19T15:06:40.976Z"
+    "checked_at": "2026-12-19T17:58:30.834Z"
    },
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T15:06:35.629Z",
+    "checked_at": "2026-12-19T17:58:29.495Z",
     "texts_scanned": 5,
     "zero_width_removed": 0
    }
@@ -496,13 +496,7 @@
  "evaluation": {
   "ai_result": {
    "badge": "verified",
-   "flags": [
-    {
-     "type": "ungrounded_claim",
-     "detail": "AI claim not in the submission: \"Joins and filters\": Q4 does not use \"customers\" (it reads regions, orders).",
-     "source": "code"
-    }
-   ],
+   "flags": [],
    "total": 6.5,
    "criteria": [
     {
@@ -510,7 +504,7 @@
      "level": "Partial",
      "marks": 2,
      "notes": [],
-     "reason": "Partial: Q1 and Q4 return wrong revenue in all 4 rows (e.g. East 5350 instead of 6780, West 1020 instead of 5390) because regions is joined on a customer ID. Q2, Q3 and Q5 match the expected output, so 3 of 5 are correct.",
+     "reason": "Partial: Q1 and Q4 return wrong revenue in every row (e.g. Q1 East 5350 instead of 6780, Q4 West 1020 instead of 5390) because regions are joined on a customer ID. Q2, Q3 and Q5 match the expected output, so 3 of 5 are right.",
      "evidence": [
       {
        "question": "Q1"
@@ -531,16 +525,14 @@
      "max_marks": 4,
      "confidence": "high",
      "criterion_id": "{{CRITERION:0}}",
-     "lost_because": "Q1 and Q4 return wrong region revenue because regions is matched to customer IDs."
+     "lost_because": "Q1 and Q4 return wrong revenue figures because regions are matched to customer IDs."
     },
     {
      "name": "Joins and filters",
      "level": "Partial",
      "marks": 0.5,
-     "notes": [
-      "AI claim not in the submission: Q4 does not use \"customers\" (it reads regions, orders)"
-     ],
-     "reason": "Partial: two joins are wrong, which is same root cause as Query correctness. Q1 joins regions on c.customer_id instead of c.region_id, and Q4 skips customers and joins regions on o.customer_id. The 2024 date filters in Q3 and Q4 and the customer joins in Q2 and Q5 are correct.",
+     "notes": [],
+     "reason": "Partial: two joins use the wrong key (same root cause as Query correctness). Q1 joins regions ON r.region_id = c.customer_id, and Q4 joins regions ON r.region_id = o.customer_id, skipping customers entirely; both should go through c.region_id. All the other joins and both 2024 date filters (Q3, Q4) are correct.",
      "evidence": [
       {
        "quote": "JOIN regions r ON r.region_id = c.customer_id",
@@ -556,7 +548,7 @@
       }
      ],
      "max_marks": 2,
-     "confidence": "low",
+     "confidence": "high",
      "criterion_id": "{{CRITERION:1}}",
      "lost_because": "Q1 and Q4 join regions on customer_id instead of customers.region_id."
     },
@@ -565,7 +557,7 @@
      "level": "Full",
      "marks": 2,
      "notes": [],
-     "reason": "Full: every aggregation is right. Q2 uses COUNT(*) with HAVING COUNT(*) > 3 and groups by customer_id and name. Q3 uses ROUND(AVG(amount), 2) per month, and Q1, Q4 and Q5 SUM amount with the right GROUP BY.",
+     "reason": "Full: every aggregation is right. SUM per region or customer, COUNT(*) with HAVING COUNT(*) > 3 in Q2, and ROUND(AVG(amount), 2) grouped by month in Q3. Q2 and Q5 also group by customer_id as well as the name, which keeps customers with the same name apart.",
      "evidence": [
       {
        "quote": "HAVING COUNT(*) > 3;",
@@ -576,7 +568,6 @@
        "question": "Q3"
       },
       {
-       "quote": "GROUP BY c.customer_id, c.customer_name",
        "question": "Q5"
       }
      ],
@@ -590,14 +581,16 @@
      "level": "Full",
      "marks": 2,
      "notes": [],
-     "reason": "Full: the queries use consistent short aliases (o, c, r), clearly named output columns and one clause per line. Adding brief comments would make them easier to follow.",
+     "reason": "Full: aliases (o, c, r) and the one-clause-per-line layout are consistent across all five queries, and output columns have clear names. There are no comments; a short one per query would help but is not required by the Full level.",
      "evidence": [
       {
-       "quote": "SUM(o.amount) AS revenue_2024",
-       "question": "Q4"
+       "question": "Q1"
       },
       {
-       "question": "Q1"
+       "question": "Q3"
+      },
+      {
+       "question": "Q5"
       }
      ],
      "max_marks": 2,
@@ -610,17 +603,17 @@
    "max_total": 10,
    "relevance": "relevant",
    "strengths": [
-    "Q2 groups by both customer_id and customer_name and filters correctly with HAVING COUNT(*) > 3.",
-    "Q3 uses a half-open date range (>= '2024-01-01' AND < '2025-01-01'), which safely captures all of 2024.",
-    "Q5 correctly combines SUM, ORDER BY DESC and LIMIT 3 for the top customers.",
-    "Aliases and column names are consistent across all queries."
+    "Q2 groups by customer_id and customer_name, so customers who share a name are counted separately.",
+    "Q3 uses a half-open date range (>= '2024-01-01' AND < '2025-01-01'), which safely covers the whole year.",
+    "Q5 correctly combines SUM, ORDER BY DESC and LIMIT 3 to get the top customers in order.",
+    "Aliases and layout are consistent and easy to follow across every query."
    ],
-   "confidence": "low",
+   "confidence": "high",
    "penalty_pct": 0,
    "improvements": [
-    "In Q1, join regions on the region key: JOIN regions r ON r.region_id = c.region_id.",
-    "In Q4, go through customers first (orders → customers → regions), because orders has no region column.",
-    "After writing a join, check that both sides of the ON hold the same kind of ID (region to region, customer to customer).",
+    "Fix Q1's second join to JOIN regions r ON r.region_id = c.region_id.",
+    "In Q4, join orders to customers first, then customers to regions on c.region_id; orders has no region column.",
+    "Check each join by matching column meanings (region_id to region_id), not just the column type.",
     "Add a one-line comment above each query saying what it computes."
    ],
    "requirements": [
@@ -668,39 +661,20 @@
       }
      ],
      "requirement": "Q5: top 3 customers by lifetime revenue, highest first"
-    },
-    {
-     "status": "found",
-     "evidence": [
-      {
-       "quote": "strftime('%Y-%m', order_date) AS month",
-       "question": "Q3"
-      }
-     ],
-     "requirement": "Queries in SQLite syntax, each runnable on its own"
     }
    ],
    "ai_confidence": "high",
-   "relevance_note": "All five queries answer the distributor revenue questions on the regions, customers and orders tables.",
-   "auto_release_ok": false,
+   "relevance_note": "All five queries answer the distributor questions on the regions, customers and orders tables.",
+   "auto_release_ok": true,
    "penalty_applied": 0,
    "ai_total_reported": 6.5,
-   "confidence_reasons": [
-    "flagged for faculty",
-    "1 criterion has low confidence"
-   ],
+   "confidence_reasons": [],
    "total_after_penalty": 6.5
   },
   "total_ai": 6.5,
-  "confidence": "low",
+  "confidence": "high",
   "badge": "verified",
-  "flags": [
-   {
-    "type": "ungrounded_claim",
-    "detail": "AI claim not in the submission: \"Joins and filters\": Q4 does not use \"customers\" (it reads regions, orders).",
-    "source": "code"
-   }
-  ],
+  "flags": [],
   "ingestion_report": {
    "dropped": [],
    "cut_ratio": 0,
@@ -712,110 +686,110 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 1408,
-  "output_tokens": 2473,
+  "output_tokens": 2251,
   "cache_read_tokens": 0,
-  "cache_write_tokens": 6829,
-  "cost_usd": 0.0892,
-  "seconds": 21.88,
+  "cache_write_tokens": 6831,
+  "cost_usd": 0.0848,
+  "seconds": 20.41,
   "fallback_used": false,
-  "offset_ms": 45066
+  "offset_ms": 24725
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 1887
+   "offset_ms": 1981
   },
   {
    "stage": "validated",
    "message": "Checks passed: All 5 queries ran on sample data. Correctness is checked after submission.",
    "level": "success",
-   "offset_ms": 1917
+   "offset_ms": 2014
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 18379
+   "offset_ms": 3791
   },
   {
    "stage": "ingest_detail",
    "message": "5 of 5 queries parsed",
    "level": "success",
-   "offset_ms": 18500
+   "offset_ms": 3951
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 18525
+   "offset_ms": 3980
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 18549
+   "offset_ms": 4035
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 18598
+   "offset_ms": 4096
   },
   {
    "stage": "verify_started",
    "message": "Running your queries on the sample database",
    "level": "info",
-   "offset_ms": 23369
+   "offset_ms": 4467
   },
   {
    "stage": "verify_detail",
    "message": "Q1 × total_revenue differs",
    "level": "warning",
-   "offset_ms": 23848
+   "offset_ms": 5265
   },
   {
    "stage": "verify_detail",
    "message": "Q2 ✓",
    "level": "success",
-   "offset_ms": 23876
+   "offset_ms": 5295
   },
   {
    "stage": "verify_detail",
    "message": "Q3 ✓",
    "level": "success",
-   "offset_ms": 23951
+   "offset_ms": 5326
   },
   {
    "stage": "verify_detail",
    "message": "Q4 × revenue_2024 differs",
    "level": "warning",
-   "offset_ms": 23980
+   "offset_ms": 5359
   },
   {
    "stage": "verify_detail",
    "message": "Q5 ✓",
    "level": "success",
-   "offset_ms": 24004
+   "offset_ms": 5388
   },
   {
    "stage": "verify_done",
    "message": "Verified with code · 5 queries checked",
    "level": "success",
-   "offset_ms": 24027
+   "offset_ms": 5417
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 4 criteria",
    "level": "info",
-   "offset_ms": 24053
+   "offset_ms": 5446
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 45155
+   "offset_ms": 24819
   }
  ],
  "files": []

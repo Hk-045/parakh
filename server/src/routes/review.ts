@@ -8,6 +8,7 @@ import { getVisibleCohortIds } from '../middleware/roles.js';
 import { notify } from '../lib/notify.js';
 import { env } from '../env.js';
 import { formatIst } from '../lib/time.js';
+import { answerSecrets, guardDeep } from '../lib/answer-guard.js';
 
 /**
  * Faculty review workspace (Step 20): the queue for one assignment, everything needed to review one
@@ -632,6 +633,55 @@ reviewRouter.post('/faculty/review/:id/release', async (req, res) => {
   }
   const out = await inTransaction((db) => releaseOne(db, s, req.user!.id, body.data.version));
   res.json({ status: 'released', ...out });
+});
+
+/**
+ * Round 3 P1-5: "Preview as student" shows what the student would see, through the same answer guard as the
+ * student API: before the deadline no expected value reaches the preview either. Nothing is saved.
+ */
+const previewInput = saveInput.extend({
+  criteria: z.array(z.object({ criterion_id: z.string().uuid(), marks: z.number().finite().nullable(), note: z.string().max(1000).default('') })).max(50),
+});
+reviewRouter.post('/faculty/review/:id/preview', async (req, res) => {
+  const s = await submissionForReview(req, String(req.params.id));
+  const parsed = previewInput.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, parsed.error.issues[0].message);
+  const body = parsed.data;
+  const rubric = await rubricOf(s.assignment_id);
+  const given = new Map(body.criteria.map((c) => [c.criterion_id, c]));
+  const { rows } = await pool.query(
+    `select e.ai_result, b.checks from public.submissions s
+       left join public.evaluations e on e.submission_id = s.id
+       left join public.evidence_bundles b on b.submission_id = s.id
+      where s.id = $1`,
+    [s.id],
+  );
+  const ai = (rows[0]?.ai_result ?? null) as (AiResult & { cross_check?: unknown }) | null;
+  const { finalResult } = buildFinal({
+    rubric,
+    ai,
+    given: (id) => ({ marks: given.get(id)?.marks ?? 0, note: given.get(id)?.note ?? '' }),
+    noteToStudent: body.note_to_student,
+    sub: s,
+    reviewerId: null,
+    strengths: body.strengths,
+    improvements: body.improvements,
+  });
+  const afterDeadline = Date.now() > new Date(s.deadline).getTime();
+  const view = {
+    total_after_penalty: finalResult.total_after_penalty,
+    max_total: finalResult.max_total,
+    penalty_applied: finalResult.penalty_applied,
+    answers_hidden_until: afterDeadline ? null : s.deadline,
+    criteria: finalResult.criteria.map((c) => {
+      const unmarked = given.get(c.criterion_id)?.marks === null || !given.has(c.criterion_id);
+      return { criterion_id: c.criterion_id, name: c.name, marks: unmarked ? null : c.marks, max_marks: c.max_marks, reason: c.reason, adjusted: !unmarked && c.edited, faculty_note: c.faculty_note || null };
+    }),
+    strengths: finalResult.strengths,
+    improvements: finalResult.improvements,
+    note_to_student: finalResult.note_to_student || null,
+  };
+  res.json(afterDeadline ? view : guardDeep(view, answerSecrets(rows[0]?.checks ?? {}, ai?.cross_check), s.type === 'sql'));
 });
 
 /**

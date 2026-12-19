@@ -8,6 +8,8 @@ import { AI_READ_TIP, VERIFIED_TIP } from '@/components/CheckBadge'
 import { reasonHeadline } from '@/lib/sentence'
 import { Button } from '@/components/ui/button'
 import StableTextarea from '@/components/StableTextarea'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import ManualReviewTools, { OriginalWorkLinks } from './ManualReviewTools'
 import { FLAG_LABEL, evidenceLabel, flagReason, fmt, type Detail, type Evidence } from '../SubmissionPanel'
@@ -639,63 +641,97 @@ function FeedbackEditor({ label, items, aiItems, disabled, onChange }: { label: 
 }
 
 /** What the student will see after release, from the marks and text on this page (nothing is saved by opening it). */
+interface PreviewView {
+  total_after_penalty: number
+  max_total: number
+  penalty_applied: number
+  answers_hidden_until: string | null
+  criteria: { criterion_id: string; name: string; marks: number | null; max_marks: number; reason: string; adjusted: boolean; faculty_note: string | null }[]
+  strengths: string[]
+  improvements: string[]
+  note_to_student: string | null
+}
+
+/**
+ * Round 3 P1-5: the preview is built by the server through the same answer guard as the student API, so before
+ * the deadline it shows exactly what the student would see (no expected values).
+ */
 function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking }) {
   const [open, setOpen] = useState(false)
   const t = totals(data, marking)
-  const ai = new Map((data.review.ai_result?.criteria ?? []).map((c) => [c.criterion_id, c]))
-  const strengths = marking.strengths.map((x) => x.trim()).filter(Boolean)
-  const improvements = marking.improvements.map((x) => x.trim()).filter(Boolean)
+  const body = {
+    version: data.review.version,
+    criteria: data.rubric.map((r) => {
+      const v = marking.marks[r.id]?.trim()
+      return { criterion_id: r.id, marks: v && !Number.isNaN(Number(v)) ? Number(v) : null, note: marking.notes[r.id] ?? '' }
+    }),
+    note_to_student: marking.noteToStudent,
+    strengths: marking.strengths.map((x) => x.trim()).filter(Boolean),
+    improvements: marking.improvements.map((x) => x.trim()).filter(Boolean),
+  }
+  const view = useQuery({
+    queryKey: ['review', 'preview', data.submission.id, JSON.stringify(body)],
+    queryFn: () => api<PreviewView>(`/faculty/review/${data.submission.id}/preview`, { method: 'POST', body: JSON.stringify(body) }),
+    enabled: open,
+    staleTime: 60_000,
+  })
+  const v = view.data
   return (
     <>
       <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => setOpen(true)}>
         <Eye /> Preview as student
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[85vh] w-[calc(100vw-2rem)] overflow-x-hidden overflow-y-auto [overflow-wrap:anywhere] sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>
-              <span className="tabular-nums">{fmt(t.after)} / {fmt(data.max_total)}</span> · {data.submission.assignment_title}
+              <span className="tabular-nums">{fmt(v ? v.total_after_penalty : t.after)} / {fmt(data.max_total)}</span> · {data.submission.assignment_title}
             </DialogTitle>
-            <DialogDescription>Preview of the result page after release. Nothing is saved by opening it.</DialogDescription>
+            <DialogDescription>
+              Preview of the result page after release, exactly as the student would see it. Nothing is saved by opening it.
+              {v?.answers_hidden_until && ` Expected values stay hidden until the deadline (${formatIst(v.answers_hidden_until)}).`}
+            </DialogDescription>
           </DialogHeader>
-          {t.missing > 0 && <p className="text-meta">{t.missing} criteria have no marks yet.</p>}
-          {t.penalty > 0 && <p className="text-meta">Late penalty: −{fmt(t.penalty)} marks.</p>}
-          {strengths.length > 0 && (
-            <section className="text-[13px]">
-              <p className="font-semibold">Done well</p>
-              <ul className="list-disc pl-5">{strengths.map((x, i) => <li key={i}>{x}</li>)}</ul>
-            </section>
-          )}
-          {improvements.length > 0 && (
-            <section className="text-[13px]">
-              <p className="font-semibold">Improve next</p>
-              <ul className="list-disc pl-5">{improvements.map((x, i) => <li key={i}>{x}</li>)}</ul>
-            </section>
-          )}
-          <ol className="flex flex-col divide-y text-[13px]">
-            {data.rubric.map((r) => {
-              const v = marking.marks[r.id]?.trim()
-              const note = marking.notes[r.id]?.trim()
-              const a = ai.get(r.id)
-              const changed = a && v !== '' && v !== undefined && Number(v) !== a.marks
-              return (
-                <li key={r.id} className="flex flex-col gap-0.5 py-2">
-                  <span className="flex justify-between gap-2 font-medium">
-                    {r.name}
-                    <span className="tabular-nums">{v ? `${fmt(clampMarks(Number(v), r.max_marks))} / ${fmt(r.max_marks)}` : '—'}</span>
-                  </span>
-                  {changed && <span className="text-meta">Adjusted by your faculty</span>}
-                  {changed && note && <span>{note}</span>}
-                  {a && <span className="text-muted-foreground">{a.reason}</span>}
-                </li>
-              )
-            })}
-          </ol>
-          {marking.noteToStudent.trim() && (
-            <section className="rounded-lg bg-muted px-3 py-2 text-[13px]">
-              <p className="font-semibold">Note from your faculty</p>
-              <p className="whitespace-pre-wrap">{marking.noteToStudent}</p>
-            </section>
+          {view.isError ? (
+            <p className="text-meta">Couldn't build the preview. {view.error.message}</p>
+          ) : !v ? (
+            <p className="text-meta">Loading the preview…</p>
+          ) : (
+            <>
+              {t.missing > 0 && <p className="text-meta">{t.missing} criteria have no marks yet.</p>}
+              {v.penalty_applied > 0 && <p className="text-meta">Late penalty: −{fmt(v.penalty_applied)} marks.</p>}
+              {v.strengths.length > 0 && (
+                <section className="text-[13px]">
+                  <p className="font-semibold">Done well</p>
+                  <ul className="list-disc pl-5">{v.strengths.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                </section>
+              )}
+              {v.improvements.length > 0 && (
+                <section className="text-[13px]">
+                  <p className="font-semibold">Improve next</p>
+                  <ul className="list-disc pl-5">{v.improvements.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                </section>
+              )}
+              <ol className="flex flex-col divide-y text-[13px]">
+                {v.criteria.map((c) => (
+                  <li key={c.criterion_id} className="flex flex-col gap-0.5 py-2">
+                    <span className="flex justify-between gap-2 font-medium">
+                      <span className="min-w-0">{c.name}</span>
+                      <span className="shrink-0 tabular-nums">{c.marks !== null ? `${fmt(c.marks)} / ${fmt(c.max_marks)}` : '—'}</span>
+                    </span>
+                    {c.adjusted && <span className="text-meta">Adjusted by your faculty</span>}
+                    {c.adjusted && c.faculty_note && <span>{c.faculty_note}</span>}
+                    {c.reason && <span className="text-muted-foreground">{c.reason}</span>}
+                  </li>
+                ))}
+              </ol>
+              {v.note_to_student && (
+                <section className="rounded-lg bg-muted px-3 py-2 text-[13px]">
+                  <p className="font-semibold">Note from your faculty</p>
+                  <p className="whitespace-pre-wrap">{v.note_to_student}</p>
+                </section>
+              )}
+            </>
           )}
         </DialogContent>
       </Dialog>

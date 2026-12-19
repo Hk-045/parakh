@@ -53,6 +53,19 @@ test('Release: edited mark reaches the student, 409 shows a toast, no leave prom
     await expect(mark).toBeEnabled()
     await mark.fill(String(fx.first_max)) // the AI gave max − 1
 
+    // Preview as student (P1-5): no clipping or sideways scroll at 1280 and 1024.
+    for (const width of [1280, 1024]) {
+      await page.setViewportSize({ width, height: 720 })
+      await page.getByRole('button', { name: 'Preview as student' }).click()
+      const dlg = page.getByRole('dialog')
+      await expect(dlg.getByText(fx.first_criterion).first()).toBeVisible({ timeout: 15_000 })
+      const box = await dlg.boundingBox()
+      expect(box!.x >= 0 && box!.x + box!.width <= width, `dialog inside ${width}px`).toBe(true)
+      expect(await dlg.evaluate((el) => el.scrollWidth <= el.clientWidth), `no sideways scroll at ${width}px`).toBe(true)
+      await page.keyboard.press('Escape')
+    }
+    await page.setViewportSize({ width: 1366, height: 768 })
+
     // A 409 on release: a toast with the server's reason, and nothing changes for the student.
     const reason = 'Someone else saved a review of this submission a moment ago. Reload to see their marks before releasing.'
     await page.route(`**/api/faculty/review/${fx.submission}/release`, (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: reason }) }))

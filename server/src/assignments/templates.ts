@@ -174,7 +174,7 @@ export const TEMPLATES: Template[] = [
         },
       ],
       rubric: [
-        { name: 'Query correctness', category: 'correctness', description: 'Output only: how many query results match the reference (verified by running them). Method mistakes are judged under Joins and filters or Aggregation logic.', max_marks: 4, levels: lv(4, 2, 'All 5 outputs match.', '3 or 4 outputs match.') },
+        { name: 'Query correctness', category: 'correctness', description: 'Output: how many of your answers give the right result (we run them to check). Method mistakes are judged under Joins and filters or Aggregation logic.', max_marks: 4, levels: lv(4, 2, 'All 5 outputs match.', '3 or 4 outputs match.') },
         { name: 'Joins and filters', category: 'correctness', description: 'Method only: correct join keys and join type, and the right WHERE / date filters. A wrong output is judged under Query correctness.', max_marks: 2, levels: lv(2, 1, 'Every join and filter is right.', 'One join or filter is wrong.') },
         { name: 'Aggregation logic', category: 'correctness', description: 'Method only: the right GROUP BY, HAVING and aggregate functions. A wrong output is judged under Query correctness.', max_marks: 2, levels: lv(2, 1, 'Every aggregation is right.', 'One aggregation is wrong.') },
         { name: 'Readability', category: 'code_quality', description: 'Clear aliases, formatting and comments.', max_marks: 2, levels: lv(2, 1, 'Consistent aliases and layout.', 'Works but hard to read.') },
@@ -247,7 +247,7 @@ export const TEMPLATES: Template[] = [
         },
       ],
       rubric: [
-        { name: 'Query correctness', category: 'correctness', description: 'Output only: how many query results match the reference (verified by running them). Method mistakes are judged under Joins and filters or Aggregation logic.', max_marks: 4, levels: lv(4, 2, 'All 5 outputs match.', '3 or 4 outputs match.') },
+        { name: 'Query correctness', category: 'correctness', description: 'Output: how many of your answers give the right result (we run them to check). Method mistakes are judged under Joins and filters or Aggregation logic.', max_marks: 4, levels: lv(4, 2, 'All 5 outputs match.', '3 or 4 outputs match.') },
         { name: 'Joins and filters', category: 'correctness', description: 'Method only: the right join type (LEFT JOIN where rows may be missing) and the right WHERE / date filters. A wrong output is judged under Query correctness.', max_marks: 2, levels: lv(2, 1, 'Every join and filter is right.', 'One join or filter is wrong.') },
         { name: 'Aggregation logic', category: 'correctness', description: 'Method only: the right GROUP BY, HAVING, MIN and percentage maths. A wrong output is judged under Query correctness.', max_marks: 2, levels: lv(2, 1, 'Every aggregation is right.', 'One aggregation is wrong.') },
         { name: 'Readability', category: 'code_quality', description: 'Clear aliases, formatting and comments.', max_marks: 2, levels: lv(2, 1, 'Consistent aliases and layout.', 'Works but hard to read.') },
@@ -284,7 +284,7 @@ export const TEMPLATES: Template[] = [
       ],
       rubric: [
         { name: 'Data cleaning', category: 'correctness', description: 'The 6 duplicate orders are removed; every KPI uses the cleaned data.', max_marks: 4, levels: lv(4, 2, 'Duplicates removed.', 'Some duplicates left.') },
-        { name: 'Formulas', category: 'correctness', description: 'KPIs are correct and use formulas that reference the data; no typed numbers.', max_marks: 6, levels: lv(6, 3, 'Every KPI is a correct formula.', 'Some KPIs typed or wrong.') },
+        { name: 'Formulas', category: 'correctness', description: 'KPIs are correct and use formulas that point at the data; no typed numbers.', max_marks: 6, levels: lv(6, 3, 'Every KPI is a correct formula.', 'Some KPIs typed or wrong.') },
         { name: 'Revenue summary', category: 'correctness', description: 'Revenue by region and month (pivot or SUMIFS grid), correctly summarised.', max_marks: 4, levels: lv(4, 2, 'Correct and complete.', 'Present but incomplete or wrong.') },
         { name: 'Charts and layout', category: 'visuals', description: 'Two clear, labelled charts and a tidy one-page layout.', max_marks: 4, levels: lv(4, 2, 'Both charts clear and labelled.', 'One chart, or unlabelled.') },
         { name: 'Insights', category: 'insights', description: 'Three insights backed by the numbers.', max_marks: 2, levels: lv(2, 1, 'Three specific insights.', 'Generic or fewer insights.') },

@@ -6,7 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import StatusBadge from '@/components/StatusBadge'
 import { AI_READ_TIP, VERIFIED_TIP } from '@/components/CheckBadge'
-import { splitFirstSentence } from '@/lib/sentence'
+import { reasonHeadline } from '@/lib/sentence'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
@@ -323,17 +323,19 @@ export default function MarkingPanel({
       </ol>
 
       {ai?.requirements && ai.requirements.length > 0 && (
-        <section className="flex flex-col gap-1.5 border-t pt-3 text-[13px]" aria-label="Requirements">
-          <h3 className="font-semibold">
-            Requirements from the task{' '}
+        // SQL: the Q chips already answer this, so the list starts closed.
+        <details open={!detail?.sql_check} className="group flex flex-col gap-1.5 border-t pt-3 text-[13px]" aria-label="Requirements">
+          <summary className="cursor-pointer font-semibold marker:text-muted-foreground">
+            {detail?.sql_check ? <span className="group-open:hidden">Show requirements</span> : null}
+            <span className={detail?.sql_check ? 'hidden group-open:inline' : ''}>Requirements from the task</span>{' '}
             <span className="font-normal text-muted-foreground">
-              · {ai.requirements.filter((q) => q.status === 'found').length} of {ai.requirements.length} found (read by AI)
+              · {ai.requirements.filter((q) => q.status === 'found').length} of {ai.requirements.length} answered (read by AI)
             </span>
-          </h3>
-          <ul className="flex flex-col gap-1">
+          </summary>
+          <ul className="mt-1.5 flex flex-col gap-1">
             {ai.requirements.map((q, i) => (
               <li key={i} className="flex flex-wrap items-center gap-1.5">
-                <StatusBadge label={q.status === 'found' ? 'Found' : 'Missing'} tone={q.status === 'found' ? 'success' : 'warning'} className="h-5 text-[11px]" />
+                <StatusBadge label={q.status === 'found' ? 'Answered' : 'Missing'} tone={q.status === 'found' ? 'success' : 'warning'} className="h-5 text-[11px]" />
                 <span>{q.requirement}</span>
                 {q.evidence.map((e, j) => (
                   <button
@@ -348,7 +350,7 @@ export default function MarkingPanel({
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       )}
 
       <label className="flex flex-col gap-1.5 border-t pt-3 text-[13px] font-semibold">
@@ -734,7 +736,7 @@ function MethodNote({ verified }: { verified: boolean }) {
 /** First sentence of the AI reason as a bold headline; the rest behind "Show more". */
 function ReasonBlock({ ai, max }: { ai: AiCriterion; max: number }) {
   const [open, setOpen] = useState(false)
-  const [head, rest] = splitFirstSentence(ai.reason)
+  const { head, rest } = reasonHeadline(ai.reason, ai.marks >= max)
   const more = !!rest || !!ai.ai_reason || ai.notes.length > 0
   return (
     <div className="text-[13px] leading-relaxed text-[#34403A]">

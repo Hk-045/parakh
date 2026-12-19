@@ -62,6 +62,10 @@ async function fix1() {
 async function fix2() {
   const src = await readFile(new URL('../engines/evaluate/index.ts', import.meta.url), 'utf8');
   check('FIX 2: the evaluator is told its knowledge has a cutoff', /Your knowledge has a cutoff\. Never mark a model ID, API name, library, function or version as invalid/.test(src));
+  check('headline rule: below full marks the first sentence says what cost the marks; full marks stay positive', /Lead with the deduction: when a criterion is below full marks, the FIRST sentence/.test(src) && /When a criterion has full marks, the first sentence says what earned them/.test(src));
+  const gen = await readFile(new URL('../assignments/generate.ts', import.meta.url), 'utf8');
+  const tpl = await readFile(new URL('../assignments/templates.ts', import.meta.url), 'utf8');
+  check('student-facing rubric copy: no "match the reference"; generated rubrics told to avoid grader jargon', !/match the reference/.test(tpl) && /never grader jargon/.test(gen));
   const rubric = [
     { id: 'w', name: 'Working logic', description: 'The tool runs end to end.', max_marks: 8 },
     { id: 'r', name: 'README', description: 'Run steps.', max_marks: 5 },

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { splitFirstSentence } from '@/lib/sentence'
+import { reasonHeadline } from '@/lib/sentence'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Loader2, Paperclip } from 'lucide-react'
@@ -103,7 +103,7 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
               {c.reason && (
                 <p className="leading-relaxed text-[#34403A]">
                   {c.adjusted && <span className="text-[13px] font-medium text-muted-foreground">First reading: </span>}
-                  <BoldFirst text={c.reason} />
+                  <BoldFirst text={c.reason} full={c.marks >= c.max_marks} />
                 </p>
               )}
               {c.evidence.length > 0 && <EvidenceLine evidence={c.evidence} />}
@@ -381,8 +381,9 @@ function ConcernForm({ submissionId, criterionId, name, r, onDone }: { submissio
 }
 
 /** The first sentence of a reason in bold, the rest as normal text. */
-function BoldFirst({ text }: { text: string }) {
-  const [head, rest] = splitFirstSentence(text)
+function BoldFirst({ text, full }: { text: string; full: boolean }) {
+  const { head, rest } = reasonHeadline(text, full)
+  // When the headline was taken from later in the reason, the full reason follows it.
   return (
     <>
       <span className="font-semibold text-foreground">{head}</span>

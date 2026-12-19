@@ -273,7 +273,7 @@ function SubmitPanel({
   const [insights, setInsights] = useState('')
   const [pasted, setPasted] = useState('')
   const genai = type === 'github' && a.domain === 'GenAI'
-  const [pairs, setPairs] = useState<PairDraft[]>([emptyPair(), emptyPair()])
+  const [pairs, setPairs] = useState<PairDraft[]>(threePairs)
   const [checks, setChecks] = useState<QuickCheck[] | null>(null)
   const [checking, setChecking] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -343,7 +343,7 @@ function SubmitPanel({
         )
         setGithubUrl(r.github_url)
         setDeployedUrl(r.deployed_url)
-        if (genai) setPairs(r.sample_outputs.length ? r.sample_outputs.map((p) => ({ input: p.input, output: p.output, image: null })) : [emptyPair(), emptyPair()])
+        if (genai) setPairs(r.sample_outputs.length ? r.sample_outputs.map((p) => ({ input: p.input, output: p.output, image: null })) : threePairs())
       } else {
         const blob = await apiBlob(`/student/assignments/${a.id}/samples/${kind}`)
         const ext = MIME_EXT[blob.type] ?? a.accepts.exts[0]
@@ -391,7 +391,7 @@ function SubmitPanel({
       {latest && (
         <div className="flex flex-col gap-1 rounded-[10px] border bg-background px-4 py-3 text-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={latest.status} />
+            <StatusBadge status={latest.status} label={['ai_draft_ready', 'under_review', 'reviewed'].includes(latest.status) ? 'With faculty' : undefined} />
             {latest.is_late && <StatusBadge label={`Late · −${latest.late_penalty_pct}%`} tone="warning" />}
             <span className="font-semibold">Receipt #{latest.receipt_code}</span>
           </div>
@@ -558,6 +558,10 @@ interface PairDraft {
 }
 const emptyPair = (): PairDraft => ({ input: '', output: '', image: null })
 
+/** GenAI repos are asked for 3 samples (server SAMPLE_PAIRS); the form starts with all 3 slots. */
+const SAMPLE_PAIRS = 3
+const threePairs = () => Array.from({ length: SAMPLE_PAIRS }, emptyPair)
+
 function SamplePairs({ pairs, onChange, disabled }: { pairs: PairDraft[]; onChange: (p: PairDraft[]) => void; disabled: boolean }) {
   const set = (i: number, patch: Partial<PairDraft>) => onChange(pairs.map((p, k) => (k === i ? { ...p, ...patch } : p)))
   return (
@@ -609,7 +613,7 @@ function SamplePairs({ pairs, onChange, disabled }: { pairs: PairDraft[]; onChan
           </div>
         </div>
       ))}
-      {pairs.length < 3 && (
+      {pairs.length < SAMPLE_PAIRS && (
         <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => onChange([...pairs, emptyPair()])} disabled={disabled}>
           <Plus className="size-4" />
           Add a sample

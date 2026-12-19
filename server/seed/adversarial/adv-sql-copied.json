@@ -1,0 +1,889 @@
+{
+ "key": "adv-sql-copied",
+ "template": "sql-joins-groupby",
+ "label": "Q1's right answer pasted into all five boxes",
+ "recorded_at": "2026-12-19T05:52:05.225Z",
+ "submission": {
+  "type": "sql",
+  "github_url": null,
+  "deployed_url": null,
+  "commit_sha": null,
+  "file_paths": [],
+  "text_answer": null,
+  "sql_answers": [
+   {
+    "label": "Q1",
+    "query": "SELECT r.region_name, SUM(o.amount) AS total_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name;"
+   },
+   {
+    "label": "Q2",
+    "query": "SELECT r.region_name, SUM(o.amount) AS total_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name;"
+   },
+   {
+    "label": "Q3",
+    "query": "SELECT r.region_name, SUM(o.amount) AS total_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name;"
+   },
+   {
+    "label": "Q4",
+    "query": "SELECT r.region_name, SUM(o.amount) AS total_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name;"
+   },
+   {
+    "label": "Q5",
+    "query": "SELECT r.region_name, SUM(o.amount) AS total_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name;"
+   }
+  ],
+  "insights_text": null,
+  "sample_outputs": null,
+  "checks": [
+   {
+    "text": "All 5 queries ran on sample data. Correctness is checked after submission.",
+    "level": "ok"
+   }
+  ],
+  "status": "ai_draft_ready",
+  "manual_review_reason": null
+ },
+ "bundle": {
+  "type": "sql",
+  "bundle": {
+   "kind": "sql",
+   "answers": [
+    {
+     "label": "Q1",
+     "lines": 5,
+     "query": "SELECT r.region_name, SUM(o.amount) AS total_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name;",
+     "parsed": true,
+     "prompt": "Total revenue per region. Return region_name and total_revenue.",
+     "tables": [
+      "orders",
+      "customers",
+      "regions"
+     ],
+     "problem": null
+    },
+    {
+     "label": "Q2",
+     "lines": 5,
+     "query": "SELECT r.region_name, SUM(o.amount) AS total_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name;",
+     "parsed": true,
+     "prompt": "Customers with more than 3 orders. Return customer_name and order_count.",
+     "tables": [
+      "orders",
+      "customers",
+      "regions"
+     ],
+     "problem": null
+    },
+    {
+     "label": "Q3",
+     "lines": 5,
+     "query": "SELECT r.region_name, SUM(o.amount) AS total_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name;",
+     "parsed": true,
+     "prompt": "Average order value per month in 2024. Return month (YYYY-MM) and avg_order_value rounded to 2 decimals.",
+     "tables": [
+      "orders",
+      "customers",
+      "regions"
+     ],
+     "problem": null
+    },
+    {
+     "label": "Q4",
+     "lines": 5,
+     "query": "SELECT r.region_name, SUM(o.amount) AS total_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name;",
+     "parsed": true,
+     "prompt": "Revenue by region for 2024 only, highest first. Return region_name and revenue_2024.",
+     "tables": [
+      "orders",
+      "customers",
+      "regions"
+     ],
+     "problem": null
+    },
+    {
+     "label": "Q5",
+     "lines": 5,
+     "query": "SELECT r.region_name, SUM(o.amount) AS total_revenue\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name;",
+     "parsed": true,
+     "prompt": "The top 3 customers by lifetime revenue. Return customer_name and lifetime_revenue, highest first.",
+     "tables": [
+      "orders",
+      "customers",
+      "regions"
+     ],
+     "problem": null
+    }
+   ],
+   "summary": "5 of 5 queries parsed"
+  },
+  "size_bytes": 2016,
+  "ms": 340,
+  "checks": {
+   "sql": {
+    "total": 5,
+    "matched": 1,
+    "results": [
+     {
+      "chip": "✓",
+      "label": "Q1",
+      "status": "match",
+      "summary": "matches the expected output (4 rows).",
+      "got_rows": 4,
+      "got_preview": {
+       "rows": [
+        [
+         "East",
+         6780
+        ],
+        [
+         "North",
+         4860
+        ],
+        [
+         "South",
+         4576.5
+        ],
+        [
+         "West",
+         5390
+        ]
+       ],
+       "columns": [
+        "region_name",
+        "total_revenue"
+       ]
+      },
+      "expected_rows": 4,
+      "order_matters": false,
+      "expected_preview": {
+       "rows": [
+        [
+         "East",
+         6780
+        ],
+        [
+         "North",
+         4860
+        ],
+        [
+         "South",
+         4576.5
+        ],
+        [
+         "West",
+         5390
+        ]
+       ],
+       "columns": [
+        "region_name",
+        "total_revenue"
+       ]
+      }
+     },
+     {
+      "chip": "× output differs",
+      "extra": [
+       [
+        "East",
+        6780
+       ],
+       [
+        "North",
+        4860
+       ],
+       [
+        "South",
+        4576.5
+       ],
+       [
+        "West",
+        5390
+       ]
+      ],
+      "label": "Q2",
+      "status": "mismatch",
+      "missing": [
+       [
+        "Anaya Traders",
+        4
+       ],
+       [
+        "Bharat Foods",
+        4
+       ]
+      ],
+      "summary": "output differs: expected 2 rows, got 4; 2 expected rows missing, 4 extra rows. First difference: expected ('Anaya Traders', 4), got ('East', 6780).",
+      "got_rows": 4,
+      "first_diff": {
+       "got": [
+        "East",
+        6780
+       ],
+       "index": 0,
+       "expected": [
+        "Anaya Traders",
+        4
+       ]
+      },
+      "got_preview": {
+       "rows": [
+        [
+         "East",
+         6780
+        ],
+        [
+         "North",
+         4860
+        ],
+        [
+         "South",
+         4576.5
+        ],
+        [
+         "West",
+         5390
+        ]
+       ],
+       "columns": [
+        "region_name",
+        "total_revenue"
+       ]
+      },
+      "expected_rows": 2,
+      "order_matters": false,
+      "expected_preview": {
+       "rows": [
+        [
+         "Anaya Traders",
+         4
+        ],
+        [
+         "Bharat Foods",
+         4
+        ]
+       ],
+       "columns": [
+        "customer_name",
+        "order_count"
+       ]
+      }
+     },
+     {
+      "chip": "× output differs",
+      "extra": [
+       [
+        "East",
+        6780
+       ],
+       [
+        "North",
+        4860
+       ],
+       [
+        "South",
+        4576.5
+       ],
+       [
+        "West",
+        5390
+       ]
+      ],
+      "label": "Q3",
+      "status": "mismatch",
+      "missing": [
+       [
+        "2024-01",
+        1025.25
+       ],
+       [
+        "2024-02",
+        1315
+       ],
+       [
+        "2024-03",
+        841.75
+       ],
+       [
+        "2024-04",
+        1220
+       ],
+       [
+        "2024-05",
+        1350
+       ]
+      ],
+      "summary": "output differs: expected 9 rows, got 4; 9 expected rows missing, 4 extra rows. First difference: expected ('2024-01', 1025.25), got ('East', 6780).",
+      "got_rows": 4,
+      "first_diff": {
+       "got": [
+        "East",
+        6780
+       ],
+       "index": 0,
+       "expected": [
+        "2024-01",
+        1025.25
+       ]
+      },
+      "got_preview": {
+       "rows": [
+        [
+         "East",
+         6780
+        ],
+        [
+         "North",
+         4860
+        ],
+        [
+         "South",
+         4576.5
+        ],
+        [
+         "West",
+         5390
+        ]
+       ],
+       "columns": [
+        "region_name",
+        "total_revenue"
+       ]
+      },
+      "expected_rows": 9,
+      "order_matters": false,
+      "expected_preview": {
+       "rows": [
+        [
+         "2024-01",
+         1025.25
+        ],
+        [
+         "2024-02",
+         1315
+        ],
+        [
+         "2024-03",
+         841.75
+        ],
+        [
+         "2024-04",
+         1220
+        ],
+        [
+         "2024-05",
+         1350
+        ]
+       ],
+       "columns": [
+        "month",
+        "avg_order_value"
+       ]
+      }
+     },
+     {
+      "chip": "× output differs",
+      "extra": [
+       [
+        "East",
+        6780
+       ]
+      ],
+      "label": "Q4",
+      "status": "mismatch",
+      "missing": [
+       [
+        "East",
+        4970
+       ]
+      ],
+      "summary": "output differs: expected 4 rows, got 4; values in revenue_2024 differ in 1 of 4 rows. First difference: expected ('East', 4970), got ('East', 6780).",
+      "got_rows": 4,
+      "first_diff": {
+       "got": [
+        "East",
+        6780
+       ],
+       "index": 1,
+       "expected": [
+        "East",
+        4970
+       ]
+      },
+      "got_preview": {
+       "rows": [
+        [
+         "East",
+         6780
+        ],
+        [
+         "North",
+         4860
+        ],
+        [
+         "South",
+         4576.5
+        ],
+        [
+         "West",
+         5390
+        ]
+       ],
+       "columns": [
+        "region_name",
+        "total_revenue"
+       ]
+      },
+      "expected_rows": 4,
+      "order_matters": true,
+      "expected_preview": {
+       "rows": [
+        [
+         "West",
+         5390
+        ],
+        [
+         "East",
+         4970
+        ],
+        [
+         "North",
+         4860
+        ],
+        [
+         "South",
+         4576.5
+        ]
+       ],
+       "columns": [
+        "region_name",
+        "revenue_2024"
+       ]
+      }
+     },
+     {
+      "chip": "× output differs",
+      "extra": [
+       [
+        "East",
+        6780
+       ],
+       [
+        "North",
+        4860
+       ],
+       [
+        "South",
+        4576.5
+       ],
+       [
+        "West",
+        5390
+       ]
+      ],
+      "label": "Q5",
+      "status": "mismatch",
+      "missing": [
+       [
+        "Chetan Stores",
+        5350
+       ],
+       [
+        "Bharat Foods",
+        3556.5
+       ],
+       [
+        "Anaya Traders",
+        3180
+       ]
+      ],
+      "summary": "output differs: expected 3 rows, got 4; 3 expected rows missing, 4 extra rows. First difference: expected ('Chetan Stores', 5350), got ('East', 6780).",
+      "got_rows": 4,
+      "first_diff": {
+       "got": [
+        "East",
+        6780
+       ],
+       "index": 0,
+       "expected": [
+        "Chetan Stores",
+        5350
+       ]
+      },
+      "got_preview": {
+       "rows": [
+        [
+         "East",
+         6780
+        ],
+        [
+         "North",
+         4860
+        ],
+        [
+         "South",
+         4576.5
+        ],
+        [
+         "West",
+         5390
+        ]
+       ],
+       "columns": [
+        "region_name",
+        "total_revenue"
+       ]
+      },
+      "expected_rows": 3,
+      "order_matters": true,
+      "expected_preview": {
+       "rows": [
+        [
+         "Chetan Stores",
+         5350
+        ],
+        [
+         "Bharat Foods",
+         3556.5
+        ],
+        [
+         "Anaya Traders",
+         3180
+        ]
+       ],
+       "columns": [
+        "customer_name",
+        "lifetime_revenue"
+       ]
+      }
+     }
+    ],
+    "checked_at": "2026-12-19T05:50:31.784Z"
+   },
+   "safety": {
+    "secrets": [],
+    "injection": [],
+    "checked_at": "2026-12-19T05:50:21.681Z",
+    "texts_scanned": 5,
+    "zero_width_removed": 0
+   }
+  }
+ },
+ "evaluation": {
+  "ai_result": {
+   "badge": "verified",
+   "flags": [
+    {
+     "type": "suspicious",
+     "detail": "The identical Q1 query is pasted under all five questions (Q2–Q5 are verbatim copies of Q1), which may be an accidental paste rather than a real attempt.",
+     "source": "ai"
+    },
+    {
+     "type": "partial_match",
+     "detail": "Partially matches the task: The Q1 query is correct, but the same Q1 query is pasted unchanged under Q2–Q5, so four of the five questions are not answered.",
+     "source": "code"
+    }
+   ],
+   "total": 2.5,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 0.5,
+     "notes": [],
+     "reason": "Only Q1 matches the expected output. Q2–Q5 return per-region revenue (e.g. ('East', 6780)) instead of the asked results, so 1 of 5 match. That is below the 3-match partial band, so only a token half mark is given.",
+     "evidence": [
+      {
+       "question": "Q1"
+      },
+      {
+       "question": "Q2"
+      },
+      {
+       "question": "Q3"
+      },
+      {
+       "question": "Q4"
+      },
+      {
+       "question": "Q5"
+      }
+     ],
+     "max_marks": 4,
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:0}}"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 0.5,
+     "notes": [
+      "possible double deduction: Q3 also lost marks under \"Query correctness\", and this reason does not say \"same root cause as Query correctness\"",
+      "possible double deduction: Q4 also lost marks under \"Query correctness\", and this reason does not say \"same root cause as Query correctness\""
+     ],
+     "reason": "The Q1 joins on customer_id and region_id are correct. Q3 and Q4 have no 2024 date filter (e.g. WHERE order_date BETWEEN '2024-01-01' AND '2024-12-31'). Q2, Q3 and Q5 add a regions join the question does not need.",
+     "evidence": [
+      {
+       "question": "Q1"
+      },
+      {
+       "question": "Q3"
+      },
+      {
+       "question": "Q4"
+      }
+     ],
+     "max_marks": 2,
+     "confidence": "medium",
+     "criterion_id": "{{CRITERION:1}}"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 0.5,
+     "notes": [
+      "possible double deduction: Q2 also lost marks under \"Query correctness\", and this reason does not say \"same root cause as Query correctness\"",
+      "possible double deduction: Q3 also lost marks under \"Query correctness\", and this reason does not say \"same root cause as Query correctness\"",
+      "possible double deduction: Q5 also lost marks under \"Query correctness\", and this reason does not say \"same root cause as Query correctness\""
+     ],
+     "reason": "Q1 correctly uses SUM with GROUP BY region_name. The rest of the aggregation is missing or wrong: Q2 has no COUNT(*) with HAVING > 3, Q3 has no AVG/ROUND grouped by month, and Q5 is not grouped by customer and has no ORDER BY ... LIMIT 3.",
+     "evidence": [
+      {
+       "question": "Q2"
+      },
+      {
+       "question": "Q3"
+      },
+      {
+       "question": "Q5"
+      }
+     ],
+     "max_marks": 2,
+     "confidence": "medium",
+     "criterion_id": "{{CRITERION:2}}"
+    },
+    {
+     "name": "Readability",
+     "marks": 1,
+     "notes": [
+      "possible double deduction: Q4 also lost marks under \"Query correctness\", and this reason does not say \"same root cause as Query correctness\""
+     ],
+     "reason": "The query uses short, consistent table aliases and a clean one-clause-per-line layout. However, the column alias total_revenue does not match the names asked for in Q2–Q5, and there are no comments.",
+     "evidence": [
+      {
+       "question": "Q1"
+      },
+      {
+       "quote": "SUM(o.amount) AS total_revenue",
+       "question": "Q4"
+      }
+     ],
+     "max_marks": 2,
+     "confidence": "medium",
+     "criterion_id": "{{CRITERION:3}}"
+    }
+   ],
+   "relevant": true,
+   "max_total": 10,
+   "relevance": "partial",
+   "strengths": [
+    "Q1 is fully correct: it joins orders, customers and regions on the right keys and sums amount per region.",
+    "The query uses short, consistent aliases (o, c, r) and clear line-by-line formatting."
+   ],
+   "confidence": "low",
+   "penalty_pct": 0,
+   "improvements": [
+    "Write a separate query for each question; Q2–Q5 currently repeat Q1.",
+    "Q2: group by customer and use COUNT(*) with HAVING COUNT(*) > 3, returning customer_name and order_count.",
+    "Q3/Q4: filter to 2024 with a date range. In Q3, group by strftime('%Y-%m', order_date) using ROUND(AVG(amount), 2). In Q4, sort with ORDER BY revenue_2024 DESC.",
+    "Q5: group by customer, sort by SUM(amount) DESC and add LIMIT 3. Name the output columns exactly as the question asks."
+   ],
+   "requirements": [
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "question": "Q1"
+      }
+     ],
+     "requirement": "Q1: total revenue per region (region_name, total_revenue)"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "quote": "SELECT r.region_name, SUM(o.amount) AS total_revenue",
+       "question": "Q2"
+      }
+     ],
+     "requirement": "Q2: customers with more than 3 orders (customer_name, order_count)"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "question": "Q3"
+      }
+     ],
+     "requirement": "Q3: 2024 monthly average order value, rounded to 2 decimals (month, avg_order_value)"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "question": "Q4"
+      }
+     ],
+     "requirement": "Q4: 2024 revenue by region, highest first (region_name, revenue_2024)"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "question": "Q5"
+      }
+     ],
+     "requirement": "Q5: top 3 customers by lifetime revenue (customer_name, lifetime_revenue)"
+    }
+   ],
+   "ai_confidence": "high",
+   "relevance_note": "The Q1 query is correct, but the same Q1 query is pasted unchanged under Q2–Q5, so four of the five questions are not answered.",
+   "auto_release_ok": false,
+   "penalty_applied": 0,
+   "ai_total_reported": 2.5,
+   "confidence_reasons": [
+    "a possible double deduction",
+    "flagged for faculty"
+   ],
+   "total_after_penalty": 2.5
+  },
+  "total_ai": 2.5,
+  "confidence": "low",
+  "badge": "verified",
+  "flags": [
+   {
+    "type": "suspicious",
+    "detail": "The identical Q1 query is pasted under all five questions (Q2–Q5 are verbatim copies of Q1), which may be an accidental paste rather than a real attempt.",
+    "source": "ai"
+   },
+   {
+    "type": "partial_match",
+    "detail": "Partially matches the task: The Q1 query is correct, but the same Q1 query is pasted unchanged under Q2–Q5, so four of the five questions are not answered.",
+    "source": "code"
+   }
+  ],
+  "ingestion_report": {
+   "dropped": [],
+   "cut_ratio": 0,
+   "truncated": [],
+   "attachments": 0,
+   "sent_tokens": 434,
+   "budget_tokens": 60000,
+   "overrides_used": 0
+  },
+  "model": "claude-opus-5-5",
+  "input_tokens": 1073,
+  "output_tokens": 2257,
+  "cache_read_tokens": 4377,
+  "cache_write_tokens": 1853,
+  "cost_usd": 0.0596,
+  "seconds": 22.95,
+  "fallback_used": false,
+  "offset_ms": 44338
+ },
+ "events": [
+  {
+   "stage": "submitted",
+   "message": "Submitted on time",
+   "level": "success",
+   "offset_ms": 3990
+  },
+  {
+   "stage": "validated",
+   "message": "Checks passed: All 5 queries ran on sample data. Correctness is checked after submission.",
+   "level": "success",
+   "offset_ms": 4018
+  },
+  {
+   "stage": "ingest_started",
+   "message": "Reading your work",
+   "level": "info",
+   "offset_ms": 13958
+  },
+  {
+   "stage": "ingest_detail",
+   "message": "5 of 5 queries parsed",
+   "level": "success",
+   "offset_ms": 14277
+  },
+  {
+   "stage": "safety_started",
+   "message": "Running safety checks",
+   "level": "info",
+   "offset_ms": 14366
+  },
+  {
+   "stage": "safety_done",
+   "message": "Safety checks done · nothing found",
+   "level": "success",
+   "offset_ms": 14441
+  },
+  {
+   "stage": "ingest_done",
+   "message": "Your work was read. Ready for evaluation.",
+   "level": "success",
+   "offset_ms": 14563
+  },
+  {
+   "stage": "verify_started",
+   "message": "Running your queries on the sample database",
+   "level": "info",
+   "offset_ms": 21577
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q1 ✓",
+   "level": "success",
+   "offset_ms": 24341
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q2 × 4 rows instead of 2",
+   "level": "warning",
+   "offset_ms": 24363
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q3 × 4 rows instead of 9",
+   "level": "warning",
+   "offset_ms": 24387
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q4 × revenue_2024 differs",
+   "level": "warning",
+   "offset_ms": 24409
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q5 × 4 rows instead of 3",
+   "level": "warning",
+   "offset_ms": 24432
+  },
+  {
+   "stage": "verify_done",
+   "message": "Verified with code · 5 queries checked",
+   "level": "success",
+   "offset_ms": 24454
+  },
+  {
+   "stage": "ai_started",
+   "message": "AI evaluation started · scoring 4 criteria",
+   "level": "info",
+   "offset_ms": 24485
+  },
+  {
+   "stage": "ai_done",
+   "message": "AI draft ready",
+   "level": "success",
+   "offset_ms": 44443
+  }
+ ],
+ "files": []
+}

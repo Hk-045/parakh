@@ -11,8 +11,9 @@ import CheckBadge from '@/components/CheckBadge'
 import { cn } from '@/lib/utils'
 import { formatWhen, type Receipt, type ResultEvidence, type StudentConcern, type StudentResult } from '@/lib/student'
 import { MiniTable, evidenceLabel, fmt } from '../faculty/SubmissionPanel'
+import { formatIstDate } from '@/lib/deadline'
 
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+const day = (iso: string) => formatIstDate(iso)
 const initials = (name: string) =>
   name
     .replace(/^(Prof|Dr|Mr|Ms|Mrs)\.?\s+/i, '')

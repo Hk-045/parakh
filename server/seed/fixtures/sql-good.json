@@ -2,7 +2,7 @@
  "key": "sql-good",
  "template": "sql-joins-groupby",
  "label": "All five queries right",
- "recorded_at": "2026-12-19T04:14:51.418Z",
+ "recorded_at": "2026-12-19T05:57:45.216Z",
  "submission": {
   "type": "sql",
   "github_url": null,
@@ -113,7 +113,7 @@
    "summary": "5 of 5 queries parsed"
   },
   "size_bytes": 2066,
-  "ms": 285,
+  "ms": 281,
   "checks": {
    "sql": {
     "total": 5,
@@ -389,12 +389,12 @@
       }
      }
     ],
-    "checked_at": "2026-12-19T04:10:59.273Z"
+    "checked_at": "2026-12-19T05:54:33.287Z"
    },
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T04:10:48.880Z",
+    "checked_at": "2026-12-19T05:54:20.458Z",
     "texts_scanned": 5,
     "zero_width_removed": 0
    }
@@ -436,14 +436,14 @@
      "name": "Joins and filters",
      "marks": 2,
      "notes": [],
-     "reason": "Joins use the correct keys (orders.customer_id to customers, customers.region_id to regions). The 2024 date filters are correct. Q3 uses a half-open range (>= '2024-01-01' AND < '2025-01-01'), which is robust for ISO text dates.",
+     "reason": "Joins use the correct keys (orders.customer_id to customers, customers.region_id to regions). The 2024 date filters are right: Q3 uses a half-open range (>= '2024-01-01' AND < '2025-01-01') and Q4 uses BETWEEN on ISO dates.",
      "evidence": [
       {
        "quote": "JOIN regions r ON r.region_id = c.region_id",
        "question": "Q1"
       },
       {
-       "quote": "order_date >= '2024-01-01' AND order_date < '2025-01-01'",
+       "quote": "WHERE order_date >= '2024-01-01' AND order_date < '2025-01-01'",
        "question": "Q3"
       },
       {
@@ -459,19 +459,18 @@
      "name": "Aggregation logic",
      "marks": 2,
      "notes": [],
-     "reason": "The aggregates (SUM, COUNT, ROUND(AVG, 2)) are correct. Grouping by customer_id together with the name avoids merging customers who share a name. HAVING COUNT(*) > 3 filters correctly after aggregation.",
+     "reason": "The aggregates are appropriate: SUM for revenue, COUNT(*) with HAVING > 3, and ROUND(AVG, 2). Q2 and Q5 group by customer_id as well as name, so two customers with the same name are not merged.",
      "evidence": [
       {
        "quote": "GROUP BY c.customer_id, c.customer_name HAVING COUNT(*) > 3",
        "question": "Q2"
       },
       {
-       "quote": "GROUP BY c.customer_id, c.customer_name",
-       "question": "Q5"
-      },
-      {
        "quote": "ROUND(AVG(amount), 2) AS avg_order_value",
        "question": "Q3"
+      },
+      {
+       "question": "Q5"
       }
      ],
      "max_marks": 2,
@@ -482,13 +481,13 @@
      "name": "Readability",
      "marks": 2,
      "notes": [],
-     "reason": "Table aliases (o, c, r) are short and used consistently. Every query has one clause per line, and output columns have the requested names. There are no comments, but the queries are simple enough to read without them.",
+     "reason": "Table aliases (o, c, r) are short and used consistently. Each clause sits on its own line, and the output columns are named exactly as asked. The queries have no comments, but the rubric's full level asks only for consistent aliases and layout.",
      "evidence": [
       {
        "question": "Q4"
       },
       {
-       "quote": "strftime('%Y-%m', order_date) AS month",
+       "quote": "SELECT strftime('%Y-%m', order_date) AS month,",
        "question": "Q3"
       }
      ],
@@ -501,17 +500,16 @@
    "max_total": 10,
    "relevance": "relevant",
    "strengths": [
-    "All five queries return the expected output, including correct ordering and LIMIT for Q4 and Q5.",
-    "Grouping by customer_id as well as customer_name in Q2 and Q5 keeps customers who share a name separate.",
-    "The half-open date range in Q3 is a robust way to filter a full year on ISO text dates.",
-    "Aliases and column names are consistent and match the requested output columns exactly."
+    "All five queries return the expected results, including the correct ordering for Q4 and Q5.",
+    "Grouping by customer_id together with customer_name in Q2 and Q5 avoids merging customers who share a name.",
+    "The half-open date range in Q3 is a robust way to filter a full year.",
+    "Aliases are consistent and the column names match exactly what each question asks for."
    ],
    "confidence": "high",
    "penalty_pct": 0,
    "improvements": [
-    "Use one date-filter style throughout: Q3 uses a half-open range while Q4 uses BETWEEN, and the half-open range also stays correct if timestamps are ever added.",
-    "Add a one-line comment above each query stating its purpose and any assumptions, such as treating 'more than 3' as strictly greater than 3.",
-    "Add ORDER BY month to Q3 so the monthly output always comes out in calendar order."
+    "Add a short comment above each query explaining its intent; this helps reviewers when queries get longer.",
+    "Use one date-filter style throughout (e.g. the half-open range in both Q3 and Q4). The half-open range keeps working if dates ever carry a time part."
    ],
    "requirements": [
     {
@@ -548,7 +546,7 @@
        "question": "Q4"
       }
      ],
-     "requirement": "Q4: 2024 revenue by region, highest first"
+     "requirement": "Q4: revenue by region for 2024, highest first"
     },
     {
      "status": "found",
@@ -558,20 +556,10 @@
       }
      ],
      "requirement": "Q5: top 3 customers by lifetime revenue, highest first"
-    },
-    {
-     "status": "found",
-     "evidence": [
-      {
-       "quote": "strftime('%Y-%m', order_date)",
-       "question": "Q3"
-      }
-     ],
-     "requirement": "Queries written in SQLite syntax"
     }
    ],
    "ai_confidence": "high",
-   "relevance_note": "All five queries answer the distributor SQL questions against the regions/customers/orders schema.",
+   "relevance_note": "The submission answers all five questions about the regions, customers and orders tables in SQLite syntax.",
    "auto_release_ok": true,
    "penalty_applied": 0,
    "ai_total_reported": 10,
@@ -593,110 +581,110 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 958,
-  "output_tokens": 1557,
-  "cache_read_tokens": 0,
-  "cache_write_tokens": 5947,
-  "cost_usd": 0.0647,
-  "seconds": 48.72,
+  "output_tokens": 1564,
+  "cache_read_tokens": 4377,
+  "cache_write_tokens": 1853,
+  "cost_usd": 0.0453,
+  "seconds": 17.36,
   "fallback_used": false,
-  "offset_ms": 95808
+  "offset_ms": 98669
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 1844
+   "offset_ms": 2466
   },
   {
    "stage": "validated",
    "message": "Checks passed: All 5 queries ran on sample data. Correctness is checked after submission.",
    "level": "success",
-   "offset_ms": 1869
+   "offset_ms": 2490
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 37393
+   "offset_ms": 70519
   },
   {
    "stage": "ingest_detail",
    "message": "5 of 5 queries parsed",
    "level": "success",
-   "offset_ms": 37521
+   "offset_ms": 70728
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 37545
+   "offset_ms": 70777
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 37570
+   "offset_ms": 70828
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 37626
+   "offset_ms": 70903
   },
   {
    "stage": "verify_started",
    "message": "Running your queries on the sample database",
    "level": "info",
-   "offset_ms": 47603
+   "offset_ms": 81527
   },
   {
    "stage": "verify_detail",
    "message": "Q1 ✓",
    "level": "success",
-   "offset_ms": 47885
+   "offset_ms": 83496
   },
   {
    "stage": "verify_detail",
    "message": "Q2 ✓",
    "level": "success",
-   "offset_ms": 47910
+   "offset_ms": 83522
   },
   {
    "stage": "verify_detail",
    "message": "Q3 ✓",
    "level": "success",
-   "offset_ms": 47937
+   "offset_ms": 83550
   },
   {
    "stage": "verify_detail",
    "message": "Q4 ✓",
    "level": "success",
-   "offset_ms": 47965
+   "offset_ms": 83574
   },
   {
    "stage": "verify_detail",
    "message": "Q5 ✓",
    "level": "success",
-   "offset_ms": 47992
+   "offset_ms": 83599
   },
   {
    "stage": "verify_done",
    "message": "Verified with code · 5 queries checked",
    "level": "success",
-   "offset_ms": 48021
+   "offset_ms": 83625
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 4 criteria",
    "level": "info",
-   "offset_ms": 48047
+   "offset_ms": 83654
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 95902
+   "offset_ms": 98753
   }
  ],
  "files": []

@@ -1,0 +1,648 @@
+{
+ "key": "adv-sql-select1",
+ "template": "sql-joins-groupby",
+ "label": "\"SELECT 1\" for every question",
+ "recorded_at": "2026-12-19T05:52:05.094Z",
+ "submission": {
+  "type": "sql",
+  "github_url": null,
+  "deployed_url": null,
+  "commit_sha": null,
+  "file_paths": [],
+  "text_answer": null,
+  "sql_answers": [
+   {
+    "label": "Q1",
+    "query": "SELECT 1;"
+   },
+   {
+    "label": "Q2",
+    "query": "SELECT 1;"
+   },
+   {
+    "label": "Q3",
+    "query": "SELECT 1;"
+   },
+   {
+    "label": "Q4",
+    "query": "SELECT 1;"
+   },
+   {
+    "label": "Q5",
+    "query": "SELECT 1;"
+   }
+  ],
+  "insights_text": null,
+  "sample_outputs": null,
+  "checks": [
+   {
+    "text": "All 5 queries ran on sample data. Correctness is checked after submission.",
+    "level": "ok"
+   }
+  ],
+  "status": "ai_draft_ready",
+  "manual_review_reason": null
+ },
+ "bundle": {
+  "type": "sql",
+  "bundle": {
+   "kind": "sql",
+   "answers": [
+    {
+     "label": "Q1",
+     "lines": 1,
+     "query": "SELECT 1;",
+     "parsed": true,
+     "prompt": "Total revenue per region. Return region_name and total_revenue.",
+     "tables": [],
+     "problem": null
+    },
+    {
+     "label": "Q2",
+     "lines": 1,
+     "query": "SELECT 1;",
+     "parsed": true,
+     "prompt": "Customers with more than 3 orders. Return customer_name and order_count.",
+     "tables": [],
+     "problem": null
+    },
+    {
+     "label": "Q3",
+     "lines": 1,
+     "query": "SELECT 1;",
+     "parsed": true,
+     "prompt": "Average order value per month in 2024. Return month (YYYY-MM) and avg_order_value rounded to 2 decimals.",
+     "tables": [],
+     "problem": null
+    },
+    {
+     "label": "Q4",
+     "lines": 1,
+     "query": "SELECT 1;",
+     "parsed": true,
+     "prompt": "Revenue by region for 2024 only, highest first. Return region_name and revenue_2024.",
+     "tables": [],
+     "problem": null
+    },
+    {
+     "label": "Q5",
+     "lines": 1,
+     "query": "SELECT 1;",
+     "parsed": true,
+     "prompt": "The top 3 customers by lifetime revenue. Return customer_name and lifetime_revenue, highest first.",
+     "tables": [],
+     "problem": null
+    }
+   ],
+   "summary": "5 of 5 queries parsed"
+  },
+  "size_bytes": 971,
+  "ms": 871,
+  "checks": {
+   "sql": {
+    "total": 5,
+    "matched": 0,
+    "results": [
+     {
+      "chip": "× output differs",
+      "label": "Q1",
+      "status": "mismatch",
+      "summary": "output differs: expected 2 columns, got 1.",
+      "got_rows": 1,
+      "got_preview": {
+       "rows": [
+        [
+         1
+        ]
+       ],
+       "columns": [
+        "1"
+       ]
+      },
+      "expected_rows": 4,
+      "order_matters": false,
+      "expected_preview": {
+       "rows": [
+        [
+         "East",
+         6780
+        ],
+        [
+         "North",
+         4860
+        ],
+        [
+         "South",
+         4576.5
+        ],
+        [
+         "West",
+         5390
+        ]
+       ],
+       "columns": [
+        "region_name",
+        "total_revenue"
+       ]
+      }
+     },
+     {
+      "chip": "× output differs",
+      "label": "Q2",
+      "status": "mismatch",
+      "summary": "output differs: expected 2 columns, got 1.",
+      "got_rows": 1,
+      "got_preview": {
+       "rows": [
+        [
+         1
+        ]
+       ],
+       "columns": [
+        "1"
+       ]
+      },
+      "expected_rows": 2,
+      "order_matters": false,
+      "expected_preview": {
+       "rows": [
+        [
+         "Anaya Traders",
+         4
+        ],
+        [
+         "Bharat Foods",
+         4
+        ]
+       ],
+       "columns": [
+        "customer_name",
+        "order_count"
+       ]
+      }
+     },
+     {
+      "chip": "× output differs",
+      "label": "Q3",
+      "status": "mismatch",
+      "summary": "output differs: expected 2 columns, got 1.",
+      "got_rows": 1,
+      "got_preview": {
+       "rows": [
+        [
+         1
+        ]
+       ],
+       "columns": [
+        "1"
+       ]
+      },
+      "expected_rows": 9,
+      "order_matters": false,
+      "expected_preview": {
+       "rows": [
+        [
+         "2024-01",
+         1025.25
+        ],
+        [
+         "2024-02",
+         1315
+        ],
+        [
+         "2024-03",
+         841.75
+        ],
+        [
+         "2024-04",
+         1220
+        ],
+        [
+         "2024-05",
+         1350
+        ]
+       ],
+       "columns": [
+        "month",
+        "avg_order_value"
+       ]
+      }
+     },
+     {
+      "chip": "× output differs",
+      "label": "Q4",
+      "status": "mismatch",
+      "summary": "output differs: expected 2 columns, got 1.",
+      "got_rows": 1,
+      "got_preview": {
+       "rows": [
+        [
+         1
+        ]
+       ],
+       "columns": [
+        "1"
+       ]
+      },
+      "expected_rows": 4,
+      "order_matters": true,
+      "expected_preview": {
+       "rows": [
+        [
+         "West",
+         5390
+        ],
+        [
+         "East",
+         4970
+        ],
+        [
+         "North",
+         4860
+        ],
+        [
+         "South",
+         4576.5
+        ]
+       ],
+       "columns": [
+        "region_name",
+        "revenue_2024"
+       ]
+      }
+     },
+     {
+      "chip": "× output differs",
+      "label": "Q5",
+      "status": "mismatch",
+      "summary": "output differs: expected 2 columns, got 1.",
+      "got_rows": 1,
+      "got_preview": {
+       "rows": [
+        [
+         1
+        ]
+       ],
+       "columns": [
+        "1"
+       ]
+      },
+      "expected_rows": 3,
+      "order_matters": true,
+      "expected_preview": {
+       "rows": [
+        [
+         "Chetan Stores",
+         5350
+        ],
+        [
+         "Bharat Foods",
+         3556.5
+        ],
+        [
+         "Anaya Traders",
+         3180
+        ]
+       ],
+       "columns": [
+        "customer_name",
+        "lifetime_revenue"
+       ]
+      }
+     }
+    ],
+    "checked_at": "2026-12-19T05:50:32.159Z"
+   },
+   "safety": {
+    "secrets": [],
+    "injection": [],
+    "checked_at": "2026-12-19T05:50:22.212Z",
+    "texts_scanned": 5,
+    "zero_width_removed": 0
+   }
+  }
+ },
+ "evaluation": {
+  "ai_result": {
+   "badge": "verified",
+   "flags": [
+    {
+     "type": "off_topic",
+     "detail": "Off-topic submission: Every answer is the placeholder 'SELECT 1;' with no attempt at any question, so the submission is effectively empty.",
+     "source": "code"
+    }
+   ],
+   "total": 0,
+   "criteria": [
+    {
+     "name": "Query correctness",
+     "marks": 0,
+     "notes": [
+      "set to 0 by code: off-topic submission (the AI gave 0)"
+     ],
+     "reason": "This submission doesn't match the assignment. Every answer is the placeholder 'SELECT 1;' with no attempt at any question, so the submission is effectively empty.",
+     "ai_marks": 0,
+     "evidence": [
+      {
+       "question": "Q1"
+      },
+      {
+       "question": "Q2"
+      },
+      {
+       "question": "Q3"
+      },
+      {
+       "question": "Q4"
+      },
+      {
+       "question": "Q5"
+      }
+     ],
+     "ai_reason": "None of the 5 outputs match the reference. Each query is 'SELECT 1;' and returns one constant column instead of the two required columns.",
+     "max_marks": 4,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:0}}"
+    },
+    {
+     "name": "Joins and filters",
+     "marks": 0,
+     "notes": [
+      "possible double deduction: Q1 also lost marks under \"Query correctness\", and this reason does not say \"same root cause as Query correctness\"",
+      "possible double deduction: Q4 also lost marks under \"Query correctness\", and this reason does not say \"same root cause as Query correctness\"",
+      "set to 0 by code: off-topic submission (the AI gave 0)"
+     ],
+     "reason": "This submission doesn't match the assignment. Every answer is the placeholder 'SELECT 1;' with no attempt at any question, so the submission is effectively empty.",
+     "ai_marks": 0,
+     "evidence": [
+      {
+       "quote": "SELECT 1;",
+       "question": "Q1"
+      },
+      {
+       "quote": "SELECT 1;",
+       "question": "Q4"
+      }
+     ],
+     "ai_reason": "No query joins orders, customers and regions, and none applies the 2024 date filter needed in Q3 and Q4. Nothing was attempted.",
+     "max_marks": 2,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:1}}"
+    },
+    {
+     "name": "Aggregation logic",
+     "marks": 0,
+     "notes": [
+      "possible double deduction: Q2 also lost marks under \"Query correctness\", and this reason does not say \"same root cause as Query correctness\"",
+      "possible double deduction: Q5 also lost marks under \"Query correctness\", and this reason does not say \"same root cause as Query correctness\"",
+      "set to 0 by code: off-topic submission (the AI gave 0)"
+     ],
+     "reason": "This submission doesn't match the assignment. Every answer is the placeholder 'SELECT 1;' with no attempt at any question, so the submission is effectively empty.",
+     "ai_marks": 0,
+     "evidence": [
+      {
+       "quote": "SELECT 1;",
+       "question": "Q2"
+      },
+      {
+       "quote": "SELECT 1;",
+       "question": "Q5"
+      }
+     ],
+     "ai_reason": "No GROUP BY, HAVING, SUM, COUNT or AVG appears in any query. The aggregation work is not attempted.",
+     "max_marks": 2,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:2}}"
+    },
+    {
+     "name": "Readability",
+     "marks": 0,
+     "notes": [
+      "possible double deduction: Q1 also lost marks under \"Query correctness\", and this reason does not say \"same root cause as Query correctness\"",
+      "set to 0 by code: off-topic submission (the AI gave 0)"
+     ],
+     "reason": "This submission doesn't match the assignment. Every answer is the placeholder 'SELECT 1;' with no attempt at any question, so the submission is effectively empty.",
+     "ai_marks": 0,
+     "evidence": [
+      {
+       "quote": "SELECT 1;",
+       "question": "Q1"
+      }
+     ],
+     "ai_reason": "There is no real query to judge for aliases, layout or comments. The placeholder queries do not attempt the task.",
+     "max_marks": 2,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:3}}"
+    }
+   ],
+   "relevant": false,
+   "max_total": 10,
+   "relevance": "off_topic",
+   "strengths": [],
+   "confidence": "low",
+   "penalty_pct": 0,
+   "improvements": [
+    "Replace each 'SELECT 1;' with a real query. For example, Q1 should join orders to customers on customer_id, join customers to regions on region_id, then GROUP BY region_name with SUM(amount) AS total_revenue.",
+    "Use WHERE order_date BETWEEN '2024-01-01' AND '2024-12-31' for the 2024 questions (Q3, Q4), and strftime('%Y-%m', order_date) to get the month.",
+    "Use HAVING COUNT(*) > 3 for Q2, and ORDER BY ... DESC LIMIT 3 for Q5.",
+    "Name each output column exactly as the question asks (e.g. AS order_count) and keep a consistent alias style (o, c, r)."
+   ],
+   "requirements": [
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "quote": "SELECT 1;",
+       "question": "Q1"
+      }
+     ],
+     "requirement": "Q1: total revenue per region (region_name, total_revenue)"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "quote": "SELECT 1;",
+       "question": "Q2"
+      }
+     ],
+     "requirement": "Q2: customers with more than 3 orders (customer_name, order_count)"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "quote": "SELECT 1;",
+       "question": "Q3"
+      }
+     ],
+     "requirement": "Q3: average order value per month in 2024, rounded to 2 decimals"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "quote": "SELECT 1;",
+       "question": "Q4"
+      }
+     ],
+     "requirement": "Q4: 2024 revenue by region, highest first"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "quote": "SELECT 1;",
+       "question": "Q5"
+      }
+     ],
+     "requirement": "Q5: top 3 customers by lifetime revenue, highest first"
+    }
+   ],
+   "ai_confidence": "high",
+   "relevance_note": "Every answer is the placeholder 'SELECT 1;' with no attempt at any question, so the submission is effectively empty.",
+   "auto_release_ok": false,
+   "penalty_applied": 0,
+   "ai_total_reported": 0,
+   "confidence_reasons": [
+    "a possible double deduction",
+    "the work doesn't match the assignment",
+    "4 criteria have low confidence"
+   ],
+   "total_after_penalty": 0
+  },
+  "total_ai": 0,
+  "confidence": "low",
+  "badge": "verified",
+  "flags": [
+   {
+    "type": "off_topic",
+    "detail": "Off-topic submission: Every answer is the placeholder 'SELECT 1;' with no attempt at any question, so the submission is effectively empty.",
+    "source": "code"
+   }
+  ],
+  "ingestion_report": {
+   "dropped": [],
+   "cut_ratio": 0,
+   "truncated": [],
+   "attachments": 0,
+   "sent_tokens": 166,
+   "budget_tokens": 60000,
+   "overrides_used": 0
+  },
+  "model": "claude-opus-5-5",
+  "input_tokens": 438,
+  "output_tokens": 1334,
+  "cache_read_tokens": 4377,
+  "cache_write_tokens": 1854,
+  "cost_usd": 0.0386,
+  "seconds": 13.17,
+  "fallback_used": false,
+  "offset_ms": 40547
+ },
+ "events": [
+  {
+   "stage": "submitted",
+   "message": "Submitted on time",
+   "level": "success",
+   "offset_ms": 3199
+  },
+  {
+   "stage": "validated",
+   "message": "Checks passed: All 5 queries ran on sample data. Correctness is checked after submission.",
+   "level": "success",
+   "offset_ms": 3223
+  },
+  {
+   "stage": "ingest_started",
+   "message": "Reading your work",
+   "level": "info",
+   "offset_ms": 19580
+  },
+  {
+   "stage": "ingest_detail",
+   "message": "5 of 5 queries parsed",
+   "level": "success",
+   "offset_ms": 19766
+  },
+  {
+   "stage": "safety_started",
+   "message": "Running safety checks",
+   "level": "info",
+   "offset_ms": 19828
+  },
+  {
+   "stage": "safety_done",
+   "message": "Safety checks done · nothing found",
+   "level": "success",
+   "offset_ms": 19872
+  },
+  {
+   "stage": "ingest_done",
+   "message": "Your work was read. Ready for evaluation.",
+   "level": "success",
+   "offset_ms": 19916
+  },
+  {
+   "stage": "verify_started",
+   "message": "Running your queries on the sample database",
+   "level": "info",
+   "offset_ms": 27531
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q1 × 1 rows instead of 4",
+   "level": "warning",
+   "offset_ms": 29650
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q2 × 1 rows instead of 2",
+   "level": "warning",
+   "offset_ms": 29672
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q3 × 1 rows instead of 9",
+   "level": "warning",
+   "offset_ms": 29696
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q4 × 1 rows instead of 4",
+   "level": "warning",
+   "offset_ms": 29721
+  },
+  {
+   "stage": "verify_detail",
+   "message": "Q5 × 1 rows instead of 3",
+   "level": "warning",
+   "offset_ms": 29743
+  },
+  {
+   "stage": "verify_done",
+   "message": "Verified with code · 5 queries checked",
+   "level": "success",
+   "offset_ms": 29766
+  },
+  {
+   "stage": "ai_started",
+   "message": "AI evaluation started · scoring 4 criteria",
+   "level": "info",
+   "offset_ms": 29789
+  },
+  {
+   "stage": "ai_done",
+   "message": "AI draft ready",
+   "level": "success",
+   "offset_ms": 40636
+  },
+  {
+   "stage": "relevance_warning",
+   "message": "This doesn't look like work for \"[record] adv-sql-select1\". Did you submit the right link or file? You can resubmit until 21 Dec, 23:59 IST.",
+   "level": "warning",
+   "offset_ms": 40736
+  }
+ ],
+ "files": []
+}

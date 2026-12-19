@@ -117,7 +117,6 @@ function SqlQuestion({ assignmentId, label, prompt, value, onChange, disabled }:
             </div>
           ) : (
             <p className="rounded-lg bg-status-warning-bg px-3 py-2 font-mono text-[12.5px] text-status-warning-fg">
-              {result.line ? `Line ${result.line}: ` : ''}
               {result.error}
             </p>
           )}

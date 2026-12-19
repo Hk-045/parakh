@@ -10,6 +10,7 @@ import { notify, facultyOfSubmission } from '../lib/notify.js';
 import { generateStructured } from '../lib/ai.js';
 import { renderBundle } from '../engines/evaluate/render.js';
 import { clampMarks } from './review.js';
+import { formatIstDate } from '../lib/time.js';
 
 /**
  * Step 23: student concerns on a released result, the faculty concerns queue, an on-demand AI second opinion
@@ -22,7 +23,7 @@ concernsRouter.use('/faculty/concerns', requireAuth, requireRole('faculty'));
 
 const isUuid = (v: string) => z.string().uuid().safeParse(v).success;
 const round2 = (n: number) => Math.round(n * 100) / 100;
-const day = (d: string | Date) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+const day = (d: string | Date) => formatIstDate(d);
 export const MIN_CONCERN_CHARS = 20;
 
 // ---------------------------------------------------------------------------

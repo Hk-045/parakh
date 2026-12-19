@@ -1,4 +1,4 @@
-import { istDay, relativeDeadline } from './deadline'
+import { formatIst, relativeDeadline } from './deadline'
 import type { Category } from './head'
 import type { Domain } from './types'
 import type { Tone } from '@/components/StatusBadge'
@@ -163,12 +163,13 @@ export function assignmentStatus(a: { status: string; deadline: string | null })
   return { label: 'Open', tone: 'success' }
 }
 
-/** "Tomorrow, 23:59 IST" / "In 4 days" / "On 22 Dec" / "Closed 3 Dec". Same rule as students (lib/deadline). */
+/** "In 4 days · 25 Dec, 23:59 IST" / "Closed · 3 Dec, 23:59 IST": the relative part uses the same rule as students, the date the same format everywhere (lib/deadline). */
 export function formatDeadline(iso: string | null): string {
   if (!iso) return '–'
   const r = relativeDeadline(iso, Date.now())
-  if (r.passed) return `Closed ${istDay(Date.parse(iso))}`
-  return r.text.charAt(0).toUpperCase() + r.text.slice(1)
+  if (r.passed) return `Closed · ${formatIst(iso)}`
+  const rel = r.text.charAt(0).toUpperCase() + r.text.slice(1)
+  return /IST/.test(rel) ? rel : `${rel} · ${formatIst(iso)}`
 }
 
 // ---------------------------------------------------------------------------

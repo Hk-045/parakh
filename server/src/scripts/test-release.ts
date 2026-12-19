@@ -9,7 +9,8 @@ const { env } = await import('../env.js');
 const { pool } = await import('../lib/db.js');
 const { createClient } = await import('@supabase/supabase-js');
 const { findTemplate } = await import('../assignments/templates.js');
-const { bulkDecision } = await import('../routes/review.js');
+const { bulkDecision, releaseDue } = await import('../routes/review.js');
+const { answerSecrets, hideAnswers } = await import('../lib/answer-guard.js');
 
 const API = (process.argv[2] || `http://localhost:${env.PORT}`).replace(/\/$/, '');
 let failures = 0;
@@ -31,6 +32,29 @@ function units() {
   check('bulk high-confidence: manual review / still evaluating → skipped', bulkDecision(r('needs_manual_review', null, [], false), 'high_confidence') === 'manual' && bulkDecision(r('evaluating', null, [], false), 'high_confidence') === 'not_ready');
   check('bulk reviewed: only saved reviews', bulkDecision(r('reviewed', 'low', [{}]), 'reviewed') === 'ok' && bulkDecision(r('ai_draft_ready', 'high'), 'reviewed') === 'not_reviewed');
   check('bulk: released ones are not counted at all', bulkDecision(r('released', 'high'), 'high_confidence') === null);
+
+  // Audit P0-3a: before the deadline, the words never quote an expected value or spell out the fix.
+  const checks = {
+    sql: {
+      results: [
+        { label: 'Q1', status: 'match', got_preview: { rows: [['East', 111000]] }, expected_preview: { rows: [['East', 111000]] } },
+        { label: 'Q2', status: 'mismatch', got_preview: { rows: [['Chetan Stores', 5350]] }, expected_preview: { rows: [['Chetan Stores', 3540], ['Bharat Foods', 3556.5]] }, first_diff: { expected: ['Chetan Stores', 3540] } },
+        { label: 'Q4', status: 'mismatch', got_preview: { rows: [['West', 10]] }, expected_preview: { rows: [['North', 4970]] } },
+      ],
+    },
+  };
+  const sec = answerSecrets(checks, null);
+  check('answer guard: expected values the student got wrong are secrets; their own output is not',
+    sec.numbers.includes(3540) && sec.numbers.includes(4970) && sec.numbers.includes(3556.5) && !sec.numbers.includes(5350) && !sec.numbers.includes(111000) && sec.words.includes('North') && !sec.words.includes('Chetan Stores'),
+    JSON.stringify(sec));
+  const reason = 'Q2 shows 5350 instead of 3540 (3,540.00 in the reference), and Q4 should return North with 4970. Q1 is right at 111000.';
+  const hidden = hideAnswers(reason, sec, true);
+  check('answer guard: "instead of 3540" → "instead of the expected value", in every number format',
+    !/3540|3,540|4970|North/.test(hidden) && hidden.includes('instead of the expected value') && hidden.includes('5350') && hidden.includes('111000') && hidden.includes('Q2') && hidden.includes('Q4'), hidden);
+  const fix = hideAnswers("Add WHERE o.order_date BETWEEN '2024-01-01' AND '2024-12-31' to Q2. Q1 uses GROUP BY r.region_name correctly.", sec, true);
+  check('answer guard: the exact SQL fix for a wrong question is hidden; a right one stays',
+    !fix.includes("BETWEEN '2024-01-01'") && fix.includes('the right clause (shown after the deadline) to Q2') && fix.includes('GROUP BY r.region_name'), fix);
+  check('answer guard: question numbers, years and small counts are never touched', hideAnswers('Q4 in 2024: 3 of 5 rows.', sec, true) === 'Q4 in 2024: 3 of 5 rows.');
 }
 
 /** A SQL assignment in the demo DA cohort (faculty A) and five submissions in different states. */
@@ -74,11 +98,11 @@ async function fixture() {
     relevance: 'relevant' as const,
     requirements: [],
     relevance_note: '',
-    criteria: rubric.map((r) => ({ criterion_id: r.id, name: r.name, marks: Math.max(r.max_marks - off, 0), max_marks: r.max_marks, reason: `AI reason for ${r.name}.`, evidence: [{ question: 'Q2' }], confidence, notes: [] })),
+    criteria: rubric.map((r) => ({ criterion_id: r.id, name: r.name, marks: Math.max(r.max_marks - off, 0), max_marks: r.max_marks, reason: `AI reason for ${r.name}: Q2 returned wrong instead of ${SECRET}.`, evidence: [{ question: 'Q2' }], confidence, notes: [] })),
     total: rubric.reduce((s, r) => s + Math.max(r.max_marks - off, 0), 0),
     max_total: rubric.reduce((s, r) => s + r.max_marks, 0),
     strengths: ['Clean joins across orders and regions.'],
-    improvements: ['Q2 needs a filter for 2024.'],
+    improvements: [`Q2 needs a filter for 2024 to return ${SECRET}.`],
     confidence,
     flags,
     badge: 'verified',
@@ -164,9 +188,9 @@ async function api() {
   const res = r1.json?.result;
   check('after release: the student gets the result', r1.status === 200 && !!res && res.criteria.length === rubric.length && res.total_after_penalty === ev.total_final);
   check('result: badge "Verified · 2 queries run", released by Prof. Neha Rao, not marked as reviewed', res?.badge_label === 'Verified · 2 queries run' && res.released_by_name === 'Prof. Neha Rao' && res.reviewed === false, `${res?.badge_label} ${res?.released_by_name}`);
-  check('result: Done well and Improve next come through', res?.strengths?.[0]?.startsWith('Clean joins') && res.improvements.length === 1);
+  check('result: Done well and Improve next come through', res?.strengths?.[0]?.startsWith('Clean joins') && res.improvements.length === 1 && res.improvements[0].includes('the expected value'));
   check('result: Q1 ✓ / Q2 ✗ chips and the student\'s own output', res?.sql?.results?.[0]?.status === 'match' && res.sql.results[1].status === 'mismatch' && res.sql.results[1].got_preview?.rows?.[0]?.[0] === 'wrong');
-  check('before the deadline: the expected rows are hidden everywhere in the response', res?.sql?.expected_visible === false && res.sql.results[1].expected_preview === null && !r1.text.includes(SECRET));
+  check('before the deadline: the expected rows are hidden everywhere in the response (rows, reasons, feedback)', res?.sql?.expected_visible === false && res.sql.results[1].expected_preview === null && !r1.text.includes(SECRET) && res.criteria[0].reason.includes('the expected value'));
   check('cohort average hidden with fewer than 5 released results', res?.cohort_average === null);
   check('no confidence or internal AI fields reach the student', !/"confidence"|ai_result|confidence_reasons|"flags"/.test(r1.text));
 
@@ -191,6 +215,20 @@ async function api() {
   check('released: a second release → 409', (await call(fa, 'POST', `/faculty/review/${ids.riya}/release`, { version: 1 })).status === 409);
   check('released: saving marks directly → 409 (changes go through concerns)', (await call(fa, 'PUT', `/faculty/review/${ids.riya}`, { version: 1, criteria: m, note_to_student: '' })).status === 409);
 
+  // Audit P0-3b: "Release after the deadline" schedules; the worker releases at the deadline.
+  const sch = await call(fa, 'POST', `/faculty/review/${ids.medium}/release`, { version: 0, when: 'after_deadline' });
+  check('release after the deadline: scheduled, not released', sch.status === 200 && sch.json?.status === 'scheduled' && !!sch.json.release_at, sch.text.slice(0, 200));
+  check('scheduled: the student still sees no result', (await one(`select status from public.submissions where id = $1`, [ids.medium])).status === 'ai_draft_ready');
+  const q = await call(fa, 'GET', `/faculty/review/assignments/${a.id}/queue`);
+  check('scheduled: the queue shows it as done (release_at), not left to review', !!q.json?.items?.find((i: any) => i.id === ids.medium)?.release_at);
+  check('scheduled: cancel works, then nothing to cancel → 409',
+    (await call(fa, 'DELETE', `/faculty/review/${ids.medium}/scheduled-release`)).status === 200 && (await call(fa, 'DELETE', `/faculty/review/${ids.medium}/scheduled-release`)).status === 409);
+  await call(fa, 'POST', `/faculty/review/${ids.medium}/release`, { version: 0, when: 'after_deadline' });
+  await pool.query(`update public.evaluations set release_at = now() - interval '1 minute' where submission_id = $1`, [ids.medium]);
+  const n = await releaseDue();
+  const relMed = await one(`select e.released_at, e.release_at, s.status from public.evaluations e join public.submissions s on s.id = e.submission_id where s.id = $1`, [ids.medium]);
+  check('at the deadline the worker releases it (same release: status, event, notification)', n >= 1 && relMed.status === 'released' && !!relMed.released_at && relMed.release_at === null, JSON.stringify(relMed));
+
   // Cohort average from 5 released results (single releases of the rest, including the flagged one after review by eye).
   for (const id of [ids.flagged, ids.low, ids.medium]) await call(fa, 'POST', `/faculty/review/${id}/release`, { version: 0 });
   const r5 = (await call(st1, 'GET', `/student/submissions/${ids.harish}`)).json?.result;
@@ -200,7 +238,7 @@ async function api() {
   // After the deadline: the expected rows open.
   await pool.query(`update public.assignments set deadline = now() - interval '1 hour' where id = $1`, [a.id]);
   const r2 = await call(st1, 'GET', `/student/submissions/${ids.harish}`);
-  check('after the deadline: expected rows and the full summary are shown', r2.json?.result?.sql?.expected_visible === true && r2.json.result.sql.results[1].expected_preview?.rows?.[0]?.[0] === SECRET && r2.text.includes(SECRET));
+  check('after the deadline: expected rows, the full summary and the full reasons are shown', r2.json?.result?.sql?.expected_visible === true && r2.json.result.sql.results[1].expected_preview?.rows?.[0]?.[0] === SECRET && r2.json.result.criteria[0].reason.includes(SECRET));
 
   const list = await call(st1, 'GET', '/student/results');
   check('Results page: the released result is listed with its score', list.json?.results?.some((x: any) => x.submission_id === ids.harish && x.total === ev.total_final));

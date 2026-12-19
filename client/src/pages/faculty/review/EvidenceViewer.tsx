@@ -122,7 +122,7 @@ function FilesViewer({ viewer, focus, report }: { viewer: Extract<Viewer, { kind
   return (
     <section aria-label="Files" className="flex flex-col gap-3">
       <div className="flex min-h-0 overflow-hidden rounded-xl border bg-card">
-        <ul className="max-h-[520px] w-52 shrink-0 overflow-y-auto border-r py-1 text-[13px]" aria-label="Files read">
+        <ul className="max-h-[max(300px,calc(100dvh-230px))] w-52 shrink-0 overflow-y-auto border-r py-1 text-[13px]" aria-label="Files read">
           {files.map((f) => (
             <li key={f.path}>
               <button
@@ -146,7 +146,7 @@ function FilesViewer({ viewer, focus, report }: { viewer: Extract<Viewer, { kind
               {file?.lines} lines{file?.truncated ? ' · cut for length' : ''}
             </span>
           </div>
-          <pre className="max-h-[480px] overflow-x-hidden overflow-y-auto bg-[#17221D] py-2 font-mono text-[12.5px] leading-[1.6] text-[#DCE5DD]">
+          <pre className="max-h-[max(267px,calc(100dvh-263px))] overflow-x-hidden overflow-y-auto bg-[#17221D] py-2 font-mono text-[12.5px] leading-[1.6] text-[#DCE5DD]">
             {lines.map((l, i) => (
               <div
                 key={i}
@@ -198,7 +198,7 @@ function NotebookViewer({ viewer, focus, report }: { viewer: Extract<Viewer, { k
           {viewer.cells.filter((c) => c.type === 'code').length} code cells · {viewer.cells.filter((c) => c.type === 'markdown').length} markdown
         </span>
       </div>
-      <ol className="flex max-h-[640px] flex-col gap-2 overflow-y-auto pr-1">
+      <ol className="flex flex-col gap-2">
         {viewer.cells.map((c) => {
           const mine = flags.filter((f) => f.cell === c.cell)
           const focused = focusCell === c.cell

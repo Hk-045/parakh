@@ -2,7 +2,7 @@
  "key": "dash-good",
  "template": "dashboard-sales-powerbi",
  "label": "Four clear visuals, KPIs match the data",
- "recorded_at": "2026-12-19T04:14:54.595Z",
+ "recorded_at": "2026-12-19T05:57:48.708Z",
  "submission": {
   "type": "dashboard",
   "github_url": null,
@@ -68,12 +68,12 @@
    "pdf_text_excerpt": "₹1,15,85,000\nTotal revenue 2024\n213\nNumber of orders\n₹54,389.67\nAverage order value\nLaptop\nTop product by revenue\nEast\nTop region by revenue\nJan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec\nMonth\n0\n2\n4\n6\n8\n10\n12\n14\n16\nRevenue (₹ lakh)\nMonthly revenue 2024 (₹ lakh)\nEast West South North\nRegion\n0\n5\n10\n15\n20\n25\n30\n35\nRevenue (₹ lakh)\n33.8\n29.6\n26.8\n25.6\nRevenue by region (₹ lakh)\nSales dashboard 2024\nOverview · Filters: Year = 2024, Region = All, Product = All\nPage 1 of 2\n\n\n\n0 10 20 30 40 50 60 70\nRevenue (₹ lakh)\nHeadphones\nMonitor\nTablet\nPhone\nLaptop\nProduct\n2.5\n11.8\n16.0\n23.0\n62.6\nRevenue by product (₹ lakh)\nLaptop 54%\nPhone\n20%\nTablet\n14%\nMonitor\n10%\nHeadphones\n2%\nRevenue share by product\nSales dashboard 2024\nProducts and insights · Filters: Year = 2024, Region = All, Product = All\nPage 2 of 2\nKey insights\n1. East is the strongest region with ₹33,77,900, about 29% of revenue.\n2. May is the best month at ₹14.4 lakh, more than double Mar (₹6.6 lakh): plan stock for the peaks.\n3. Laptops bring about 54% of revenue from 52 orders: the business depends on one product."
   },
   "size_bytes": 2006,
-  "ms": 2075,
+  "ms": 3372,
   "checks": {
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T04:10:53.565Z",
+    "checked_at": "2026-12-19T05:54:25.457Z",
     "texts_scanned": 2,
     "zero_width_removed": 0
    }
@@ -98,10 +98,14 @@
      ],
      "page": 1,
      "type": "KPI card",
-     "shows": "Total revenue for 2024",
+     "shows": "Total 2024 revenue after removing duplicates",
      "title": "Total revenue 2024",
      "issues": [],
-     "filters": [],
+     "filters": [
+      "Year = 2024",
+      "Region = All",
+      "Product = All"
+     ],
      "labels_clear": true,
      "legend_clear": true
     },
@@ -114,7 +118,7 @@
      ],
      "page": 1,
      "type": "KPI card",
-     "shows": "Count of orders after removing duplicates",
+     "shows": "Count of unique orders",
      "title": "Number of orders",
      "issues": [],
      "filters": [],
@@ -146,7 +150,7 @@
      ],
      "page": 1,
      "type": "KPI card",
-     "shows": "Product with the highest revenue",
+     "shows": "Product with highest revenue",
      "title": "Top product by revenue",
      "issues": [],
      "filters": [],
@@ -162,7 +166,7 @@
      ],
      "page": 1,
      "type": "KPI card",
-     "shows": "Region with the highest revenue",
+     "shows": "Region with highest revenue",
      "title": "Top region by revenue",
      "issues": [],
      "filters": [],
@@ -173,15 +177,11 @@
      "kpis": [],
      "page": 1,
      "type": "line",
-     "shows": "Monthly revenue Jan–Dec 2024: peak in May (~14.4) and lows in Mar (~6.6) and Nov (~6.8)",
+     "shows": "Monthly revenue Jan-Dec, peak in May (~14.4), lows in Mar and Nov (~6.6-6.8)",
      "title": "Monthly revenue 2024 (₹ lakh)",
-     "issues": [
-      "No data labels on the points (values must be read from the gridlines)"
-     ],
+     "issues": [],
      "filters": [
-      "Year = 2024",
-      "Region = All",
-      "Product = All"
+      "Year = 2024"
      ],
      "labels_clear": true,
      "legend_clear": true
@@ -190,13 +190,11 @@
      "kpis": [],
      "page": 1,
      "type": "bar",
-     "shows": "Revenue by region, sorted: East 33.8, West 29.6, South 26.8, North 25.6",
+     "shows": "Revenue by region sorted: East 33.8, West 29.6, South 26.8, North 25.6",
      "title": "Revenue by region (₹ lakh)",
      "issues": [],
      "filters": [
-      "Year = 2024",
-      "Region = All",
-      "Product = All"
+      "Region = All"
      ],
      "labels_clear": true,
      "legend_clear": true
@@ -209,8 +207,6 @@
      "title": "Revenue by product (₹ lakh)",
      "issues": [],
      "filters": [
-      "Year = 2024",
-      "Region = All",
       "Product = All"
      ],
      "labels_clear": true,
@@ -220,17 +216,13 @@
      "kpis": [],
      "page": 2,
      "type": "donut",
-     "shows": "Revenue share by product: Laptop 54%, Phone 20%, Tablet 14%, Monitor 10%, Headphones 2%",
+     "shows": "Product share of revenue: Laptop 54%, Phone 20%, Tablet 14%, Monitor 10%, Headphones 2%",
      "title": "Revenue share by product",
      "issues": [
-      "Small Headphones slice label is cramped",
-      "Repeats the information in the product bar chart"
+      "Repeats the product bar chart's information",
+      "Small 2% slice label is cramped"
      ],
-     "filters": [
-      "Year = 2024",
-      "Region = All",
-      "Product = All"
-     ],
+     "filters": [],
      "labels_clear": true,
      "legend_clear": true
     },
@@ -238,7 +230,7 @@
      "kpis": [],
      "page": 2,
      "type": "text box",
-     "shows": "Three numbered insights on region, monthly peak and product dependence",
+     "shows": "Three numbered insights on region, month and product",
      "title": "Key insights",
      "issues": [],
      "filters": [],
@@ -251,7 +243,7 @@
      "name": "Choice of visuals",
      "marks": 5,
      "notes": [],
-     "reason": "Each chart type suits its data. The trend is a line, region and product comparisons are sorted bars, and the share chart is a donut with only 5 slices.",
+     "reason": "Each chart type suits its data. The monthly trend is a line chart and region and product comparisons are sorted bar charts. The share chart is a 5-slice donut, which stays readable. The donut repeats the product bar chart's information, but it is still a sound fit.",
      "evidence": [
       {
        "page": 1,
@@ -278,7 +270,7 @@
      "name": "Accuracy",
      "marks": 5,
      "notes": [],
-     "reason": "All five KPI cards match the expected values from the cleaned data: ₹1,15,85,000 revenue, 213 orders, ₹54,389.67 average order value, Laptop as top product and East as top region. The region bars and the product bars each sum to about ₹115.8–115.9 lakh, which is consistent with the total.",
+     "reason": "All five KPIs match the cleaned data: ₹1,15,85,000, 213 orders, ₹54,389.67, Laptop and East. The 213 order count shows the duplicates were removed. Region bars (33.8+29.6+26.8+25.6) and product bars both sum to about ₹115.8 lakh, consistent with the total.",
      "evidence": [
       {
        "page": 1,
@@ -292,12 +284,10 @@
       },
       {
        "page": 1,
-       "quote": "33.8 / 29.6 / 26.8 / 25.6",
        "visual": "Revenue by region (₹ lakh)"
       },
       {
        "page": 2,
-       "quote": "62.6 / 23.0 / 16.0 / 11.8 / 2.5",
        "visual": "Revenue by product (₹ lakh)"
       }
      ],
@@ -309,15 +299,16 @@
      "name": "Layout and readability",
      "marks": 5,
      "notes": [],
-     "reason": "Every chart has a title that includes its unit, and the axes are labelled (Month, Region, Product, Revenue (₹ lakh)). Bars carry data labels, the donut is labelled directly, and the filter context is shown in each page header. One small point: the '2%' Headphones label on the donut is cramped, but it is still readable.",
+     "reason": "Every chart has a title stating its unit (₹ lakh). Both axes are labelled on the line and bar charts, and the bars carry data labels. Single-series charts need no legend, and the donut labels its slices directly. Filters are stated in each page header and the KPI-then-charts layout is tidy.",
      "evidence": [
       {
        "page": 1,
-       "quote": "Filters: Year = 2024, Region = All, Product = All"
+       "quote": "Month / Revenue (₹ lakh)",
+       "visual": "Monthly revenue 2024 (₹ lakh)"
       },
       {
        "page": 1,
-       "visual": "Monthly revenue 2024 (₹ lakh)"
+       "quote": "Filters: Year = 2024, Region = All, Product = All"
       },
       {
        "page": 2,
@@ -332,17 +323,12 @@
      "name": "Insights",
      "marks": 5,
      "notes": [],
-     "reason": "There are three specific insights, each backed by a number: East at ₹33,77,900 (about 29%), May at ₹14.4 lakh against March at ₹6.6 lakh, and Laptops at 54% of revenue from 52 orders. Two of them also include an implication for the business (planning stock, dependence on one product).",
+     "reason": "There are three specific insights, each backed by dashboard numbers: East at ₹33,77,900 (~29%), May at ₹14.4 lakh vs Mar at ₹6.6 lakh, and Laptop at ~54% of revenue from 52 orders. Two of them include an action or implication (plan stock for peaks, dependence on one product).",
      "evidence": [
       {
        "page": 2,
-       "quote": "East is the strongest region with ₹33,77,900, about 29% of revenue.",
-       "visual": "Key insights"
-      },
-      {
-       "page": 2,
-       "quote": "Laptops bring about 54% of revenue from 52 orders",
-       "visual": "Key insights"
+       "quote": "May is the best month at ₹14.4 lakh, more than double Mar (₹6.6 lakh): plan stock for the peaks.",
+       "visual": "Key insights text box"
       }
      ],
      "max_marks": 5,
@@ -354,10 +340,10 @@
    "max_total": 20,
    "relevance": "relevant",
    "strengths": [
-    "All five KPI cards match the cleaned data exactly, which shows the 6 duplicate orders were removed (213 orders).",
-    "Chart types fit the data: a line for the monthly trend, sorted bars for the comparisons, and a donut with only 5 slices.",
-    "Every chart has a title with its unit, labelled axes and data labels.",
-    "The insights quote concrete figures and link them to business actions."
+    "All five KPI values are correct and formatted in Indian currency style (₹1,15,85,000).",
+    "Chart types are well chosen: a line for the monthly trend and sorted bars with data labels for the comparisons.",
+    "Every chart has a clear title with units and labelled axes, and the active filters are stated on each page.",
+    "The insights quote exact figures and turn them into business implications (stock planning, product dependence)."
    ],
    "confidence": "high",
    "cross_check": {
@@ -405,13 +391,13 @@
       "expected": "East"
      }
     ],
-    "checked_at": "2026-12-19T04:13:00.607Z"
+    "checked_at": "2026-12-19T05:55:49.555Z"
    },
    "penalty_pct": 0,
    "improvements": [
-    "The donut repeats what the product bar chart already shows; a revenue by region × product matrix or an orders-by-month chart would add new information.",
-    "Add interactive slicers (region, product, month) to the dashboard itself instead of only listing the filters in the header.",
-    "Move the small Headphones slice label outside the donut, or group the smallest slices, so it stays readable."
+    "Replace the donut, which repeats the product bar chart, with a new view such as monthly revenue by region or orders by product.",
+    "Add interactive slicers (region, product, month) in the dashboard itself rather than only stating the filters in text.",
+    "Mark the May peak and the Mar/Nov dips directly on the trend line with annotations to connect it to insight 2."
    ],
    "requirements": [
     {
@@ -465,20 +451,14 @@
        "page": 1,
        "quote": "Laptop",
        "visual": "Top product by revenue KPI card"
-      }
-     ],
-     "requirement": "KPI card: Top product by revenue"
-    },
-    {
-     "status": "found",
-     "evidence": [
+      },
       {
        "page": 1,
        "quote": "East",
        "visual": "Top region by revenue KPI card"
       }
      ],
-     "requirement": "KPI card: Top region by revenue"
+     "requirement": "KPI cards: Top product and top region by revenue"
     },
     {
      "status": "found",
@@ -518,15 +498,14 @@
        "visual": "Revenue share by product"
       }
      ],
-     "requirement": "One more visual of choice"
+     "requirement": "One more visual of own choice"
     },
     {
      "status": "found",
      "evidence": [
       {
        "page": 2,
-       "quote": "May is the best month at ₹14.4 lakh, more than double Mar (₹6.6 lakh)",
-       "visual": "Key insights"
+       "visual": "Key insights text box"
       }
      ],
      "requirement": "3 key insights backed by numbers"
@@ -543,7 +522,7 @@
     }
    ],
    "ai_confidence": "high",
-   "relevance_note": "This is a two-page sales dashboard built from the 2024 store data, with KPI cards, a monthly trend, region and product splits, and insights, as the task asks.",
+   "relevance_note": "A two-page sales dashboard built from the 2024 electronics orders, with the required KPI cards, trend, region and product splits, and insights.",
    "auto_release_ok": true,
    "penalty_applied": 0,
    "ai_total_reported": 20,
@@ -571,98 +550,98 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 4557,
-  "output_tokens": 4029,
-  "cache_read_tokens": 0,
-  "cache_write_tokens": 6306,
-  "cost_usd": 0.1303,
-  "seconds": 49.75,
+  "output_tokens": 3866,
+  "cache_read_tokens": 5405,
+  "cache_write_tokens": 1184,
+  "cost_usd": 0.1025,
+  "seconds": 30.6,
   "fallback_used": false,
-  "offset_ms": 155620
+  "offset_ms": 112327
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 1421
+   "offset_ms": 1531
   },
   {
    "stage": "validated",
    "message": "Checks passed: PDF opens fine, 2 pages; Key insights added",
    "level": "success",
-   "offset_ms": 1446
+   "offset_ms": 1555
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 26626
+   "offset_ms": 24810
   },
   {
    "stage": "ingest_detail",
    "message": "PDF with 2 pages; insights added",
    "level": "info",
-   "offset_ms": 28468
+   "offset_ms": 28133
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 28495
+   "offset_ms": 28249
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 28533
+   "offset_ms": 28274
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 28582
+   "offset_ms": 28322
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 4 criteria",
    "level": "info",
-   "offset_ms": 105992
+   "offset_ms": 81850
   },
   {
    "stage": "crosscheck_detail",
    "message": "KPI 'Total revenue 2024' read as ₹1,15,85,000 on page 1 → matches expected ✓",
    "level": "success",
-   "offset_ms": 155485
+   "offset_ms": 112203
   },
   {
    "stage": "crosscheck_detail",
    "message": "KPI 'Number of orders' read as 213 on page 1 → matches expected ✓",
    "level": "success",
-   "offset_ms": 155512
+   "offset_ms": 112227
   },
   {
    "stage": "crosscheck_detail",
    "message": "KPI 'Average order value' read as ₹54,389.67 on page 1 → matches expected ✓",
    "level": "success",
-   "offset_ms": 155539
+   "offset_ms": 112252
   },
   {
    "stage": "crosscheck_detail",
    "message": "KPI 'Top product by revenue' read as Laptop on page 1 → matches expected ✓",
    "level": "success",
-   "offset_ms": 155564
+   "offset_ms": 112276
   },
   {
    "stage": "crosscheck_detail",
    "message": "KPI 'Top region by revenue' read as East on page 1 → matches expected ✓",
    "level": "success",
-   "offset_ms": 155591
+   "offset_ms": 112301
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 155708
+   "offset_ms": 112399
   }
  ],
  "files": [

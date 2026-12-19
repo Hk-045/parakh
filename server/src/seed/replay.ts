@@ -62,7 +62,7 @@ function fill<T>(value: T, ids: { submission: string; assignment: InsertedAssign
 
 // Faculty notes on the ~15% of criteria they changed while reviewing (direction decides the note).
 const NOTES_UP = [
-  'Gave half a mark back: the core of this is right and the slip is small.',
+  'Gave {amount} back: the core of this is right and the slip is small.',
   'Raised a little: this meets most of the "Full" level description.',
   'A bit more generous here: the rest of the work shows the student understands this.',
 ];
@@ -270,7 +270,8 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
               const next = up ? c.marks + step : c.marks - step;
               if (next >= 0 && next <= c.max_marks) {
                 marks = next;
-                note = pick(up ? NOTES_UP : NOTES_DOWN, rand);
+                // The note names the amount actually changed (audit P1-18: never "half a mark" on a 3 → 4 change).
+                note = pick(up ? NOTES_UP : NOTES_DOWN, rand).replace('{amount}', step === 0.5 ? 'half a mark' : 'a mark');
                 edits++;
               }
             }

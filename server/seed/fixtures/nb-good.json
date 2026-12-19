@@ -2,7 +2,7 @@
  "key": "nb-good",
  "template": "notebook-churn",
  "label": "Split before scaling, cross-validation, metrics explained",
- "recorded_at": "2026-12-19T04:14:56.807Z",
+ "recorded_at": "2026-12-19T05:57:51.450Z",
  "submission": {
   "type": "notebook",
   "github_url": null,
@@ -274,12 +274,12 @@
    "markdown_cells": 7
   },
   "size_bytes": 10078,
-  "ms": 446,
+  "ms": 467,
   "checks": {
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T04:10:53.917Z",
+    "checked_at": "2026-12-19T05:54:26.072Z",
     "texts_scanned": 25,
     "zero_width_removed": 0
    },
@@ -531,7 +531,7 @@
     ],
     "project": "notebook",
     "prompts": [],
-    "checked_at": "2026-12-19T04:12:37.882Z",
+    "checked_at": "2026-12-19T05:55:44.591Z",
     "project_reason": "a Jupyter notebook"
    }
   }
@@ -546,7 +546,7 @@
      "name": "EDA",
      "marks": 6,
      "notes": [],
-     "reason": "Churn rate (26.4%), churn by contract (40.6% / 14.3% / 4.9%) and median tenure by churn are computed. Labelled histograms of tenure and monthly charges split by churn are shown. Cell 7 interprets these numbers and links the imbalance to the choice of metrics. The monthly-charges histogram gets no written comment of its own, which is minor.",
+     "reason": "You report the churn rate (26.4%), churn by contract (40.6% / 14.3% / 4.9%) and median tenure by churn. Cell 6 plots tenure and charge histograms split by churn, with titles and axis labels. Cell 7 interprets these numbers and links the class imbalance to your choice of metrics. A small gap: the legend appears only on the charges panel.",
      "evidence": [
       {
        "file": "cell 5"
@@ -558,9 +558,11 @@
       },
       {
        "file": "cell 7",
-       "quote": "Month-to-month customers churn at 40.6%",
        "line_end": 6,
        "line_start": 3
+      },
+      {
+       "check": "EDA"
       }
      ],
      "max_marks": 6,
@@ -571,7 +573,7 @@
      "name": "Feature preparation",
      "marks": 6,
      "notes": [],
-     "reason": "Categoricals are one-hot encoded and customer_id is dropped. The 11 missing total_charges values are found. The stratified split comes before the imputer and scaler, which are fitted on training rows only. Inside CV, the imputer and scaler sit in pipelines, so each fold is leak-free too. get_dummies before the split fits nothing, so it does not leak.",
+     "reason": "Categoricals are one-hot encoded with drop_first and the ID column is dropped. The 11 missing total_charges values are found and median-imputed. The stratified split comes before the imputer and scaler are fitted on training rows only. get_dummies before the split is stateless, so it does not leak, and the CV uses pipelines so each fold is also leak-free.",
      "evidence": [
       {
        "file": "cell 9",
@@ -585,6 +587,9 @@
       },
       {
        "check": "Data leakage"
+      },
+      {
+       "check": "Train/test split"
       }
      ],
      "max_marks": 6,
@@ -595,7 +600,7 @@
      "name": "Modelling and validation",
      "marks": 8,
      "notes": [],
-     "reason": "Logistic regression and a random forest are both scored with stratified, shuffled 5-fold CV on the training set using ROC-AUC. Mean and spread are reported (0.807 ± 0.014 vs 0.795 ± 0.013), which gives a fair comparison.",
+     "reason": "You compare logistic regression and a random forest with stratified, shuffled 5-fold CV on the training set only, using ROC-AUC. You report mean ± std (0.807 ± 0.014 vs 0.795 ± 0.013), and each model sits inside a pipeline with fixed random states.",
      "evidence": [
       {
        "file": "cell 12",
@@ -604,6 +609,9 @@
       },
       {
        "check": "Cross-validation"
+      },
+      {
+       "check": "random_state"
       }
      ],
      "max_marks": 8,
@@ -614,7 +622,7 @@
      "name": "Evaluation",
      "marks": 6,
      "notes": [],
-     "reason": "Test ROC-AUC (0.816), precision (0.606), recall (0.430), F1 and the confusion matrix are reported, and they agree with each other: TP 160 / (160+212) = 0.43. The low recall at the 0.5 threshold is correctly identified as the weak point, with a sensible threshold suggestion for retention.",
+     "reason": "On the test set you report ROC-AUC 0.816, precision 0.606, recall 0.430, F1 and a labelled confusion matrix. These agree with each other: 160 / (160 + 212) = 0.430 recall and 160 / 264 = 0.606 precision. You read them correctly: recall is weak at the 0.5 threshold, and you suggest lowering the threshold for retention work.",
      "evidence": [
       {
        "file": "cell 14",
@@ -623,9 +631,11 @@
       },
       {
        "file": "cell 16",
-       "quote": "Recall is the weak point",
        "line_end": 4,
        "line_start": 4
+      },
+      {
+       "check": "Printed metrics"
       }
      ],
      "max_marks": 6,
@@ -636,11 +646,11 @@
      "name": "Conclusion",
      "marks": 4,
      "notes": [],
-     "reason": "The model choice is justified by the near-equal CV scores and by interpretability. The top 3 drivers (contract, tenure, monthly charges) are backed by the standardised coefficients printed in cell 15. Tenure, monthly_charges and total_charges are correlated, so a note on collinearity would strengthen the driver reading.",
+     "reason": "Choosing logistic regression is justified with the CV scores and with interpretability. The top 3 drivers (contract type, tenure, monthly charges) come from the standardised coefficients printed in cell 15 and agree with the EDA in cell 5.",
      "evidence": [
       {
        "file": "cell 16",
-       "line_end": 5,
+       "line_end": 14,
        "line_start": 3
       },
       {
@@ -656,56 +666,66 @@
    "max_total": 30,
    "relevance": "relevant",
    "strengths": [
-    "Split first, then imputer and scaler fitted on training data only; pipelines keep each CV fold leak-free.",
-    "Stratified 5-fold CV comparison of logistic regression and random forest, reported with mean and standard deviation.",
-    "Imbalance-aware evaluation: ROC-AUC, precision, recall, F1 and a labelled confusion matrix, read correctly.",
-    "Conclusion ties the model choice and the churn drivers directly to the printed numbers."
+    "The split comes before any fitting, and the CV uses pipelines, so there is no leakage anywhere.",
+    "You link class imbalance to metric choice early (cell 7) and follow through with ROC-AUC, precision, recall and a confusion matrix.",
+    "The test-set results are read critically: weak recall is spotted and a threshold change is proposed for the business use case.",
+    "The conclusion is tied directly to printed numbers: CV scores for the model choice and coefficients for the churn drivers."
    ],
    "confidence": "high",
    "penalty_pct": 0,
    "improvements": [
-    "Show a precision-recall curve or a threshold sweep, so the suggestion to lower the threshold has concrete numbers behind it.",
-    "Check correlation between tenure, total_charges and monthly_charges before reading coefficients as drivers, or confirm the drivers with RF feature importance or permutation importance.",
-    "Add one written observation on the monthly-charges distribution plot, and put a legend on both histograms."
+    "Show a precision-recall curve or a threshold sweep, and pick a concrete threshold instead of only proposing to lower it.",
+    "Add a bar chart of churn rate by contract type, and a legend on the tenure histogram as well.",
+    "For the evaluation, reuse the CV pipeline from cell 12 instead of the separate imputer, scaler and model, so the model you validate is exactly the one you test.",
+    "Consider class_weight='balanced' or tuning the random forest, and report its test metrics alongside logistic regression."
    ],
    "requirements": [
     {
      "status": "found",
      "evidence": [
       {
-       "file": "cell 5"
-      },
-      {
-       "file": "cell 6"
-      },
-      {
-       "file": "cell 7"
+       "file": "cell 5",
+       "quote": "Yes    0.264"
       }
      ],
-     "requirement": "EDA: churn rate, tenure and charges distributions, churn by contract"
+     "requirement": "EDA: churn rate"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "cell 6",
+       "line_end": 7,
+       "line_start": 1
+      }
+     ],
+     "requirement": "EDA: distributions of tenure and monthly charges"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "cell 5",
+       "quote": "Month-to-month    0.406"
+      }
+     ],
+     "requirement": "EDA: churn by contract type"
     },
     {
      "status": "found",
      "evidence": [
       {
        "file": "cell 9",
-       "quote": "pd.get_dummies(..., drop_first=True",
-       "line_end": 2,
+       "line_end": 3,
        "line_start": 2
-      }
-     ],
-     "requirement": "Encode categoricals"
-    },
-    {
-     "status": "found",
-     "evidence": [
+      },
       {
        "file": "cell 10",
        "line_end": 4,
        "line_start": 1
       }
      ],
-     "requirement": "Handle missing values (total_charges blanks)"
+     "requirement": "Encode categoricals and handle missing values"
     },
     {
      "status": "found",
@@ -737,11 +757,21 @@
      "evidence": [
       {
        "file": "cell 14",
+       "quote": "roc_auc = 0.816"
+      }
+     ],
+     "requirement": "Test-set ROC-AUC around 0.80 or better"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "cell 14",
        "line_end": 10,
        "line_start": 5
       }
      ],
-     "requirement": "Test-set ROC-AUC, precision, recall, confusion matrix"
+     "requirement": "Precision, recall and confusion matrix for the churn class"
     },
     {
      "status": "found",
@@ -752,7 +782,7 @@
        "line_start": 3
       }
      ],
-     "requirement": "Conclusion: model choice, reason, top 3 churn drivers"
+     "requirement": "Conclusion: model choice, reasons, top 3 churn drivers"
     },
     {
      "status": "found",
@@ -772,7 +802,7 @@
     "total": 10,
     "passed": 10
    },
-   "relevance_note": "The notebook builds a telecom churn classifier on telco_churn.csv with EDA, leak-free preparation, two cross-validated models, test metrics and a conclusion, as the task asks.",
+   "relevance_note": "The notebook predicts telecom churn on telco_churn.csv with EDA, leak-free preparation, two cross-validated models, test evaluation and a conclusion, as the task asks.",
    "auto_release_ok": true,
    "penalty_applied": 0,
    "ai_total_reported": 30,
@@ -794,140 +824,140 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 4304,
-  "output_tokens": 2737,
-  "cache_read_tokens": 4094,
-  "cache_write_tokens": 1075,
-  "cost_usd": 0.0781,
-  "seconds": 24.74,
+  "output_tokens": 2706,
+  "cache_read_tokens": 4377,
+  "cache_write_tokens": 1070,
+  "cost_usd": 0.0776,
+  "seconds": 23.05,
   "fallback_used": false,
-  "offset_ms": 155218
+  "offset_ms": 127714
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 1346
+   "offset_ms": 1435
   },
   {
    "stage": "validated",
    "message": "Checks passed: Notebook opens fine: 9 code cells, 7 markdown cells; Outputs saved in 8 of 9 code cells",
    "level": "success",
-   "offset_ms": 1372
+   "offset_ms": 1462
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 26298
+   "offset_ms": 25885
   },
   {
    "stage": "ingest_detail",
    "message": "9 code cells, 7 markdown cells",
    "level": "info",
-   "offset_ms": 26669
+   "offset_ms": 26342
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 26699
+   "offset_ms": 26367
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 26732
+   "offset_ms": 26391
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 26814
+   "offset_ms": 26438
   },
   {
    "stage": "static_started",
-   "message": "Reading your notebook with code (nothing is run)",
+   "message": "Reading your notebook (nothing is run)",
    "level": "info",
-   "offset_ms": 130602
+   "offset_ms": 104809
   },
   {
    "stage": "static_detail",
    "message": "Notebook run ✓ every code cell has run",
    "level": "success",
-   "offset_ms": 130664
+   "offset_ms": 104860
   },
   {
    "stage": "static_detail",
    "message": "Execution order ✓ cells ran top to bottom",
    "level": "success",
-   "offset_ms": 130696
+   "offset_ms": 104884
   },
   {
    "stage": "static_detail",
    "message": "Errors in outputs ✓ no tracebacks in the saved outputs",
    "level": "success",
-   "offset_ms": 130727
+   "offset_ms": 104908
   },
   {
    "stage": "static_detail",
    "message": "Train/test split ✓ train_test_split at Cell 9",
    "level": "success",
-   "offset_ms": 130758
+   "offset_ms": 104935
   },
   {
    "stage": "static_detail",
    "message": "Data leakage ✓ no leakage pattern: preprocessing and models are fitted after the split, on training data",
    "level": "success",
-   "offset_ms": 130790
+   "offset_ms": 104965
   },
   {
    "stage": "static_detail",
    "message": "Cross-validation ✓ StratifiedKFold at Cell 12",
    "level": "success",
-   "offset_ms": 130820
+   "offset_ms": 104990
   },
   {
    "stage": "static_detail",
    "message": "random_state ✓ fixed at Cell 2",
    "level": "success",
-   "offset_ms": 130853
+   "offset_ms": 105016
   },
   {
    "stage": "static_detail",
    "message": "EDA ✓ 8 exploration steps (describe, value_counts, plots…) from Cell 4",
    "level": "success",
-   "offset_ms": 130884
+   "offset_ms": 105043
   },
   {
    "stage": "static_detail",
    "message": "Printed metrics ✓ roc_auc = 0.807 (cell 12), roc_auc = 0.795 (cell 12), roc_auc = 0.816 (cell 14), precision = 0.606 (cell 14), recall = 0.430 (cell 14), f1 = 0.503 (cell 14)",
    "level": "success",
-   "offset_ms": 130915
+   "offset_ms": 105067
   },
   {
    "stage": "static_detail",
    "message": "Metrics explained ✓ a written interpretation follows the metrics (cell 16)",
    "level": "success",
-   "offset_ms": 130947
+   "offset_ms": 105096
   },
   {
    "stage": "static_done",
    "message": "Checked with code · 10 static checks",
    "level": "success",
-   "offset_ms": 130978
+   "offset_ms": 105121
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 5 criteria",
    "level": "info",
-   "offset_ms": 131010
+   "offset_ms": 105145
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 155384
+   "offset_ms": 127789
   }
  ],
  "files": [

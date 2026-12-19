@@ -2,9 +2,10 @@ import type { ReactNode } from 'react'
 import type { CohortSummary } from '@/auth/AuthProvider'
 import DataTable, { type Column } from '@/components/DataTable'
 import StatusBadge from '@/components/StatusBadge'
+import { formatIstDate } from '@/lib/deadline'
 
 export const formatDate = (d: string | null) =>
-  d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '–'
+  d ? formatIstDate(d, true) : '–'
 
 const columns: Column<CohortSummary>[] = [
   { key: 'name', header: 'Cohort', sortValue: (c) => c.name, cell: (c) => <span className="font-semibold">{c.name}</span> },

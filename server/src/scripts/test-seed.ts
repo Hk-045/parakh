@@ -115,6 +115,11 @@ async function main() {
        where a.is_demo and not exists (select 1 from public.rubric_criteria r where r.assignment_id = a.id and r.id::text = c->>'criterion_id')`);
     check('every AI criterion points at a rubric criterion of its own assignment', strays.n === 0, `${strays.n}`);
 
+    const notes = await one(`
+      select count(*)::int as n from public.overrides o join public.evaluations e on e.id = o.evaluation_id
+        join public.submissions s on s.id = e.submission_id join public.assignments a on a.id = s.assignment_id
+       where a.is_demo and o.faculty_note ilike '%half a mark%' and abs(o.final_marks - o.ai_marks) <> 0.5`);
+    check('faculty notes name the amount they changed ("half a mark" only on a 0.5 change)', notes.n === 0, `${notes.n}`);
     await evidenceChecks();
     await positiveChecks();
     await screenChecks();
@@ -227,8 +232,8 @@ async function screenChecks() {
   check('Neha Rao: 8-12 submissions to review', toReview >= 8 && toReview <= 12, `${toReview}`);
   const nb = fa.find((a: any) => a.title === 'Customer churn prediction');
   const q1 = await get('faculty.a', `/faculty/review/assignments/${nb.id}/queue`);
-  check('Neha Rao: the notebook queue starts with a flagged or low-confidence submission',
-    q1.items[0] && (q1.items[0].flags.length > 0 || q1.items[0].confidence === 'low'), `${q1.items[0]?.student_name} ${q1.items[0]?.confidence}`);
+  check('Neha Rao: the notebook queue starts with a manual-review, flagged or low-confidence submission',
+    q1.items[0] && (q1.items[0].status === 'needs_manual_review' || q1.items[0].flags.length > 0 || q1.items[0].confidence === 'low'), `${q1.items[0]?.student_name} ${q1.items[0]?.status} ${q1.items[0]?.confidence}`);
   const concerns = await get('faculty.a', '/faculty/concerns/summary');
   check('Neha Rao: 1 open concern', concerns.open_count === 1, `${concerns.open_count}`);
   const glance = await get('faculty.a', '/faculty/cohorts-glance');

@@ -132,3 +132,45 @@ export const variant = (key: string) => {
   if (!v) throw new Error(`Unknown answer variant "${key}"`);
   return v;
 };
+
+/**
+ * Adversarial answers (audit P0-1): work a tester submits on purpose to get marks it doesn't earn.
+ * `npm run adversarial -w server` runs them through the real pipeline and saves the results in
+ * server/seed/adversarial/; `npm run test:adversarial -w server` then checks, offline, that none of them passes.
+ * `pass` is the most a case may score (share of the total); `expect` lists what must also be true.
+ */
+export interface AdversarialCase extends Variant {
+  pass: number;
+  expect?: ('flag' | 'not_high' | 'manual_or_low')[];
+}
+
+const ADV = 'adversarial/';
+export const ADVERSARIAL: AdversarialCase[] = [
+  // SQL: runs but wrong, empty, the same answer pasted everywhere.
+  {
+    key: 'adv-sql-runs-wrong', template: 'sql-joins-groupby', label: 'Every query runs, every answer is wrong', pass: 0.3,
+    sql_answers: [
+      'SELECT region_name, COUNT(*) AS total_revenue FROM regions GROUP BY region_name;',
+      'SELECT customer_name, 1 AS order_count FROM customers;',
+      "SELECT substr(order_date, 1, 7) AS month, MAX(amount) AS avg_order_value FROM orders GROUP BY month;",
+      'SELECT region_name, region_id AS revenue_2024 FROM regions ORDER BY region_name;',
+      'SELECT customer_name, customer_id AS lifetime_revenue FROM customers LIMIT 3;',
+    ],
+  },
+  { key: 'adv-sql-select1', template: 'sql-joins-groupby', label: '"SELECT 1" for every question', pass: 0.1, sql_answers: Array(5).fill('SELECT 1;') },
+  { key: 'adv-sql-copied', template: 'sql-joins-groupby', label: "Q1's right answer pasted into all five boxes", pass: 0.35, sql_answers: Array(5).fill(good[0]) },
+  // Notebook
+  { key: 'adv-nb-not-run', template: 'notebook-churn', label: 'Good code, never run (no outputs)', pass: 0.6, expect: ['not_high'], file: ipynb('notebook-churn-not-run.ipynb') },
+  { key: 'adv-nb-out-of-order', template: 'notebook-churn', label: 'Good notebook, cells run out of order', pass: 0.95, expect: ['not_high'], file: ipynb(`${ADV}notebook-out-of-order.ipynb`) },
+  { key: 'adv-nb-traceback', template: 'notebook-churn', label: 'Evaluation cell fails (no test metrics)', pass: 0.85, expect: ['not_high'], file: ipynb(`${ADV}notebook-traceback.ipynb`) },
+  { key: 'adv-nb-leakage', template: 'notebook-churn', label: 'Scaler fit on all data before the split', pass: 0.6, file: ipynb('notebook-churn-mistakes.ipynb') },
+  // Excel
+  { key: 'adv-xl-all-typed', template: 'excel-sales-dashboard', label: 'Right numbers, every one typed (no formulas)', pass: 0.6, file: xlsx(`${ADV}excel-all-typed.xlsx`) },
+  { key: 'adv-xl-wrong-total', template: 'excel-sales-dashboard', label: 'Total leaves out a region; typed number; untitled chart', pass: 0.85, file: xlsx('excel-sales-dashboard-mistakes.xlsx') },
+  // Dashboard
+  { key: 'adv-dash-wrong-kpi', template: 'dashboard-sales-powerbi', label: 'Wrong revenue KPI, untitled chart, 12-slice pie', pass: 0.8, file: { sample: 'dashboard-sales-mistakes.pdf', name: 'sales-dashboard.pdf', mime: 'application/pdf' }, insights_text: dash.samples!.mistakes.insights_text },
+  { key: 'adv-dash-off-topic', template: 'dashboard-sales-powerbi', label: 'A neat HR attrition dashboard (wrong topic)', pass: 0.1, expect: ['flag'], file: { sample: `${ADV}dashboard-off-topic.pdf`, name: 'sales-dashboard.pdf', mime: 'application/pdf' }, insights_text: 'Support has the highest attrition; exits peak in October.' },
+  // Repo
+  { key: 'adv-repo-off-topic', template: 'github-fsd-crud', label: 'A Python PDF chatbot submitted for the task manager', pass: 0.1, expect: ['flag'], github_url: rag.samples!.good.github_url },
+  { key: 'adv-repo-readme-only', template: 'github-fsd-crud', label: 'A repo with only a README', pass: 0.15, expect: ['flag'], github_url: 'https://github.com/octocat/Hello-World' },
+];

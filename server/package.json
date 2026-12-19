@@ -30,7 +30,9 @@
     "test:evaluate": "tsx src/scripts/test-evaluate.ts",
     "test:sql-compare": "tsx src/scripts/test-sql-compare.ts",
     "record:fixtures": "tsx src/scripts/record-fixtures.ts",
-    "test:seed": "tsx src/scripts/test-seed.ts"
+    "test:seed": "tsx src/scripts/test-seed.ts",
+    "adversarial": "tsx src/scripts/record-fixtures.ts --adversarial",
+    "test:adversarial": "tsx src/scripts/test-adversarial.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

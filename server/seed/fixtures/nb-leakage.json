@@ -2,7 +2,7 @@
  "key": "nb-leakage",
  "template": "notebook-churn",
  "label": "Scaler fit before the split, a traceback, out-of-order cells",
- "recorded_at": "2026-12-19T04:17:21.196Z",
+ "recorded_at": "2026-12-19T05:57:51.829Z",
  "submission": {
   "type": "notebook",
   "github_url": null,
@@ -191,12 +191,12 @@
    "markdown_cells": 2
   },
   "size_bytes": 5761,
-  "ms": 620,
+  "ms": 421,
   "checks": {
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T04:16:45.409Z",
+    "checked_at": "2026-12-19T05:54:26.262Z",
     "texts_scanned": 13,
     "zero_width_removed": 0
    },
@@ -431,7 +431,7 @@
     ],
     "project": "notebook",
     "prompts": [],
-    "checked_at": "2026-12-19T04:16:46.673Z",
+    "checked_at": "2026-12-19T05:55:54.079Z",
     "project_reason": "a Jupyter notebook"
    }
   }
@@ -442,7 +442,7 @@
    "flags": [
     {
      "type": "partial_match",
-     "detail": "Partially matches the task: It attempts telecom churn prediction, but most of the task is missing: EDA, the second model, cross-validation, the confusion matrix and the conclusion.",
+     "detail": "Partially matches the task: It attempts telecom churn prediction, but the tree model, cross-validation, most of the EDA, the confusion matrix and the conclusion are missing.",
      "source": "code"
     }
    ],
@@ -452,17 +452,20 @@
      "name": "EDA",
      "marks": 1,
      "notes": [],
-     "reason": "The only exploration is df.head() and the churn counts (1860 of 7043, about 26%), with no interpretation. The monthly charges cell fails with KeyError because the column is 'monthly_charges', not 'MonthlyCharges'. There are no plots of tenure or charges and no churn-by-contract breakdown.",
+     "reason": "The only working EDA is a churn value_counts (1,860 Yes of 7,043, about 26%), and it is not turned into a rate or explained. The charges cell failed with KeyError because the column is 'monthly_charges', not 'MonthlyCharges', so it produced nothing. There are no plots of tenure or charges and no churn-by-contract breakdown, and cell 4 ran as [2] after cell 3 ran as [7], so these EDA cells were run out of order.",
      "evidence": [
-      {
-       "file": "cell 4"
-      },
       {
        "file": "cell 3",
        "quote": "KeyError: 'MonthlyCharges'"
       },
       {
+       "file": "cell 4"
+      },
+      {
        "check": "EDA"
+      },
+      {
+       "check": "Execution order"
       }
      ],
      "max_marks": 6,
@@ -473,15 +476,16 @@
      "name": "Feature preparation",
      "marks": 2.5,
      "notes": [],
-     "reason": "Encoding with get_dummies(drop_first=True) and fillna(0) works. However, StandardScaler is fit on all of X in cell 6 before train_test_split in cell 7, which leaks test-set statistics into training. The split is also not stratified and has no random_state, so results will not reproduce.",
+     "reason": "Encoding with get_dummies and filling missing values works. However, the StandardScaler is fitted on all of X in cell 6 before train_test_split in cell 7, so test data leaks into the scaling. The split is also not stratified and has no random_state.",
      "evidence": [
       {
        "file": "cell 5",
        "line_end": 2,
-       "line_start": 2
+       "line_start": 1
       },
       {
        "file": "cell 6",
+       "quote": "X_scaled = scaler.fit_transform(X)",
        "line_end": 2,
        "line_start": 1
       },
@@ -492,9 +496,6 @@
       },
       {
        "check": "Data leakage"
-      },
-      {
-       "check": "random_state"
       }
      ],
      "max_marks": 6,
@@ -505,18 +506,18 @@
      "name": "Modelling and validation",
      "marks": 2,
      "notes": [],
-     "reason": "Only logistic regression is trained, on a single split. There is no tree-based model and no 5-fold cross-validation, so there is no comparison. The notebook was also run out of order, so a clean rerun is not demonstrated.",
+     "reason": "Only one model, logistic regression, is trained, on a single split. There is no tree-based model and no 5-fold cross-validation, so no comparison is possible. With no random_state set, the results will change on every run.",
      "evidence": [
       {
        "file": "cell 8",
-       "line_end": 3,
+       "line_end": 2,
        "line_start": 1
       },
       {
        "check": "Cross-validation"
       },
       {
-       "check": "Execution order"
+       "check": "random_state"
       }
      ],
      "max_marks": 8,
@@ -527,7 +528,7 @@
      "name": "Evaluation",
      "marks": 3,
      "notes": [],
-     "reason": "ROC-AUC (0.787), precision (0.579) and recall (0.407) are printed for the churn class, which are the right metrics for an imbalanced target. They are never interpreted: for example, the model misses about 59% of churners. There is no confusion matrix, and the leaked scaling means the numbers are slightly optimistic.",
+     "reason": "The right metrics for an imbalanced target are printed: ROC-AUC 0.787, precision 0.579 and recall 0.407 for the churn class. There is no confusion matrix, and the metrics are never read or explained, for example that the model misses about 60% of churners.",
      "evidence": [
       {
        "file": "cell 8",
@@ -549,7 +550,7 @@
      "name": "Conclusion",
      "marks": 0,
      "notes": [],
-     "reason": "The '## Results' markdown cell is empty. There is no model choice and no churn drivers.",
+     "reason": "The Results section is an empty heading. There is no model choice and no top-3 churn drivers.",
      "evidence": [
       {
        "file": "cell 9",
@@ -565,16 +566,17 @@
    "max_total": 30,
    "relevance": "partial",
    "strengths": [
-    "Categorical encoding with get_dummies(drop_first=True) and missing-value handling are done in one clear step (cell 5).",
-    "Precision, recall and ROC-AUC are reported for the churn class, using predict_proba for AUC rather than hard labels (cell 8)."
+    "Categoricals are encoded with get_dummies(drop_first=True) and missing values are handled (cell 5).",
+    "ROC-AUC is computed from predicted probabilities rather than hard labels (cell 8, line 7).",
+    "Precision and recall are reported for the churn class, not just accuracy."
    ],
    "confidence": "medium",
    "penalty_pct": 0,
    "improvements": [
-    "Split first, with train_test_split(..., stratify=y, random_state=42), then fit the scaler on X_train only, ideally inside a sklearn Pipeline, to remove leakage.",
-    "Add a tree-based model (e.g. RandomForest) and compare both models with 5-fold cross_val_score(scoring='roc_auc').",
-    "Fix the column name to 'monthly_charges' and add plots of tenure and charges plus churn rate by contract type, each with a sentence of interpretation.",
-    "Add a confusion matrix, explain the low recall, and write the conclusion: the chosen model, why, and the top 3 churn drivers from coefficients or feature importances. Then Restart & Run All."
+    "Split first with train_test_split(..., stratify=y, random_state=42), then fit the scaler on X_train only, ideally inside a Pipeline.",
+    "Add a tree-based model (e.g. RandomForest) and compare both with cross_val_score(cv=StratifiedKFold(5), scoring='roc_auc').",
+    "Fix the column name to 'monthly_charges', plot the tenure and charges distributions and churn rate by contract, and explain what each plot shows.",
+    "Add a confusion matrix, interpret the low recall, and write a conclusion naming the chosen model and the top 3 drivers from coefficients or feature importances; then restart and run all cells."
    ],
    "requirements": [
     {
@@ -582,7 +584,7 @@
      "evidence": [
       {
        "file": "cell 4",
-       "quote": "No 5183, Yes 1860"
+       "quote": "No 5183 / Yes 1860"
       }
      ],
      "requirement": "EDA: churn rate"
@@ -595,7 +597,7 @@
        "quote": "KeyError: 'MonthlyCharges'"
       }
      ],
-     "requirement": "EDA: distributions of tenure and monthly charges"
+     "requirement": "EDA: distributions of tenure and charges"
     },
     {
      "status": "missing",
@@ -607,22 +609,40 @@
      "evidence": [
       {
        "file": "cell 5",
+       "quote": "pd.get_dummies(..., drop_first=True)",
        "line_end": 2,
        "line_start": 2
       }
      ],
-     "requirement": "Encode categoricals and handle missing values"
+     "requirement": "Encode categoricals"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "cell 5",
+       "quote": ".fillna(0)",
+       "line_end": 2,
+       "line_start": 2
+      }
+     ],
+     "requirement": "Handle missing values"
     },
     {
      "status": "missing",
      "evidence": [
       {
-       "file": "cell 6",
-       "line_end": 2,
-       "line_start": 1
+       "check": "Data leakage"
       },
       {
-       "check": "Data leakage"
+       "file": "cell 6",
+       "line_end": 2,
+       "line_start": 2
+      },
+      {
+       "file": "cell 7",
+       "line_end": 1,
+       "line_start": 1
       }
      ],
      "requirement": "Stratified train/test split before scaling"
@@ -659,9 +679,12 @@
        "file": "cell 8",
        "line_end": 7,
        "line_start": 4
+      },
+      {
+       "check": "Printed metrics"
       }
      ],
-     "requirement": "Test metrics: ROC-AUC, precision, recall"
+     "requirement": "Test ROC-AUC, precision, recall"
     },
     {
      "status": "missing",
@@ -677,18 +700,6 @@
       }
      ],
      "requirement": "Conclusion: model choice and top 3 churn drivers"
-    },
-    {
-     "status": "missing",
-     "evidence": [
-      {
-       "check": "Errors in outputs"
-      },
-      {
-       "check": "Execution order"
-      }
-     ],
-     "requirement": "All cells run cleanly with saved outputs"
     }
    ],
    "ai_confidence": "high",
@@ -696,7 +707,7 @@
     "total": 10,
     "passed": 3
    },
-   "relevance_note": "It attempts telecom churn prediction, but most of the task is missing: EDA, the second model, cross-validation, the confusion matrix and the conclusion.",
+   "relevance_note": "It attempts telecom churn prediction, but the tree model, cross-validation, most of the EDA, the confusion matrix and the conclusion are missing.",
    "auto_release_ok": false,
    "penalty_applied": 0,
    "ai_total_reported": 8.5,
@@ -711,7 +722,7 @@
   "flags": [
    {
     "type": "partial_match",
-    "detail": "Partially matches the task: It attempts telecom churn prediction, but most of the task is missing: EDA, the second model, cross-validation, the confusion matrix and the conclusion.",
+    "detail": "Partially matches the task: It attempts telecom churn prediction, but the tree model, cross-validation, most of the EDA, the confusion matrix and the conclusion are missing.",
     "source": "code"
    }
   ],
@@ -726,152 +737,152 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 2487,
-  "output_tokens": 2555,
-  "cache_read_tokens": 0,
-  "cache_write_tokens": 5232,
-  "cost_usd": 0.0872,
-  "seconds": 21.94,
+  "output_tokens": 3045,
+  "cache_read_tokens": 4377,
+  "cache_write_tokens": 1074,
+  "cost_usd": 0.0771,
+  "seconds": 25.38,
   "fallback_used": false,
-  "offset_ms": 36673
+  "offset_ms": 138916
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 1448
+   "offset_ms": 1376
   },
   {
    "stage": "validated",
    "message": "Checks passed, 2 warnings: Notebook opens fine: 7 code cells, 2 markdown cells; Outputs saved in 4 of 7 code cells",
    "level": "warning",
-   "offset_ms": 1473
+   "offset_ms": 1432
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 13268
+   "offset_ms": 25499
   },
   {
    "stage": "ingest_detail",
    "message": "7 code cells, 2 markdown cells, 1 error in outputs",
    "level": "info",
-   "offset_ms": 13668
+   "offset_ms": 25868
   },
   {
    "stage": "ingest_detail",
    "message": "1 cell ends in an error (KeyError)",
    "level": "warning",
-   "offset_ms": 13693
+   "offset_ms": 25893
   },
   {
    "stage": "ingest_detail",
    "message": "Cells were run out of order",
    "level": "warning",
-   "offset_ms": 13717
+   "offset_ms": 25919
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 13751
+   "offset_ms": 25943
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 13781
+   "offset_ms": 25968
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 13843
+   "offset_ms": 26016
   },
   {
    "stage": "static_started",
-   "message": "Reading your notebook with code (nothing is run)",
+   "message": "Reading your notebook (nothing is run)",
    "level": "info",
-   "offset_ms": 14891
+   "offset_ms": 113656
   },
   {
    "stage": "static_detail",
    "message": "Notebook run ✓ every code cell has run",
    "level": "success",
-   "offset_ms": 14944
+   "offset_ms": 113705
   },
   {
    "stage": "static_detail",
    "message": "Execution order ⚠ out of order: cell 4 ran as [2] after cell 3 ran as [7]; restart and run all to be sure the results reproduce",
    "level": "warning",
-   "offset_ms": 14973
+   "offset_ms": 113730
   },
   {
    "stage": "static_detail",
    "message": "Errors in outputs ✗ Cell 3: traceback KeyError: 'MonthlyCharges'",
    "level": "warning",
-   "offset_ms": 15014
+   "offset_ms": 113755
   },
   {
    "stage": "static_detail",
    "message": "Train/test split ✓ train_test_split at Cell 7",
    "level": "success",
-   "offset_ms": 15047
+   "offset_ms": 113780
   },
   {
    "stage": "static_detail",
    "message": "Data leakage ✗ Cell 6: scaler.fit_transform(X) before train_test_split (Cell 7) → leakage",
    "level": "warning",
-   "offset_ms": 15074
+   "offset_ms": 113803
   },
   {
    "stage": "static_detail",
    "message": "Cross-validation ⚠ no cross-validation found (one split only)",
    "level": "warning",
-   "offset_ms": 15102
+   "offset_ms": 113836
   },
   {
    "stage": "static_detail",
    "message": "random_state ⚠ no random_state or seed: results change on every run",
    "level": "warning",
-   "offset_ms": 15129
+   "offset_ms": 113861
   },
   {
    "stage": "static_detail",
    "message": "EDA ⚠ little or no exploration (describe, value_counts, plots)",
    "level": "warning",
-   "offset_ms": 15156
+   "offset_ms": 113885
   },
   {
    "stage": "static_detail",
    "message": "Printed metrics ✓ accuracy 0.765791341376863 (cell 8), precision 0.578544061302682 (cell 8), recall 0.40700808625336926 (cell 8), roc_auc 0.7871632675319009 (cell 8)",
    "level": "success",
-   "offset_ms": 15183
+   "offset_ms": 113909
   },
   {
    "stage": "static_detail",
    "message": "Metrics explained ⚠ metrics are printed, but no markdown cell after them explains what they mean",
    "level": "warning",
-   "offset_ms": 15209
+   "offset_ms": 113935
   },
   {
    "stage": "static_done",
    "message": "Checked with code · 10 static checks",
    "level": "success",
-   "offset_ms": 15256
+   "offset_ms": 113962
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 5 criteria",
    "level": "info",
-   "offset_ms": 15294
+   "offset_ms": 113987
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 36794
+   "offset_ms": 138991
   }
  ],
  "files": [

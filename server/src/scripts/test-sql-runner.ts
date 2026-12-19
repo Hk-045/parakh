@@ -165,6 +165,10 @@ async function errorLineChecks() {
   const q3 = 'SELECT region,\n  SUM(amount) AS revenue\nFROM orders\nGROUP region\nORDER BY revenue DESC';
   const real = await runSql({ schema: 'CREATE TABLE orders (region TEXT, amount REAL);', seed: "INSERT INTO orders VALUES ('East', 1);", query: q3 });
   check('GROUP without BY: named, on the line where it is (4), not line 1', !real.ok && real.line === 4 && /GROUP needs BY/.test(real.error), JSON.stringify(real));
+  check('the line label appears once in the error text (P1-9)', !real.ok && (real.error.match(/Line \d+/g) ?? []).length === 1, JSON.stringify(real));
+  const { readFileSync } = await import('node:fs');
+  const clientSql = readFileSync(new URL('../../../client/src/pages/student/submit/SqlAnswers.tsx', import.meta.url), 'utf8');
+  check('the submit form does not add a second "Line N:" in front of the server error', !/Line \$\{result\.line\}/.test(clientSql));
   const amb = friendlyError('no such column: amount', 'SELECT amount\nFROM t\nWHERE amount > 2');
   check('a word that appears twice: no line number, only the error', amb.line === undefined && !/^Line/.test(amb.error), JSON.stringify(amb));
   const once = friendlyError('no such column: regon', "SELECT region\nFROM orders\nWHERE regon = 'East'");

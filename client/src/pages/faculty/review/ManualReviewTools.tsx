@@ -6,6 +6,8 @@ import { api, ApiError } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { formatIst } from '@/lib/deadline'
+import { SubmissionFileLink } from '@/components/SubmissionFileLink'
 
 export interface OriginalWork {
   id: string
@@ -22,33 +24,22 @@ function size(n: number) {
   return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
 }
 
-/** The student's original work, always reachable: files open as short-lived signed links, a repo shows its locked commit. */
+/** The student's original work, always reachable: files as View / Download links (signed, fetched ahead), a repo with its locked commit. */
 export function OriginalWorkLinks({ sub }: { sub: OriginalWork }) {
-  const [opening, setOpening] = useState<number | null>(null)
   const files = sub.files ?? []
   if (!files.length && !sub.github_url) return null
-  async function open(index: number) {
-    setOpening(index)
-    try {
-      const r = await api<{ url: string }>(`/submissions/${sub.id}/files/${index}`)
-      window.open(r.url, '_blank', 'noopener')
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't open the file. Try again.")
-    } finally {
-      setOpening(null)
-    }
-  }
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">Original work</span>
-      <ul className="flex flex-col gap-1 text-[13px]">
+      <ul className="flex flex-col gap-1.5 text-[13px]">
         {files.map((f) => (
-          <li key={f.index}>
-            <button type="button" onClick={() => open(f.index)} disabled={opening !== null} className="inline-flex items-center gap-1.5 font-medium text-accent hover:underline">
-              {opening === f.index ? <Loader2 className="size-3.5 animate-spin" /> : <FileText className="size-3.5" />}
+          <li key={f.index} className="flex flex-col gap-0.5">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <FileText className="size-3.5 text-muted-foreground" />
               {f.name}
               <span className="text-meta font-normal">· {size(f.size)}</span>
-            </button>
+            </span>
+            <SubmissionFileLink submissionId={sub.id} index={f.index} className="pl-5" />
           </li>
         ))}
         {sub.github_url && (
@@ -114,7 +105,7 @@ export default function ManualReviewTools({ sub, canRetry }: { sub: OriginalWork
       <OriginalWorkLinks sub={sub} />
       {sub.resubmit_requested_at && (
         <p className="text-meta">
-          Resubmission requested {new Date(sub.resubmit_requested_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+          Resubmission requested {formatIst(sub.resubmit_requested_at)}
           {sub.resubmit_reason ? `: "${sub.resubmit_reason}"` : ''}. The student's window is open, and it won't count as late.
         </p>
       )}

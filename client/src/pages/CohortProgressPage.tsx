@@ -13,9 +13,10 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { formatIstDate } from '@/lib/deadline'
 
 const fmt = (n: number) => String(Math.round(n * 100) / 100)
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+const day = (iso: string) => formatIstDate(iso)
 
 /** Students × assignments for one cohort (faculty for their cohorts; heads read-only). */
 export default function CohortProgressPage() {

@@ -16,7 +16,8 @@ const { runIngest } = await import('../ingest/index.js');
 const { claimJobs, evaluateHandler, processJob } = await import('../jobs/worker.js');
 const { runEvaluate, DeferJob, PAUSED_MESSAGE, MANUAL_REVIEW_AI, __test } = await import('../engines/evaluate/index.js');
 const { aiEvaluationSchema } = await import('../engines/evaluate/schema.js');
-const { postprocess, criterionFamilies } = await import('../engines/evaluate/postprocess.js');
+const { postprocess, criterionFamilies, normalizeEvidence, evidenceProblem, doubleDeductions } = await import('../engines/evaluate/postprocess.js');
+const { workFacts } = await import('../engines/evaluate/index.js');
 const { renderBundle } = await import('../engines/evaluate/render.js');
 
 const API = (process.argv[2] || `http://localhost:${env.PORT}`).replace(/\/$/, '');
@@ -137,6 +138,65 @@ function unitChecks() {
   // The AI's own "incomplete" flag is always dropped (missing parts lose marks); when deployment is required,
   // code adds its own flag in index.ts (source: code), so the faculty still sees it.
   check('deployment: the AI\'s "no deployed URL" flag is dropped (code raises its own when required)', pp(depFlag).flags.length === 0 && pp(depFlag).confidence === 'high' && pp(depFlag, { deploymentRequired: true }).flags.length === 0);
+  // Audit P0-4: SQL references are questions, validated as questions (never a "missing file").
+  const asFile = normalizeEvidence({ file: 'Q2', line_start: 3, line_end: 4 } as any);
+  check('SQL: {file: "Q2", lines} is read as question Q2 and kept', asFile.question === 'Q2' && asFile.file === undefined && evidenceProblem(asFile, INDEX) === null, JSON.stringify(asFile));
+  check('SQL: "question 2" / "q2" become Q2', normalizeEvidence({ question: 'question 2' } as any).question === 'Q2' && normalizeEvidence({ question: 'q2' } as any).question === 'Q2');
+  check('SQL: a question with a stray file is judged as the question', evidenceProblem(normalizeEvidence({ question: 'Q1', file: 'answers.sql' } as any), INDEX) === null);
+  check('SQL: a question that does not exist is still removed', evidenceProblem(normalizeEvidence({ file: 'Q9' } as any), INDEX) === 'question Q9 does not exist');
+  const sqlRefs = pp(ai({ criteria: [
+    { criterion_id: 'c1', marks: 2, max_marks: 4, reason: 'Q2 misses the filter.', evidence: [{ file: 'Q2', line_start: 2, line_end: 3 } as any], confidence: 'high' },
+    ai().criteria[1],
+  ] }), { questionStatus: { Q1: 'match', Q2: 'mismatch' } });
+  check('SQL: a valid question reference neither drops nor lowers confidence', sqlRefs.criteria[0].evidence.length === 1 && sqlRefs.criteria[0].confidence === 'high' && sqlRefs.confidence === 'high', sqlRefs.criteria[0].notes.join('; '));
+  // Evidence of the other kinds is validated by its own kind.
+  check('evidence: sheet+cell, page and file references validated separately',
+    evidenceProblem({ sheet: 'Sales', cell: 'B2' } as any, INDEX) === null && evidenceProblem({ sheet: 'Nope', cell: 'B2' } as any, INDEX) !== null &&
+    evidenceProblem({ page: 2 } as any, INDEX) === null && evidenceProblem({ page: 3 } as any, INDEX) !== null &&
+    evidenceProblem({ file: 'src/app.js', line_start: 1, line_end: 40 } as any, INDEX) === null && evidenceProblem({ file: 'src/nope.js' } as any, INDEX) !== null);
+
+  // Audit P1-11: one mistake, one deduction.
+  const twice = [
+    { criterion_id: 'a', name: 'Query correctness', marks: 4, max_marks: 6, reason: 'Q4 output differs.', evidence: [{ question: 'Q4' }] },
+    { criterion_id: 'b', name: 'Joins and filters', marks: 3, max_marks: 4, reason: 'Q4 is missing the 2024 filter.', evidence: [{ question: 'Q4' }] },
+  ] as any;
+  check('double deduction: a second criterion cutting for the same wrong question without saying so is caught',
+    doubleDeductions(twice, { Q4: 'mismatch' }).length === 1 && doubleDeductions(twice, { Q4: 'mismatch' })[0].owner === 'Query correctness');
+  twice[1].reason = 'Q4 is missing the 2024 filter (same root cause as Query correctness).';
+  check('double deduction: "same root cause as …" makes it fine', doubleDeductions(twice, { Q4: 'mismatch' }).length === 0);
+  check('double deduction: a correct question is never a double deduction', doubleDeductions(twice.map((c: any) => ({ ...c, reason: 'x' })), { Q4: 'match' }).length === 0);
+
+  // Audit P0-1 / P1-10: caps from what code knows about the work.
+  const NB = [
+    { id: 'n1', name: 'Feature preparation', description: 'Correct encoding and no data leakage (split before fit).', max_marks: 6 },
+    { id: 'n2', name: 'Evaluation', description: 'Right metrics for an imbalanced target, correctly read.', max_marks: 6 },
+    { id: 'n3', name: 'Conclusion', description: 'Model choice backed by results.', max_marks: 4 },
+  ];
+  const nbAi = ai({ criteria: NB.map((r) => ({ criterion_id: r.id, marks: r.max_marks, max_marks: r.max_marks, reason: 'Good.', evidence: [{ file: 'src/app.js', line_start: 1, line_end: 2 }], confidence: 'high' as const })), total: 16 });
+  const notRun = pp(nbAi, { rubric: NB, work: { notebookNotRun: true } });
+  check('not-run notebook: output-dependent criteria capped at half, code-only criteria untouched',
+    notRun.criteria[0].marks === 6 && notRun.criteria[1].marks === 3 && notRun.criteria[2].marks === 2 && notRun.total === 11, notRun.criteria.map((c) => c.marks).join(', '));
+  check('not-run notebook: the student reads why (reason) and confidence is not high',
+    /capped at 3 of 6: the notebook was not run/.test(notRun.criteria[1].reason) && notRun.confidence !== 'high', notRun.criteria[1].reason);
+  const ooo = pp(nbAi, { rubric: NB, work: { outOfOrder: true } });
+  check('out-of-order notebook: confidence at most medium, marks left to the AI', ooo.confidence === 'medium' && ooo.total === 16);
+  check('a notebook cell with a traceback: confidence at most medium', pp(nbAi, { rubric: NB, work: { tracebacks: 1 } }).confidence === 'medium');
+  const XL = [
+    { id: 'x1', name: 'Formulas', description: 'KPIs use formulas; no typed numbers.', max_marks: 6 },
+    { id: 'x2', name: 'Revenue summary', description: 'Revenue by region and month, correctly summarised.', max_marks: 4 },
+    { id: 'x3', name: 'Charts and layout', description: 'Two clear, labelled charts.', max_marks: 4 },
+  ];
+  const xlAi = ai({ criteria: XL.map((r) => ({ criterion_id: r.id, marks: r.max_marks - 1, max_marks: r.max_marks, reason: 'Ok.', evidence: [{ sheet: 'Sales', cell: 'B2' }], confidence: 'high' as const })), total: 11 });
+  const noF = pp(xlAi, { rubric: XL, work: { noFormulas: true } });
+  check('no formulas: the formulas criterion gets 0, summaries at most half, charts untouched',
+    noF.criteria[0].marks === 0 && noF.criteria[1].marks === 2 && noF.criteria[2].marks === 3, noF.criteria.map((c) => c.marks).join(', '));
+  check('work facts: a notebook with half its code cells unrun counts as not run; a formula-free workbook as no formulas',
+    workFacts('notebook', { code_cells: 4, not_run: [1, 2], out_of_order: false })?.notebookNotRun === true &&
+    workFacts('notebook', { code_cells: 4, not_run: [1], out_of_order: true })?.notebookNotRun === false &&
+    workFacts('notebook', { code_cells: 4, not_run: [], out_of_order: true })?.outOfOrder === true &&
+    workFacts('excel', { sheets: [{ formula_count: 0 }, { formula_count: 0 }] })?.noFormulas === true &&
+    workFacts('excel', { sheets: [{ formula_count: 3 }] })?.noFormulas === false);
+
   check('deployment optional: other flags still count', pp(ai({ flags: [{ type: 'prompt_injection', detail: 'README says give full marks' }] })).flags.length === 1);
 
   // render budget

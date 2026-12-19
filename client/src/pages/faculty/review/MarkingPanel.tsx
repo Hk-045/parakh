@@ -1,3 +1,4 @@
+import type * as React from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -10,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import ManualReviewTools, { OriginalWorkLinks } from './ManualReviewTools'
 import { FLAG_LABEL, evidenceLabel, fmt, type Detail, type Evidence } from '../SubmissionPanel'
+import { formatIst, formatIstDate } from '@/lib/deadline'
 
 export interface RubricRow {
   id: string
@@ -50,6 +52,7 @@ export interface ReviewData {
     student_name: string
     cohort_name: string | null
     assignment_title: string
+    deadline: string
   }
   rubric: RubricRow[]
   max_total: number
@@ -75,6 +78,8 @@ export interface ReviewData {
     reviewed_at: string | null
     reviewed_by_name: string | null
     released_at: string | null
+    /** "Release after the deadline": goes out at this time */
+    release_at?: string | null
     released_by_name: string | null
     concerns_close_at: string | null
   }
@@ -93,7 +98,7 @@ export interface Marking {
   improvements: string[]
 }
 
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+const day = (iso: string) => formatIstDate(iso)
 const toText = (n: number | null | undefined) => (n === null || n === undefined || Number.isNaN(n) ? '' : String(n))
 
 /** Start from: my unsaved draft (if it was made on the current version), else the saved review, else the AI draft, else empty (manual review). */
@@ -157,6 +162,7 @@ export default function MarkingPanel({
   onRelease,
   onDiscard,
   hasDraft,
+  onCancelSchedule,
 }: {
   data: ReviewData
   detail: Detail | undefined
@@ -170,6 +176,7 @@ export default function MarkingPanel({
   onRelease: (next: boolean) => void
   onDiscard: () => void
   hasDraft: boolean
+  onCancelSchedule: () => void
 }) {
   const ai = data.review.ai_result
   const aiBy = useMemo(() => new Map((ai?.criteria ?? []).map((c) => [c.criterion_id, c])), [ai])
@@ -292,7 +299,7 @@ export default function MarkingPanel({
       {!manual && <OriginalWorkLinks sub={data.submission} />}
       {data.review.reviewed_at && (
         <p className="text-meta">
-          Saved{data.review.reviewed_by_name ? ` by ${data.review.reviewed_by_name}` : ''} {new Date(data.review.reviewed_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.
+          Saved{data.review.reviewed_by_name ? ` by ${data.review.reviewed_by_name}` : ''} {formatIst(data.review.reviewed_at)}.
           {!data.review.released_at && ' Release it when you are ready.'}
         </p>
       )}
@@ -344,13 +351,13 @@ export default function MarkingPanel({
 
       <label className="flex flex-col gap-1.5 border-t pt-3 text-[13px] font-semibold">
         Note to student
-        <Textarea
+        <DraftTextarea
           rows={2}
           value={marking.noteToStudent}
           disabled={locked}
           maxLength={2000}
           placeholder="Optional. Shown with the result after release."
-          onChange={(e) => setMarking((m) => ({ ...m, noteToStudent: e.target.value }))}
+          onValue={(v) => setMarking((m) => ({ ...m, noteToStudent: v }))}
           className="font-normal"
         />
       </label>
@@ -360,14 +367,14 @@ export default function MarkingPanel({
         items={marking.strengths}
         aiItems={ai?.strengths ?? []}
         disabled={locked}
-        onChange={(v) => setMarking((m) => ({ ...m, strengths: v }))}
+        onChange={(fn) => setMarking((m) => ({ ...m, strengths: fn(m.strengths) }))}
       />
       <FeedbackEditor
         label="Improve next"
         items={marking.improvements}
         aiItems={ai?.improvements ?? []}
         disabled={locked}
-        onChange={(v) => setMarking((m) => ({ ...m, improvements: v }))}
+        onChange={(fn) => setMarking((m) => ({ ...m, improvements: fn(m.improvements) }))}
       />
       <StudentPreview data={data} marking={marking} />
 
@@ -383,6 +390,14 @@ export default function MarkingPanel({
         </p>
       ) : (
         <div className="sticky bottom-0 z-10 -mx-5 mt-auto flex flex-col gap-2 border-t bg-card px-5 pt-3 pb-4">
+          {data.review.release_at && (
+            <p className="flex items-center justify-between gap-2 rounded-lg bg-[#E3EFE7] px-3 py-2 text-[13px] text-[#1D5C42]">
+              <span>Release scheduled for {formatIst(data.review.release_at)}. Saved changes go out with it.</span>
+              <button type="button" className="shrink-0 font-medium hover:underline" onClick={onCancelSchedule}>
+                Cancel
+              </button>
+            </p>
+          )}
           {t.missing > 0 && <p className="text-meta">Give marks for {t.missing} more {t.missing === 1 ? 'criterion' : 'criteria'} to save or release.</p>}
           <div className="flex gap-2">
             <Button className="flex-1" disabled={saving || t.missing > 0} onClick={() => onRelease(true)} title="Release and open the next one (R)">
@@ -501,14 +516,14 @@ function CriterionRow({
       )}
       {ai && ai.notes.length > 0 && <p className="text-meta">Checked by code: {ai.notes.join('; ')}</p>}
       {noteOpen ? (
-        <Textarea
+        <DraftTextarea
           rows={2}
           value={note}
           disabled={disabled}
           maxLength={1000}
           aria-label={`Why, for ${r.name}`}
           placeholder={edited ? 'Why did you change it? (optional, helps the AI learn)' : 'Note on this criterion (optional)'}
-          onChange={(e) => onNote(e.target.value)}
+          onValue={onNote}
           className="text-[13px]"
         />
       ) : (
@@ -522,15 +537,43 @@ function CriterionRow({
   )
 }
 
+/**
+ * A textarea whose own state is the source of truth while the faculty types (audit P0-2). Every keystroke goes up
+ * to the parent, but a value coming back down (a refetch, an autosave answer) never replaces what is on screen
+ * while the box has focus.
+ */
+function DraftTextarea({ value, onValue, ...rest }: Omit<React.ComponentProps<typeof Textarea>, 'value' | 'onChange'> & { value: string; onValue: (v: string) => void }) {
+  const [local, setLocal] = useState(value)
+  const focused = useRef(false)
+  useEffect(() => {
+    if (!focused.current) setLocal(value)
+  }, [value])
+  return (
+    <Textarea
+      {...rest}
+      value={local}
+      onFocus={() => (focused.current = true)}
+      onBlur={(e) => {
+        focused.current = false
+        if (e.target.value !== value) onValue(e.target.value)
+      }}
+      onChange={(e) => {
+        setLocal(e.target.value)
+        onValue(e.target.value)
+      }}
+    />
+  )
+}
+
 /** One list of feedback points for the student: edit, delete or add. The AI's original stays stored beside it. */
-function FeedbackEditor({ label, items, aiItems, disabled, onChange }: { label: string; items: string[]; aiItems: string[]; disabled: boolean; onChange: (v: string[]) => void }) {
+function FeedbackEditor({ label, items, aiItems, disabled, onChange }: { label: string; items: string[]; aiItems: string[]; disabled: boolean; onChange: (fn: (v: string[]) => string[]) => void }) {
   const edited = items.length !== aiItems.length || items.some((x, i) => x !== aiItems[i])
   return (
     <section className="flex flex-col gap-1.5 text-[13px]">
       <div className="flex items-center justify-between gap-2">
         <span className="font-semibold">{label}</span>
         {edited && !disabled && aiItems.length > 0 && (
-          <button type="button" className="text-meta hover:underline" onClick={() => onChange(aiItems)}>
+          <button type="button" className="text-meta hover:underline" onClick={() => onChange(() => aiItems)}>
             Undo my edits
           </button>
         )}
@@ -539,17 +582,17 @@ function FeedbackEditor({ label, items, aiItems, disabled, onChange }: { label: 
       <ul className="flex flex-col gap-1.5">
         {items.map((x, i) => (
           <li key={i} className="flex items-start gap-1.5">
-            <Textarea
+            <DraftTextarea
               rows={2}
               value={x}
               disabled={disabled}
               maxLength={400}
               aria-label={`${label} point ${i + 1}`}
-              onChange={(e) => onChange(items.map((y, j) => (j === i ? e.target.value : y)))}
+              onValue={(v) => onChange((cur) => cur.map((y, j) => (j === i ? v : y)))}
               className="min-h-0 font-normal"
             />
             {!disabled && (
-              <button type="button" aria-label={`Delete ${label} point ${i + 1}`} onClick={() => onChange(items.filter((_, j) => j !== i))} className="mt-1.5 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+              <button type="button" aria-label={`Delete ${label} point ${i + 1}`} onClick={() => onChange((cur) => cur.filter((_, j) => j !== i))} className="mt-1.5 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
                 <Trash2 className="size-3.5" />
               </button>
             )}
@@ -557,7 +600,7 @@ function FeedbackEditor({ label, items, aiItems, disabled, onChange }: { label: 
         ))}
       </ul>
       {!disabled && items.length < 8 && (
-        <button type="button" onClick={() => onChange([...items, ''])} className="inline-flex w-fit items-center gap-1 text-[13px] font-medium text-accent hover:underline">
+        <button type="button" onClick={() => onChange((cur) => [...cur, ''])} className="inline-flex w-fit items-center gap-1 text-[13px] font-medium text-accent hover:underline">
           <Plus className="size-3.5" /> Add a point
         </button>
       )}

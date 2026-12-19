@@ -2,7 +2,7 @@
  "key": "dash-mistakes",
  "template": "dashboard-sales-powerbi",
  "label": "Wrong revenue KPI, untitled chart, 12-slice pie",
- "recorded_at": "2026-12-19T04:14:55.660Z",
+ "recorded_at": "2026-12-19T05:57:50.088Z",
  "submission": {
   "type": "dashboard",
   "github_url": null,
@@ -68,12 +68,12 @@
    "pdf_text_excerpt": "₹86,26,150\nTotal revenue 2024\n213\nNumber of orders\n₹54,389.67\nAverage order value\nLaptop\nTop product by revenue\nEast\nTop region by revenue\nJan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec\nMonth\n0\n2\n4\n6\n8\n10\n12\n14\n16\nRevenue (₹ lakh)\nMonthly revenue 2024 (₹ lakh)\nEast West South North\n0\n5\n10\n15\n20\n25\n30\n35\nSales dashboard 2024\nOverview · Filters: Year = 2024, Region = All, Product = All\nPage 1 of 2\n\n\n\n0 10 20 30 40 50 60 70\nRevenue (₹ lakh)\nHeadphones\nMonitor\nTablet\nPhone\nLaptop\nProduct\n2.5\n11.8\n16.0\n23.0\n62.6\nRevenue by product (₹ lakh)\nJan\nFeb\nMar\nApr\nMay\nJun\nJul\nAug\nSep\nOct\nNov\nDec\nRevenue share by month\nSales dashboard 2024\nProducts and insights · Filters: Year = 2024, Region = All, Product = All\nPage 2 of 2\nKey insights\n1. East is the strongest region with ₹33,77,900, about 29% of revenue.\n2. May is the best month at ₹14.4 lakh, more than double Mar (₹6.6 lakh): plan stock for the peaks.\n3. Laptops bring about 54% of revenue from 52 orders: the business depends on one product."
   },
   "size_bytes": 1783,
-  "ms": 1817,
+  "ms": 3355,
   "checks": {
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T04:10:53.880Z",
+    "checked_at": "2026-12-19T05:54:25.815Z",
     "texts_scanned": 2,
     "zero_width_removed": 0
    }
@@ -83,7 +83,7 @@
   "ai_result": {
    "badge": "ai_read",
    "flags": [],
-   "total": 13,
+   "total": 13.5,
    "vision": {
     "pages_sent": 2,
     "pages_total": 2
@@ -98,10 +98,10 @@
      ],
      "page": 1,
      "type": "KPI card",
-     "shows": "Total revenue",
+     "shows": "Total revenue for 2024",
      "title": "Total revenue 2024",
      "issues": [
-      "Value does not match the cleaned data or orders × AOV"
+      "Value does not match cleaned data (expected ₹1,15,85,000)"
      ],
      "filters": [
       "Year = 2024",
@@ -120,7 +120,7 @@
      ],
      "page": 1,
      "type": "KPI card",
-     "shows": "Order count",
+     "shows": "Count of orders after de-duplication",
      "title": "Number of orders",
      "issues": [],
      "filters": [],
@@ -136,7 +136,7 @@
      ],
      "page": 1,
      "type": "KPI card",
-     "shows": "AOV",
+     "shows": "Average revenue per order",
      "title": "Average order value",
      "issues": [],
      "filters": [],
@@ -152,7 +152,7 @@
      ],
      "page": 1,
      "type": "KPI card",
-     "shows": "Top product",
+     "shows": "Product with highest revenue",
      "title": "Top product by revenue",
      "issues": [],
      "filters": [],
@@ -168,7 +168,7 @@
      ],
      "page": 1,
      "type": "KPI card",
-     "shows": "Top region",
+     "shows": "Region with highest revenue",
      "title": "Top region by revenue",
      "issues": [],
      "filters": [],
@@ -179,7 +179,7 @@
      "kpis": [],
      "page": 1,
      "type": "line",
-     "shows": "Monthly revenue Jan-Dec, peak May ~14.4, low Mar ~6.6",
+     "shows": "Monthly revenue Jan–Dec in ₹ lakh, peak in May (~14.4), low in Mar (~6.6)",
      "title": "Monthly revenue 2024 (₹ lakh)",
      "issues": [],
      "filters": [],
@@ -190,11 +190,11 @@
      "kpis": [],
      "page": 1,
      "type": "bar",
-     "shows": "Revenue by region (East ~33.8, West ~29.6, South ~26.9, North ~25.6 lakh)",
+     "shows": "Revenue by region: East ~33.8, West ~29.6, South ~26.9, North ~25.7 (presumably ₹ lakh)",
      "title": "",
      "issues": [
       "No title",
-      "No axis titles or units"
+      "No axis titles; units of the 0–35 scale not stated"
      ],
      "filters": [],
      "labels_clear": false,
@@ -203,8 +203,8 @@
     {
      "kpis": [],
      "page": 2,
-     "type": "bar (horizontal)",
-     "shows": "Laptop 62.6, Phone 23.0, Tablet 16.0, Monitor 11.8, Headphones 2.5",
+     "type": "bar",
+     "shows": "Horizontal bars: Laptop 62.6, Phone 23.0, Tablet 16.0, Monitor 11.8, Headphones 2.5",
      "title": "Revenue by product (₹ lakh)",
      "issues": [],
      "filters": [
@@ -219,21 +219,21 @@
      "kpis": [],
      "page": 2,
      "type": "pie",
-     "shows": "Share of revenue by month, 12 slices",
+     "shows": "Share of revenue by each of 12 months",
      "title": "Revenue share by month",
      "issues": [
-      "Pie with 12 slices is hard to read",
-      "Duplicates the monthly trend chart"
+      "Pie with 12 similar-sized slices is hard to compare",
+      "Duplicates the monthly line chart"
      ],
      "filters": [],
      "labels_clear": true,
-     "legend_clear": false
+     "legend_clear": true
     },
     {
      "kpis": [],
      "page": 2,
      "type": "text box",
-     "shows": "Three numbered insights on region, month and product",
+     "shows": "Three insights on East region share, May vs Mar peak, and Laptop dependence",
      "title": "Key insights",
      "issues": [],
      "filters": [],
@@ -244,22 +244,22 @@
    "criteria": [
     {
      "name": "Choice of visuals",
-     "marks": 3,
+     "marks": 3.5,
      "notes": [],
-     "reason": "The trend is a line chart and the region and product comparisons are bar charts, all good fits. The fourth visual is a 12-slice pie of monthly share. It is hard to compare and only repeats the monthly line chart, so it is a poor fit.",
+     "reason": "The monthly trend is a line chart, and region and product are compared with bar charts, which suit the data. The fourth visual is a 12-slice pie of revenue share by month. Its similar-sized slices are hard to compare, and it repeats the line chart.",
      "evidence": [
       {
        "page": 1,
-       "visual": "Monthly revenue 2024 (₹ lakh)"
+       "visual": "Monthly revenue 2024 (₹ lakh) line chart"
       },
       {
        "page": 2,
-       "visual": "Revenue by product (₹ lakh)"
+       "visual": "Revenue by product (₹ lakh) bar chart"
       },
       {
        "page": 2,
-       "quote": "12 slices",
-       "visual": "Revenue share by month"
+       "quote": "Revenue share by month",
+       "visual": "Revenue share by month pie chart"
       }
      ],
      "max_marks": 5,
@@ -270,7 +270,7 @@
      "name": "Accuracy",
      "marks": 3,
      "notes": [],
-     "reason": "Orders (213), average order value (₹54,389.67), top product (Laptop) and top region (East) are correct, and the charts add up to about ₹115.9 lakh. The Total revenue card shows ₹86,26,150 instead of ₹1,15,85,000, which is ₹29,58,850 short. It also does not match 213 × ₹54,389.67, so the card measure is probably filtered or built on the wrong field.",
+     "reason": "Orders (213), average order value (₹54,389.67), top product (Laptop) and top region (East) are correct. The charts sum to about ₹115.8 lakh, which matches the cleaned data. The Total revenue card shows ₹86,26,150 instead of ₹1,15,85,000, about ₹29.6 lakh (≈26%) short, and it does not even equal 213 × ₹54,389.67. The card measure is likely filtered or built on the wrong column.",
      "evidence": [
       {
        "page": 1,
@@ -284,7 +284,7 @@
       },
       {
        "page": 2,
-       "visual": "Revenue by product (₹ lakh)"
+       "visual": "Revenue by product (₹ lakh) bar chart"
       }
      ],
      "max_marks": 5,
@@ -295,7 +295,7 @@
      "name": "Layout and readability",
      "marks": 3,
      "notes": [],
-     "reason": "The line chart and product bar chart have titles and labelled axes, and the page layout is tidy. The region bar chart on page 1 has no title and no axis titles, so the reader cannot tell what its values mean. The 12-slice pie relies on small slice labels with no legend.",
+     "reason": "The line chart and product bar chart have titles and labelled axes, and the pie slices are labelled directly. The two-page layout is tidy. The region bar chart on page 1 has no title and no axis labels, so a reader cannot tell what its 0–35 scale measures.",
      "evidence": [
       {
        "page": 1,
@@ -303,11 +303,13 @@
       },
       {
        "page": 1,
-       "visual": "Monthly revenue 2024 (₹ lakh)"
+       "quote": "Revenue (₹ lakh)",
+       "visual": "Monthly revenue 2024 (₹ lakh) line chart"
       },
       {
        "page": 2,
-       "visual": "Revenue share by month"
+       "quote": "Revenue (₹ lakh)",
+       "visual": "Revenue by product (₹ lakh) bar chart"
       }
      ],
      "max_marks": 5,
@@ -318,7 +320,7 @@
      "name": "Insights",
      "marks": 4,
      "notes": [],
-     "reason": "The dashboard text box has three specific insights backed by numbers: East at ₹33,77,900 (~29%), May versus Mar, and Laptop at ~54% from 52 orders. The separately written insights ('Sales are good. Laptops sell the most. We should sell more.') are generic. The 29% share also does not match the ₹86,26,150 card shown on the dashboard.",
+     "reason": "The dashboard's text box gives three specific, number-backed insights: East ₹33,77,900 ≈29%, May ₹14.4 lakh vs Mar ₹6.6 lakh, and Laptops ≈54% of revenue. Each is consistent with the charts, and insight 2 carries an action. The separately submitted insights (\"Sales are good. Laptops sell the most. We should sell more.\") are generic and carry no numbers, so a mark is lost for inconsistent storytelling.",
      "evidence": [
       {
        "page": 2,
@@ -340,10 +342,10 @@
    "max_total": 20,
    "relevance": "relevant",
    "strengths": [
-    "Duplicates were removed correctly: 213 orders and an average order value of ₹54,389.67 match the cleaned data.",
-    "The monthly trend is a line chart with labelled axes and units (₹ lakh).",
-    "The product bar chart is sorted and has data labels, which makes Laptop's dominance easy to see.",
-    "The dashboard insights quote specific figures and include an action (plan stock for peaks)."
+    "Four of the five KPI cards are correct: 213 orders, ₹54,389.67 AOV, Laptop and East, which shows the duplicates were removed.",
+    "The monthly trend is shown as a line chart with titled, labelled axes.",
+    "The product bar chart is sorted and has data labels, so it is easy to read.",
+    "The insights in the dashboard quote specific figures and shares, and one ends with an action (plan stock for the peaks)."
    ],
    "confidence": "medium",
    "cross_check": {
@@ -391,14 +393,14 @@
       "expected": "East"
      }
     ],
-    "checked_at": "2026-12-19T04:13:12.775Z"
+    "checked_at": "2026-12-19T05:56:16.741Z"
    },
    "penalty_pct": 0,
    "improvements": [
-    "Fix the Total revenue card measure: it should be ₹1,15,85,000 (213 × ₹54,389.67). Check for an extra filter or wrong column.",
-    "Give the region bar chart a title (e.g. 'Revenue by region (₹ lakh)') and axis titles.",
-    "Replace the 12-slice monthly pie with a visual that adds something new, such as orders by product or revenue by region and month.",
-    "Make your written insights match the specific, numbered ones on the dashboard rather than generic statements."
+    "Fix the Total revenue card measure: it should show ₹1,15,85,000 (= 213 × ₹54,389.67). Check for a stray filter or the wrong column.",
+    "Give the region bar chart a title (e.g. 'Revenue by region (₹ lakh)') and label both axes.",
+    "Replace the 12-slice monthly pie with a bar chart, or a different view such as revenue by product per region.",
+    "Make your written insights match the specific, number-backed ones in the dashboard, not generic statements."
    ],
    "requirements": [
     {
@@ -428,6 +430,7 @@
      "evidence": [
       {
        "page": 1,
+       "quote": "213",
        "visual": "Number of orders KPI card"
       }
      ],
@@ -438,6 +441,7 @@
      "evidence": [
       {
        "page": 1,
+       "quote": "₹54,389.67",
        "visual": "Average order value KPI card"
       }
      ],
@@ -448,21 +452,29 @@
      "evidence": [
       {
        "page": 1,
+       "quote": "Laptop",
        "visual": "Top product by revenue KPI card"
-      },
-      {
-       "page": 1,
-       "visual": "Top region by revenue KPI card"
       }
      ],
-     "requirement": "KPI cards: Top product and top region by revenue"
+     "requirement": "KPI card: Top product by revenue"
     },
     {
      "status": "found",
      "evidence": [
       {
        "page": 1,
-       "visual": "Monthly revenue 2024 (₹ lakh)"
+       "quote": "East",
+       "visual": "Top region by revenue KPI card"
+      }
+     ],
+     "requirement": "KPI card: Top region by revenue"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "page": 1,
+       "visual": "Monthly revenue 2024 (₹ lakh) line chart"
       }
      ],
      "requirement": "Monthly revenue trend visual"
@@ -482,7 +494,7 @@
      "evidence": [
       {
        "page": 2,
-       "visual": "Revenue by product (₹ lakh)"
+       "visual": "Revenue by product (₹ lakh) bar chart"
       }
      ],
      "requirement": "Revenue by product visual"
@@ -492,10 +504,10 @@
      "evidence": [
       {
        "page": 2,
-       "visual": "Revenue share by month"
+       "visual": "Revenue share by month pie chart"
       }
      ],
-     "requirement": "One more visual of own choice (at least 4 total)"
+     "requirement": "At least one more visual of choice"
     },
     {
      "status": "found",
@@ -506,31 +518,19 @@
       }
      ],
      "requirement": "3 key insights backed by numbers"
-    },
-    {
-     "status": "found",
-     "evidence": [
-      {
-       "page": 1
-      },
-      {
-       "page": 2
-      }
-     ],
-     "requirement": "Export as PDF or screenshots, 1-2 pages"
     }
    ],
    "ai_confidence": "high",
-   "relevance_note": "A two-page 2024 sales dashboard with KPI cards, a monthly trend, region and product splits, and insights, as the task asks.",
+   "relevance_note": "A two-page sales dashboard of the 2024 electronics store data with KPI cards, a monthly trend, region and product splits, and an insights box, as the task asks.",
    "auto_release_ok": false,
    "penalty_applied": 0,
-   "ai_total_reported": 13,
+   "ai_total_reported": 13.5,
    "confidence_reasons": [
     "read by AI vision; not every KPI matches the values computed from the dataset"
    ],
-   "total_after_penalty": 13
+   "total_after_penalty": 13.5
   },
-  "total_ai": 13,
+  "total_ai": 13.5,
   "confidence": "medium",
   "badge": "ai_read",
   "flags": [],
@@ -551,98 +551,98 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 4436,
-  "output_tokens": 4419,
-  "cache_read_tokens": 5122,
+  "output_tokens": 4751,
+  "cache_read_tokens": 5405,
   "cache_write_tokens": 1180,
-  "cost_usd": 0.113,
-  "seconds": 36.25,
+  "cost_usd": 0.1197,
+  "seconds": 38.99,
   "fallback_used": false,
-  "offset_ms": 167094
+  "offset_ms": 138621
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 1363
+   "offset_ms": 1435
   },
   {
    "stage": "validated",
    "message": "Checks passed: PDF opens fine, 2 pages; Key insights added",
    "level": "success",
-   "offset_ms": 1395
+   "offset_ms": 1461
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 27290
+   "offset_ms": 26519
   },
   {
    "stage": "ingest_detail",
    "message": "PDF with 2 pages; insights added",
    "level": "info",
-   "offset_ms": 28051
+   "offset_ms": 27606
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 28098
+   "offset_ms": 27657
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 28122
+   "offset_ms": 27705
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 28173
+   "offset_ms": 27751
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 4 criteria",
    "level": "info",
-   "offset_ms": 130953
+   "offset_ms": 99749
   },
   {
    "stage": "crosscheck_detail",
    "message": "KPI 'Total revenue 2024' read as ₹86,26,150 on page 1 → expected 11585000 ✗",
    "level": "warning",
-   "offset_ms": 166938
+   "offset_ms": 138499
   },
   {
    "stage": "crosscheck_detail",
    "message": "KPI 'Number of orders' read as 213 on page 1 → matches expected ✓",
    "level": "success",
-   "offset_ms": 166969
+   "offset_ms": 138524
   },
   {
    "stage": "crosscheck_detail",
    "message": "KPI 'Average order value' read as ₹54,389.67 on page 1 → matches expected ✓",
    "level": "success",
-   "offset_ms": 167000
+   "offset_ms": 138547
   },
   {
    "stage": "crosscheck_detail",
    "message": "KPI 'Top product by revenue' read as Laptop on page 1 → matches expected ✓",
    "level": "success",
-   "offset_ms": 167031
+   "offset_ms": 138571
   },
   {
    "stage": "crosscheck_detail",
    "message": "KPI 'Top region by revenue' read as East on page 1 → matches expected ✓",
    "level": "success",
-   "offset_ms": 167062
+   "offset_ms": 138596
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 167186
+   "offset_ms": 138694
   }
  ],
  "files": [

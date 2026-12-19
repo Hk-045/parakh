@@ -29,7 +29,9 @@ submissionFilesRouter.get('/submissions/:id/files/:index', requireAuth, async (r
   const file = (s.file_paths as { path: string; name: string }[])[index];
   if (!file) throw new HttpError(404, 'File not found.');
   try {
-    res.json({ ...(await signedUrl(SUBMISSION_BUCKET, file.path, file.name)), name: file.name });
+    // Two short-lived links: one opens the file in the browser, one downloads it under its own name.
+    const [view, download] = await Promise.all([signedUrl(SUBMISSION_BUCKET, file.path), signedUrl(SUBMISSION_BUCKET, file.path, file.name)]);
+    res.json({ url: download.url, view_url: view.url, download_url: download.url, expires_in: download.expires_in, name: file.name });
   } catch (e) {
     console.error('[files]', (e as Error).message);
     throw new HttpError(502, "Couldn't open the file. Try again.");

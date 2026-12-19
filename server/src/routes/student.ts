@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { answerSecrets, hideAnswers } from '../lib/answer-guard.js';
 import { readFile } from 'node:fs/promises';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -497,6 +498,9 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
   const avg = avgQ.rows[0];
 
   const checks = e.checks ?? {};
+  // Before the deadline, the words never quote an expected value or spell out the SQL fix (audit P0-3a).
+  const secrets = afterDeadline ? null : answerSecrets(checks, ai.cross_check);
+  const guard = (t: string) => (secrets ? hideAnswers(t, secrets, type === 'sql') : t);
   // SQL: ✓/✗ per question and the student's own output; the expected rows only once the deadline has passed.
   const sql = checks.sql
     ? {
@@ -563,7 +567,7 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
       name: c.name,
       marks: c.marks,
       max_marks: c.max_marks,
-      reason: c.reason,
+      reason: guard(c.reason),
       evidence: c.evidence ?? [],
       adjusted: !!c.edited,
       faculty_note: c.concern_note || c.faculty_note || null,
@@ -583,9 +587,10 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
       marks_before: c.marks_before,
       marks_after: c.marks_after,
     })),
-    strengths: f.strengths ?? [],
-    improvements: f.improvements ?? [],
+    strengths: ((f.strengths ?? []) as string[]).map(guard),
+    improvements: ((f.improvements ?? []) as string[]).map(guard),
     note_to_student: f.note_to_student || null,
+    answers_hidden_until: afterDeadline ? null : deadline,
     cohort_average: avg.n >= COHORT_AVERAGE_MIN ? Math.round(avg.avg * 10) / 10 : null,
     sql,
     checks: excel ?? cross ?? stat,

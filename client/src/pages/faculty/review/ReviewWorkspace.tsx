@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Keyboard, Laptop, Send } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import { formatWhen } from '@/lib/student'
+import { formatIst, formatIstDate } from '@/lib/deadline'
 import { TYPE_LABEL, type SubmissionType } from '@/lib/assignments'
 import PageHeader from '@/components/PageHeader'
 import StatusBadge from '@/components/StatusBadge'
@@ -32,10 +33,12 @@ interface QueueItem {
   reviewed_at: string | null
   has_ai: boolean
   injection: { at: string; snippet: string } | null
+  /** "Release after the deadline": done for now, goes out at this time */
+  release_at?: string | null
   rank: number
 }
 interface Queue {
-  assignment: { id: string; title: string; submission_type: SubmissionType; total_marks: number; cohorts: { id: string; name: string }[] }
+  assignment: { id: string; title: string; submission_type: SubmissionType; total_marks: number; deadline: string; cohorts: { id: string; name: string }[] }
   left: number
   total: number
   items: QueueItem[]
@@ -49,6 +52,7 @@ const TO_REVIEW = ['ai_draft_ready', 'under_review', 'needs_manual_review', 'man
 /** The badge a queue row shows: what needs attention first. */
 function rowBadge(r: QueueItem): { label: string; tone: 'success' | 'warning' | 'error' | 'neutral' } {
   if (r.status === 'released') return { label: 'Released', tone: 'success' }
+  if (r.release_at) return { label: `Release scheduled · ${formatIstDate(r.release_at)}`, tone: 'success' }
   if (r.status === 'reviewed') return { label: 'Reviewed', tone: 'success' }
   if (r.status === 'needs_manual_review' || r.status === 'manual_review') return { label: 'Needs manual review', tone: 'error' }
   if (r.flags.some((f) => f.type === 'off_topic')) return { label: 'Off-topic · needs manual review', tone: 'warning' }
@@ -83,8 +87,8 @@ export default function ReviewWorkspace() {
   const items = useMemo(() => {
     const all = queue.data?.items ?? []
     return all.filter((r) => {
-      if (statusFilter === 'to_review' && !TO_REVIEW.includes(r.status)) return false
-      if (statusFilter === 'reviewed' && TO_REVIEW.includes(r.status)) return false
+      if (statusFilter === 'to_review' && (!TO_REVIEW.includes(r.status) || r.release_at)) return false
+      if (statusFilter === 'reviewed' && TO_REVIEW.includes(r.status) && !r.release_at) return false
       if (confFilter === 'flagged') return r.flags.some((f) => f.type !== 'partial_match') || !!r.injection
       if (confFilter !== 'all') return r.confidence === confFilter && !r.flags.length
       return true
@@ -109,7 +113,7 @@ export default function ReviewWorkspace() {
     (after: string) => {
       const all = queue.data?.items ?? []
       const i = all.findIndex((r) => r.id === after)
-      return [...all.slice(i + 1), ...all.slice(0, Math.max(i, 0))].find((r) => r.id !== after && TO_REVIEW.includes(r.status))?.id ?? null
+      return [...all.slice(i + 1), ...all.slice(0, Math.max(i, 0))].find((r) => r.id !== after && TO_REVIEW.includes(r.status) && !r.release_at)?.id ?? null
     },
     [queue.data],
   )
@@ -135,7 +139,7 @@ export default function ReviewWorkspace() {
         subtitle={queue.data ? `${a!.cohorts.map((c) => c.name).join(', ')} · ${queue.data.left} of ${queue.data.total} left` : 'Loading the queue…'}
         actions={
           <div className="hidden items-center gap-2 md:flex">
-            <BulkRelease assignmentId={assignmentId} />
+            <BulkRelease assignmentId={assignmentId} deadline={queue.data?.assignment.deadline ?? null} />
             <Button variant="outline" size="sm" onClick={() => setHelp(true)}>
               <Keyboard className="size-4" /> Shortcuts
             </Button>
@@ -149,7 +153,7 @@ export default function ReviewWorkspace() {
         <EmptyState icon={Laptop} title="Open on a laptop or tablet to review." description="The review workspace shows the student's work next to the AI draft, which needs a wider screen." />
       </div>
 
-      <div className="hidden md:block">
+      <div className="hidden md:block lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
         {queue.isPending ? (
           <div className="grid gap-4 p-6 lg:grid-cols-[240px_1fr_380px]">
             <Skeleton className="h-96" />
@@ -178,7 +182,7 @@ export default function ReviewWorkspace() {
             <EmptyState title="Nothing to review yet" description="Submissions appear here once the AI draft is ready, or when one needs manual review." action={<Button variant="outline" asChild><Link to="/faculty">Back to Today</Link></Button>} />
           </div>
         ) : (
-          <div className="flex flex-col lg:h-[calc(100vh-72px)] lg:flex-row">
+          <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row">
             <QueuePanel
               items={items}
               selected={selected}
@@ -322,23 +326,31 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
   const [conflict, setConflict] = useState<string | null>(null)
   const nonce = useRef(0)
 
-  // Load the starting marks once per load of the review data.
+  // Load the starting marks for this submission and version. While there are unsaved edits, data coming back
+  // from the server (a refetch, an autosave answer) never replaces what the faculty is typing (audit P0-2).
   const data = review.data
+  const initKey = useRef('')
+  const dirtyRef = useRef(false)
+  dirtyRef.current = dirty
   useEffect(() => {
     if (!data) return
+    const key = `${id}:${data.review.version}`
+    if (key === initKey.current && dirtyRef.current) return
+    initKey.current = key
     const init = initialMarking(data)
     setMarkingState(init.marking)
     setHasDraft(init.fromDraft)
     setDirty(false)
     setSaveState(init.fromDraft && data.draft ? `Unsaved changes restored from ${formatWhen(data.draft.updated_at)}` : '')
-  }, [data])
+  }, [data, id])
 
   const setMarking = useCallback((fn: (m: Marking) => Marking) => {
     setMarkingState((m) => (m ? fn(m) : m))
     setDirty(true)
   }, [])
 
-  // Autosave the unsaved edits (per faculty member), a second after the last change.
+  // Autosave the unsaved edits (per faculty member), 800 ms after the last change. The answer is ignored:
+  // the page keeps what was typed.
   useEffect(() => {
     if (!dirty || !marking || !data?.reviewable) return
     setSaveState('Unsaved changes')
@@ -359,7 +371,7 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
       } catch {
         setSaveState("Couldn't autosave your changes. They are still on this page.")
       }
-    }, 1000)
+    }, 800)
     return () => clearTimeout(t)
   }, [dirty, marking, data, id])
 
@@ -417,22 +429,35 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
     [data, marking, saving, qc, review, onSaved, putReview],
   )
 
+  // Before the deadline, a release asks first: feedback may hint at answers for students who haven't submitted (audit P0-3b).
+  const [early, setEarly] = useState<{ next: boolean } | null>(null)
+  const beforeDeadline = !!data && Date.now() < Date.parse(data.submission.deadline)
+
   /** Release: unsaved edits (or a manual review never saved) are saved first, then the result goes to the student. */
   const release = useCallback(
-    async (next: boolean) => {
+    async (next: boolean, when?: 'now' | 'after_deadline') => {
       if (!data || !marking || saving || !data.reviewable) return
+      if (!when && Date.now() < Date.parse(data.submission.deadline)) {
+        setEarly({ next })
+        return
+      }
       setSaving(true)
       try {
         let version = data.review.version
-        if (dirty || !data.releasable) {
+        // Unsaved edits, or a draft restored from autosave (not dirty on this page, but not saved as a review either).
+        if (dirty || hasDraft || !data.releasable) {
           const v = await putReview()
           if (v === null) return
           version = v
           setDirty(false)
           setHasDraft(false)
         }
-        await api(`/faculty/review/${id}/release`, { method: 'POST', body: JSON.stringify({ version }) })
-        toast.success(`Result released to ${data.submission.student_name}`)
+        const out = await api<{ status: string; release_at?: string }>(`/faculty/review/${id}/release`, { method: 'POST', body: JSON.stringify({ version, when: when ?? 'now' }) })
+        toast.success(
+          out.status === 'scheduled' && out.release_at
+            ? `Release scheduled for ${formatIst(out.release_at)}`
+            : `Result released to ${data.submission.student_name}`,
+        )
         await Promise.all([
           qc.invalidateQueries({ queryKey: ['review', 'queue'] }),
           qc.invalidateQueries({ queryKey: ['faculty', 'assignments'] }),
@@ -446,14 +471,15 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
         setSaving(false)
       }
     },
-    [data, marking, saving, dirty, putReview, id, qc, review, onSaved],
+    [data, marking, saving, dirty, hasDraft, putReview, id, qc, review, onSaved],
   )
 
   const discard = useCallback(async () => {
     await api(`/faculty/review/${id}/draft`, { method: 'DELETE' }).catch(() => undefined)
     setHasDraft(false)
     setDirty(false)
-    await review.refetch()
+    const fresh = await review.refetch()
+    if (fresh.data) setMarkingState(initialMarking(fresh.data).marking)
     setSaveState('Changes discarded')
   }, [id, review])
 
@@ -550,8 +576,31 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
           onRelease={(next) => void release(next)}
           onDiscard={() => void discard()}
           hasDraft={hasDraft || dirty}
+          onCancelSchedule={async () => {
+            try {
+              await api(`/faculty/review/${id}/scheduled-release`, { method: 'DELETE' })
+              toast.success('Scheduled release cancelled')
+              await Promise.all([review.refetch(), qc.invalidateQueries({ queryKey: ['review', 'queue'] })])
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : "Couldn't cancel. Try again.")
+            }
+          }}
         />
       </aside>
+      <ConfirmDialog
+        open={!!early}
+        onOpenChange={(o) => !o && setEarly(null)}
+        title="Releasing before the deadline"
+        description={
+          <>
+            The deadline is {beforeDeadline && data ? formatIst(data.submission.deadline) : 'still ahead'}. Feedback may hint at answers for students who
+            haven't submitted. Release after the deadline to keep it fair, or release now.
+          </>
+        }
+        confirmLabel="Release now"
+        onConfirm={() => release(early?.next ?? false, 'now')}
+        secondary={{ label: 'Release after the deadline', onConfirm: () => release(early?.next ?? false, 'after_deadline') }}
+      />
     </>
   )
 }
@@ -607,7 +656,8 @@ const SKIP_TEXT: Record<keyof BulkPreview['skipped'], (n: number) => string> = {
 }
 
 /** "Release all high-confidence (N)" and "Release all reviewed (N)", each behind a confirm dialog with what is skipped. */
-function BulkRelease({ assignmentId }: { assignmentId: string }) {
+function BulkRelease({ assignmentId, deadline }: { assignmentId: string; deadline: string | null }) {
+  const early = !!deadline && Date.now() < Date.parse(deadline)
   const qc = useQueryClient()
   const [open, setOpen] = useState<BulkMode | null>(null)
   const preview = (mode: BulkMode) => ({
@@ -619,15 +669,16 @@ function BulkRelease({ assignmentId }: { assignmentId: string }) {
   const sel = open === 'high_confidence' ? high.data : open === 'reviewed' ? reviewed.data : undefined
   const skipped = sel ? (Object.keys(SKIP_TEXT) as (keyof BulkPreview['skipped'])[]).filter((k) => sel.skipped[k] > 0).map((k) => SKIP_TEXT[k](sel.skipped[k])) : []
 
-  async function run() {
+  async function run(when: 'now' | 'after_deadline' = 'now') {
     if (!sel) return
     try {
       const r = await api<{ released: number; failed: number; changed_since_preview: number }>(`/faculty/review/assignments/${assignmentId}/release`, {
         method: 'POST',
-        body: JSON.stringify({ mode: sel.mode, ids: sel.ids }),
+        body: JSON.stringify({ mode: sel.mode, ids: sel.ids, when }),
       })
       const extra = r.failed + r.changed_since_preview
-      toast.success(`${r.released} ${r.released === 1 ? 'result' : 'results'} released${extra ? `. ${extra} changed in the meantime and stayed in the queue.` : ''}`)
+      const done = when === 'after_deadline' && deadline ? `scheduled for ${formatIst(deadline)}` : 'released'
+      toast.success(`${r.released} ${r.released === 1 ? 'result' : 'results'} ${done}${extra ? `. ${extra} changed in the meantime and stayed in the queue.` : ''}`)
       await Promise.all([qc.invalidateQueries({ queryKey: ['review'] }), qc.invalidateQueries({ queryKey: ['faculty', 'assignments'] })])
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't release the results. Try again.")
@@ -666,11 +717,17 @@ function BulkRelease({ assignmentId }: { assignmentId: string }) {
                   : 'Every result a faculty member saved a review for (off-topic work excepted). Each student gets their marks and feedback now, with a notification, and the concern window starts.'}
               </span>
               <span>After release, marks change only through a student concern.</span>
+              {early && deadline && (
+                <span className="rounded-lg border border-[#FDE68A] bg-[#FEF3C7] px-3 py-2 text-[#92400E]">
+                  Releasing before the deadline ({formatIst(deadline)}). Feedback may hint at answers for students who haven't submitted.
+                </span>
+              )}
             </span>
           )
         }
-        confirmLabel={sel ? `Release ${sel.count}` : 'Release'}
-        onConfirm={run}
+        confirmLabel={sel ? (early ? `Release ${sel.count} now` : `Release ${sel.count}`) : 'Release'}
+        onConfirm={() => run('now')}
+        secondary={early ? { label: 'Release after the deadline', onConfirm: () => run('after_deadline') } : undefined}
       />
     </>
   )

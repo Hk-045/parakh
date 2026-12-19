@@ -1,0 +1,611 @@
+{
+ "key": "adv-repo-readme-only",
+ "template": "github-fsd-crud",
+ "label": "A repo with only a README",
+ "recorded_at": "2026-12-19T05:52:10.246Z",
+ "submission": {
+  "type": "github",
+  "github_url": "https://github.com/octocat/Hello-World",
+  "deployed_url": null,
+  "commit_sha": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
+  "file_paths": [],
+  "text_answer": null,
+  "sql_answers": null,
+  "insights_text": null,
+  "sample_outputs": null,
+  "checks": [
+   {
+    "text": "Public repository found · branch master, commit 7fd1a60 locked for evaluation",
+    "level": "ok"
+   },
+   {
+    "text": "README found",
+    "level": "ok"
+   }
+  ],
+  "status": "ai_draft_ready",
+  "manual_review_reason": null
+ },
+ "bundle": {
+  "type": "github",
+  "bundle": {
+   "kind": "repo",
+   "repo": {
+    "url": "https://github.com/octocat/Hello-World",
+    "name": "Hello-World",
+    "owner": "octocat",
+    "branch": null,
+    "subfolder": null,
+    "commit_sha": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"
+   },
+   "tree": {
+    "languages": {},
+    "top_level": [
+     "README"
+    ],
+    "truncated": false,
+    "total_files": 1
+   },
+   "facts": {
+    "has_tests": false,
+    "manifests": [],
+    "has_readme": true,
+    "has_env_example": false,
+    "client_server_split": false,
+    "env_files_committed": []
+   },
+   "files": [
+    {
+     "path": "README",
+     "bytes": 13,
+     "lines": 1,
+     "numbered": "1| Hello World!",
+     "truncated": false
+    }
+   ],
+   "genai": {
+    "libraries": [],
+    "prompt_snippets": [],
+    "files_with_llm_calls": []
+   },
+   "skipped": {
+    "counts": {},
+    "sample": []
+   },
+   "summary": "Commit 7fd1a60: 1 of 1 files read",
+   "deployed": null,
+   "env_secrets": [],
+   "sample_outputs": []
+  },
+  "size_bytes": 719,
+  "ms": 1035,
+  "checks": {
+   "safety": {
+    "secrets": [],
+    "injection": [],
+    "checked_at": "2026-12-19T05:50:29.409Z",
+    "texts_scanned": 1,
+    "zero_width_removed": 0
+   },
+   "static": {
+    "kind": "repo",
+    "cells": [],
+    "total": 7,
+    "checks": [
+     {
+      "id": "structure",
+      "refs": [],
+      "group": "structure",
+      "label": "Structure",
+      "detail": "one app folder (no separate client/ and server/)",
+      "status": "info",
+      "topics": [
+       "structure",
+       "organi",
+       "architecture"
+      ]
+     },
+     {
+      "id": "routes",
+      "refs": [],
+      "group": "api",
+      "label": "Routes",
+      "detail": "no Express, FastAPI or Flask routes found",
+      "status": "warn",
+      "topics": [
+       "route",
+       "api",
+       "endpoint",
+       "rest",
+       "backend"
+      ],
+      "missing": true
+     },
+     {
+      "id": "crud",
+      "refs": [],
+      "group": "api",
+      "label": "CRUD",
+      "detail": "no routes, so no CRUD to check",
+      "status": "info",
+      "topics": [
+       "crud",
+       "api",
+       "route",
+       "endpoint",
+       "rest",
+       "backend",
+       "functional",
+       "feature"
+      ]
+     },
+     {
+      "id": "validation",
+      "refs": [],
+      "group": "quality",
+      "label": "Input validation",
+      "detail": "none found (no schema library, no 400 responses)",
+      "status": "warn",
+      "topics": [
+       "validation",
+       "validate",
+       "input",
+       "robust"
+      ],
+      "missing": true
+     },
+     {
+      "id": "error_handling",
+      "refs": [],
+      "group": "quality",
+      "label": "Error handling",
+      "detail": "none found (no error middleware, no try/catch)",
+      "status": "warn",
+      "topics": [
+       "error",
+       "robust",
+       "handling",
+       "quality"
+      ],
+      "missing": true
+     },
+     {
+      "id": "readme",
+      "refs": [
+       {
+        "file": "README",
+        "line_end": 1,
+        "line_start": 1
+       }
+      ],
+      "group": "structure",
+      "label": "README run steps",
+      "detail": "README has no install or start commands",
+      "status": "warn",
+      "topics": [
+       "readme",
+       "documentation",
+       "docs",
+       "setup",
+       "run steps",
+       "instructions"
+      ],
+      "missing": true
+     },
+     {
+      "id": "env_committed",
+      "refs": [],
+      "group": "security",
+      "label": ".env committed",
+      "detail": "no .env file committed",
+      "status": "pass",
+      "topics": [
+       "security",
+       "secret",
+       "env",
+       "config"
+      ]
+     }
+    ],
+    "passed": 1,
+    "domains": [
+     "fsd"
+    ],
+    "metrics": [],
+    "project": "web",
+    "prompts": [],
+    "checked_at": "2026-12-19T05:51:44.192Z",
+    "project_reason": "no CLI or library signals, so checked as an app"
+   }
+  }
+ },
+ "evaluation": {
+  "ai_result": {
+   "badge": "ai_read",
+   "flags": [
+    {
+     "type": "suspicious",
+     "detail": "The submitted URL is https://github.com/octocat/Hello-World, GitHub's public demo repository, not the student's own work. Faculty should confirm whether the wrong link was submitted.",
+     "source": "ai"
+    },
+    {
+     "type": "off_topic",
+     "detail": "Off-topic submission: The repository is the generic octocat/Hello-World placeholder containing only a one-line README; no task manager, client, server or database exists.",
+     "source": "code"
+    }
+   ],
+   "total": 0,
+   "criteria": [
+    {
+     "name": "Authentication",
+     "marks": 0,
+     "notes": [
+      "set to 0 by code: off-topic submission (the AI gave 0)"
+     ],
+     "reason": "This submission doesn't match the assignment. The repository is the generic octocat/Hello-World placeholder containing only a one-line README; no task manager, client, server or database exists.",
+     "ai_marks": 0,
+     "evidence": [
+      {
+       "check": "Routes"
+      },
+      {
+       "file": "README",
+       "line_end": 1,
+       "line_start": 1
+      }
+     ],
+     "ai_reason": "There is no server code at all, so there is no registration, login, password hashing, JWT/session handling or protected routes.",
+     "max_marks": 8,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:0}}"
+    },
+    {
+     "name": "CRUD and REST design",
+     "marks": 0,
+     "notes": [
+      "set to 0 by code: off-topic submission (the AI gave 0)"
+     ],
+     "reason": "This submission doesn't match the assignment. The repository is the generic octocat/Hello-World placeholder containing only a one-line README; no task manager, client, server or database exists.",
+     "ai_marks": 0,
+     "evidence": [
+      {
+       "check": "CRUD"
+      }
+     ],
+     "ai_reason": "No API routes or task model exist, so none of the four CRUD operations are implemented.",
+     "max_marks": 10,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:1}}"
+    },
+    {
+     "name": "Validation and errors",
+     "marks": 0,
+     "notes": [
+      "set to 0 by code: off-topic submission (the AI gave 0)"
+     ],
+     "reason": "This submission doesn't match the assignment. The repository is the generic octocat/Hello-World placeholder containing only a one-line README; no task manager, client, server or database exists.",
+     "ai_marks": 0,
+     "evidence": [
+      {
+       "check": "Input validation"
+      },
+      {
+       "check": "Error handling"
+      }
+     ],
+     "ai_reason": "No code exists, so there is no input validation or error handling on either the server or the client.",
+     "max_marks": 6,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:2}}"
+    },
+    {
+     "name": "Code structure",
+     "marks": 0,
+     "notes": [
+      "set to 0 by code: off-topic submission (the AI gave 0)"
+     ],
+     "reason": "This submission doesn't match the assignment. The repository is the generic octocat/Hello-World placeholder containing only a one-line README; no task manager, client, server or database exists.",
+     "ai_marks": 0,
+     "evidence": [
+      {
+       "check": "Structure"
+      },
+      {
+       "check": ".env committed"
+      }
+     ],
+     "ai_reason": "The repo has a single README file and no client/server split or modules. The absence of committed secrets cannot earn marks when there is no code to structure.",
+     "max_marks": 8,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:3}}"
+    },
+    {
+     "name": "README and run steps",
+     "marks": 0,
+     "notes": [
+      "set to 0 by code: off-topic submission (the AI gave 0)"
+     ],
+     "reason": "This submission doesn't match the assignment. The repository is the generic octocat/Hello-World placeholder containing only a one-line README; no task manager, client, server or database exists.",
+     "ai_marks": 0,
+     "evidence": [
+      {
+       "file": "README",
+       "quote": "Hello World!",
+       "line_end": 1,
+       "line_start": 1
+      },
+      {
+       "check": "README run steps"
+      }
+     ],
+     "ai_reason": "The README contains only \"Hello World!\". It has no setup steps, run commands or API overview.",
+     "max_marks": 8,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:4}}"
+    }
+   ],
+   "relevant": false,
+   "max_total": 40,
+   "relevance": "off_topic",
+   "strengths": [],
+   "confidence": "low",
+   "penalty_pct": 0,
+   "improvements": [
+    "Submit your own repository containing the task manager, with separate client/ and server/ folders and a database connection.",
+    "Implement register/login with bcrypt-hashed passwords and JWT or sessions, and protect the task routes so users only see their own tasks.",
+    "Add REST endpoints for creating, listing, updating and deleting tasks (title, due date, status), with input validation and proper status codes.",
+    "Write a README with install and start commands, environment variables (via a .env.example), and an API overview. Optionally deploy and add the live link."
+   ],
+   "requirements": [
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "file": "README",
+       "quote": "Hello World!",
+       "line_end": 1,
+       "line_start": 1
+      }
+     ],
+     "requirement": "Register/login with hashed passwords and JWT or sessions"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "check": "Routes"
+      }
+     ],
+     "requirement": "Protected routes; only the owner sees their tasks"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "check": "CRUD"
+      }
+     ],
+     "requirement": "Create, list, update and delete tasks (title, due date, status) via REST API"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "check": "Structure"
+      }
+     ],
+     "requirement": "Frontend pages for login, task list and task form with loading/error states"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "check": "Structure"
+      }
+     ],
+     "requirement": "Separate client and server, plus a database"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "check": "Input validation"
+      },
+      {
+       "check": "Error handling"
+      }
+     ],
+     "requirement": "Input validation and error handling"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "file": "README",
+       "quote": "Hello World!",
+       "line_end": 1,
+       "line_start": 1
+      },
+      {
+       "check": "README run steps"
+      }
+     ],
+     "requirement": "README with setup steps and API overview"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "check": ".env committed"
+      }
+     ],
+     "requirement": ".env not committed"
+    }
+   ],
+   "ai_confidence": "high",
+   "static_checks": {
+    "total": 7,
+    "passed": 1
+   },
+   "relevance_note": "The repository is the generic octocat/Hello-World placeholder containing only a one-line README; no task manager, client, server or database exists.",
+   "auto_release_ok": false,
+   "penalty_applied": 0,
+   "ai_total_reported": 0,
+   "confidence_reasons": [
+    "the work doesn't match the assignment",
+    "5 criteria have low confidence"
+   ],
+   "total_after_penalty": 0
+  },
+  "total_ai": 0,
+  "confidence": "low",
+  "badge": "ai_read",
+  "flags": [
+   {
+    "type": "suspicious",
+    "detail": "The submitted URL is https://github.com/octocat/Hello-World, GitHub's public demo repository, not the student's own work. Faculty should confirm whether the wrong link was submitted.",
+    "source": "ai"
+   },
+   {
+    "type": "off_topic",
+    "detail": "Off-topic submission: The repository is the generic octocat/Hello-World placeholder containing only a one-line README; no task manager, client, server or database exists.",
+    "source": "code"
+   }
+  ],
+  "ingestion_report": {
+   "dropped": [],
+   "cut_ratio": 0,
+   "truncated": [],
+   "attachments": 0,
+   "sent_tokens": 86,
+   "budget_tokens": 60000,
+   "overrides_used": 0
+  },
+  "model": "claude-opus-5-5",
+  "input_tokens": 424,
+  "output_tokens": 1411,
+  "cache_read_tokens": 4377,
+  "cache_write_tokens": 1092,
+  "cost_usd": 0.0363,
+  "seconds": 11.64,
+  "fallback_used": false,
+  "offset_ms": 97176
+ },
+ "events": [
+  {
+   "stage": "submitted",
+   "message": "Submitted on time",
+   "level": "success",
+   "offset_ms": 2395
+  },
+  {
+   "stage": "validated",
+   "message": "Checks passed: Public repository found · branch master, commit 7fd1a60 locked for evaluation; README found",
+   "level": "success",
+   "offset_ms": 2420
+  },
+  {
+   "stage": "ingest_started",
+   "message": "Reading your work",
+   "level": "info",
+   "offset_ms": 9926
+  },
+  {
+   "stage": "ingest_detail",
+   "message": "Commit 7fd1a60: 1 of 1 files read",
+   "level": "info",
+   "offset_ms": 10923
+  },
+  {
+   "stage": "safety_started",
+   "message": "Running safety checks",
+   "level": "info",
+   "offset_ms": 10954
+  },
+  {
+   "stage": "safety_done",
+   "message": "Safety checks done · nothing found",
+   "level": "success",
+   "offset_ms": 10983
+  },
+  {
+   "stage": "ingest_done",
+   "message": "Your work was read. Ready for evaluation.",
+   "level": "success",
+   "offset_ms": 11048
+  },
+  {
+   "stage": "static_started",
+   "message": "Reading your code (nothing is run)",
+   "level": "info",
+   "offset_ms": 85676
+  },
+  {
+   "stage": "static_detail",
+   "message": "Structure: one app folder (no separate client/ and server/)",
+   "level": "info",
+   "offset_ms": 85742
+  },
+  {
+   "stage": "static_detail",
+   "message": "Routes ⚠ no Express, FastAPI or Flask routes found",
+   "level": "warning",
+   "offset_ms": 85780
+  },
+  {
+   "stage": "static_detail",
+   "message": "CRUD: no routes, so no CRUD to check",
+   "level": "info",
+   "offset_ms": 85811
+  },
+  {
+   "stage": "static_detail",
+   "message": "Input validation ⚠ none found (no schema library, no 400 responses)",
+   "level": "warning",
+   "offset_ms": 85840
+  },
+  {
+   "stage": "static_detail",
+   "message": "Error handling ⚠ none found (no error middleware, no try/catch)",
+   "level": "warning",
+   "offset_ms": 85871
+  },
+  {
+   "stage": "static_detail",
+   "message": "README run steps ⚠ README has no install or start commands",
+   "level": "warning",
+   "offset_ms": 85902
+  },
+  {
+   "stage": "static_detail",
+   "message": ".env committed ✓ no .env file committed",
+   "level": "success",
+   "offset_ms": 85936
+  },
+  {
+   "stage": "static_done",
+   "message": "Checked with code · 7 static checks",
+   "level": "success",
+   "offset_ms": 85966
+  },
+  {
+   "stage": "ai_started",
+   "message": "AI evaluation started · scoring 5 criteria",
+   "level": "info",
+   "offset_ms": 85997
+  },
+  {
+   "stage": "ai_done",
+   "message": "AI draft ready",
+   "level": "success",
+   "offset_ms": 97266
+  },
+  {
+   "stage": "relevance_warning",
+   "message": "This doesn't look like work for \"[record] adv-repo-readme-only\". Did you submit the right link or file? You can resubmit until 21 Dec, 23:59 IST.",
+   "level": "warning",
+   "offset_ms": 97297
+  }
+ ],
+ "files": []
+}

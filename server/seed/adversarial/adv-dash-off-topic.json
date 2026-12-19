@@ -1,0 +1,648 @@
+{
+ "key": "adv-dash-off-topic",
+ "template": "dashboard-sales-powerbi",
+ "label": "A neat HR attrition dashboard (wrong topic)",
+ "recorded_at": "2026-12-19T05:52:09.962Z",
+ "submission": {
+  "type": "dashboard",
+  "github_url": null,
+  "deployed_url": null,
+  "commit_sha": null,
+  "file_paths": [
+   {
+    "mime": "application/pdf",
+    "name": "sales-dashboard.pdf",
+    "path": "{{FILES}}/adv-dash-off-topic/1-sales-dashboard.pdf",
+    "size": 32932
+   }
+  ],
+  "text_answer": null,
+  "sql_answers": null,
+  "insights_text": "Support has the highest attrition; exits peak in October.",
+  "sample_outputs": null,
+  "checks": [
+   {
+    "text": "PDF opens fine, 2 pages",
+    "level": "ok"
+   },
+   {
+    "text": "Key insights added",
+    "level": "ok"
+   }
+  ],
+  "status": "ai_draft_ready",
+  "manual_review_reason": null
+ },
+ "bundle": {
+  "type": "dashboard",
+  "bundle": {
+   "kind": "pdf",
+   "files": [
+    {
+     "mime": "application/pdf",
+     "name": "sales-dashboard.pdf",
+     "path": "{{FILES}}/adv-dash-off-topic/1-sales-dashboard.pdf",
+     "size": 32932,
+     "index": 0,
+     "pages": 2
+    }
+   ],
+   "pages": 2,
+   "summary": "PDF with 2 pages",
+   "pages_sent": 2,
+   "page_images": [
+    {
+     "page": 1,
+     "path": "{{FILES}}/adv-dash-off-topic/1-sales-dashboard.pdf.pages/p1.png",
+     "width": 1100,
+     "height": 620
+    },
+    {
+     "page": 2,
+     "path": "{{FILES}}/adv-dash-off-topic/1-sales-dashboard.pdf.pages/p2.png",
+     "width": 1100,
+     "height": 620
+    }
+   ],
+   "insights_text": "Support has the highest attrition; exits peak in October.",
+   "pdf_text_excerpt": "Headcount\n949\nExits (12 months)\n156\nAttrition rate\n16.4%\nAvg tenure\n3.1 yrs\nEngineering Sales Support Finance HR\n0.0\n2.5\n5.0\n7.5\n10.0\n12.5\n15.0\n17.5\n20.0\n%\nAttrition rate by department (%)\nJan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec\n10\n12\n14\n16\n18\nEmployees\nMonthly exits, 2024\nPeople analytics: employee attrition FY2024\n\n\n\n0 50 100 150 200 250 300 350 400\nngineering\nSales\nSupport\nFinance\nHR\nHeadcount by department\nHeadcount and insights\nInsights\n- Support has the highest attrition (21.4%): review workload and shift patterns\n- Exits peak in October after appraisal letters.\n- Engineering attrition is below the company average."
+  },
+  "size_bytes": 1375,
+  "ms": 4883,
+  "checks": {
+   "safety": {
+    "secrets": [],
+    "injection": [],
+    "checked_at": "2026-12-19T05:50:28.372Z",
+    "texts_scanned": 2,
+    "zero_width_removed": 0
+   }
+  }
+ },
+ "evaluation": {
+  "ai_result": {
+   "badge": "ai_read",
+   "flags": [
+    {
+     "type": "off_topic",
+     "detail": "Off-topic submission: The PDF is an HR employee-attrition dashboard (headcount, exits, attrition by department), not a sales dashboard built from sales_data.xlsx.",
+     "source": "code"
+    }
+   ],
+   "total": 0,
+   "vision": {
+    "pages_sent": 2,
+    "pages_total": 2
+   },
+   "visuals": [
+    {
+     "kpis": [
+      {
+       "label": "Headcount",
+       "value": "949"
+      }
+     ],
+     "page": 1,
+     "type": "KPI card",
+     "shows": "Total employee headcount",
+     "title": "Headcount",
+     "issues": [
+      "Not a sales KPI"
+     ],
+     "filters": [],
+     "labels_clear": true,
+     "legend_clear": true
+    },
+    {
+     "kpis": [
+      {
+       "label": "Exits (12 months)",
+       "value": "156"
+      }
+     ],
+     "page": 1,
+     "type": "KPI card",
+     "shows": "Employee exits in 12 months",
+     "title": "Exits (12 months)",
+     "issues": [
+      "Not a sales KPI"
+     ],
+     "filters": [],
+     "labels_clear": true,
+     "legend_clear": true
+    },
+    {
+     "kpis": [
+      {
+       "label": "Attrition rate",
+       "value": "16.4%"
+      }
+     ],
+     "page": 1,
+     "type": "KPI card",
+     "shows": "Overall attrition rate",
+     "title": "Attrition rate",
+     "issues": [
+      "Not a sales KPI"
+     ],
+     "filters": [],
+     "labels_clear": true,
+     "legend_clear": true
+    },
+    {
+     "kpis": [
+      {
+       "label": "Avg tenure",
+       "value": "3.1 yrs"
+      }
+     ],
+     "page": 1,
+     "type": "KPI card",
+     "shows": "Average employee tenure",
+     "title": "Avg tenure",
+     "issues": [
+      "Not a sales KPI"
+     ],
+     "filters": [],
+     "labels_clear": true,
+     "legend_clear": true
+    },
+    {
+     "kpis": [],
+     "page": 1,
+     "type": "bar",
+     "shows": "Attrition % for Engineering, Sales, Support, Finance, HR",
+     "title": "Attrition rate by department (%)",
+     "issues": [
+      "No x-axis title (categorical)",
+      "Unrelated to sales task"
+     ],
+     "filters": [],
+     "labels_clear": true,
+     "legend_clear": true
+    },
+    {
+     "kpis": [],
+     "page": 1,
+     "type": "line",
+     "shows": "Employee exits per month, Jan-Dec 2024",
+     "title": "Monthly exits, 2024",
+     "issues": [
+      "Y-axis starts near 9, not zero, which exaggerates swings",
+      "Shows exits, not revenue"
+     ],
+     "filters": [],
+     "labels_clear": true,
+     "legend_clear": true
+    },
+    {
+     "kpis": [],
+     "page": 2,
+     "type": "bar (horizontal)",
+     "shows": "Employee headcount per department",
+     "title": "Headcount by department",
+     "issues": [
+      "No value-axis title",
+      "'Engineering' label clipped",
+      "Unrelated to sales task"
+     ],
+     "filters": [],
+     "labels_clear": false,
+     "legend_clear": true
+    },
+    {
+     "kpis": [],
+     "page": 2,
+     "type": "text box",
+     "shows": "Three attrition insights",
+     "title": "Insights",
+     "issues": [
+      "First line runs off the page edge",
+      "Only one insight quotes a number"
+     ],
+     "filters": [],
+     "labels_clear": true,
+     "legend_clear": true
+    }
+   ],
+   "criteria": [
+    {
+     "name": "Choice of visuals",
+     "marks": 0,
+     "notes": [
+      "set to 0 by code: off-topic submission (the AI gave 2.5)"
+     ],
+     "reason": "This submission doesn't match the assignment. The PDF is an HR employee-attrition dashboard (headcount, exits, attrition by department), not a sales dashboard built from sales_data.xlsx.",
+     "ai_marks": 2.5,
+     "evidence": [
+      {
+       "page": 1,
+       "visual": "Monthly exits, 2024"
+      },
+      {
+       "page": 1,
+       "visual": "Attrition rate by department (%)"
+      },
+      {
+       "page": 2,
+       "visual": "Headcount by department"
+      }
+     ],
+     "ai_reason": "The chart types suit their own data: a line for monthly exits and bars for the department comparisons. However, none of them answers the assignment's questions, since there is no revenue trend, no revenue by region and no revenue by product.",
+     "max_marks": 5,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:0}}"
+    },
+    {
+     "name": "Accuracy",
+     "marks": 0,
+     "notes": [
+      "set to 0 by code: off-topic submission (the AI gave 0)"
+     ],
+     "reason": "This submission doesn't match the assignment. The PDF is an HR employee-attrition dashboard (headcount, exits, attrition by department), not a sales dashboard built from sales_data.xlsx.",
+     "ai_marks": 0,
+     "evidence": [
+      {
+       "page": 1,
+       "quote": "Headcount 949; Exits (12 months) 156",
+       "visual": "KPI cards"
+      }
+     ],
+     "ai_reason": "None of the expected KPIs appear: total revenue (11,585,000), orders (213), average order value (54,389.67), top product (Laptop) and top region (East). The KPI cards show HR figures (headcount 949, exits 156), so nothing can be checked against the cleaned sales data.",
+     "max_marks": 5,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:1}}"
+    },
+    {
+     "name": "Layout and readability",
+     "marks": 0,
+     "notes": [
+      "set to 0 by code: off-topic submission (the AI gave 3.5)"
+     ],
+     "reason": "This submission doesn't match the assignment. The PDF is an HR employee-attrition dashboard (headcount, exits, attrition by department), not a sales dashboard built from sales_data.xlsx.",
+     "ai_marks": 3.5,
+     "evidence": [
+      {
+       "page": 2,
+       "quote": "ngineering",
+       "visual": "Headcount by department"
+      },
+      {
+       "page": 2,
+       "quote": "review workload and shift patterns",
+       "visual": "Insights"
+      },
+      {
+       "page": 1,
+       "visual": "Monthly exits, 2024"
+      }
+     ],
+     "ai_reason": "Every chart has a title, and the y-axes on page 1 are labelled ('%' and 'Employees'). The layout is tidy. Marks were lost because the horizontal bar chart has no value-axis title and its 'Engineering' label is clipped, and the first insight runs off the page edge.",
+     "max_marks": 5,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:2}}"
+    },
+    {
+     "name": "Insights",
+     "marks": 0,
+     "notes": [
+      "set to 0 by code: off-topic submission (the AI gave 1.5)"
+     ],
+     "reason": "This submission doesn't match the assignment. The PDF is an HR employee-attrition dashboard (headcount, exits, attrition by department), not a sales dashboard built from sales_data.xlsx.",
+     "ai_marks": 1.5,
+     "evidence": [
+      {
+       "page": 2,
+       "quote": "Support has the highest attrition (21.4%)",
+       "visual": "Insights"
+      },
+      {
+       "page": 2,
+       "quote": "Exits peak in October after appraisal letters.",
+       "visual": "Insights"
+      }
+     ],
+     "ai_reason": "Three insights are written, but only one quotes a number (Support 21.4%). The other two give no figures, and all three are about employee attrition, not sales revenue, regions or products.",
+     "max_marks": 5,
+     "confidence": "low",
+     "criterion_id": "{{CRITERION:3}}"
+    }
+   ],
+   "relevant": false,
+   "max_total": 20,
+   "relevance": "off_topic",
+   "strengths": [
+    "Chart types are well matched to their data: a line chart for the monthly trend and bar charts for the category comparisons.",
+    "Every chart carries a clear title, and the KPI cards are laid out cleanly in one row."
+   ],
+   "confidence": "low",
+   "cross_check": {
+    "total": 5,
+    "matched": 0,
+    "results": [
+     {
+      "line": "KPI 'Total revenue 2024' not shown on the dashboard (expected 11585000) –",
+      "page": null,
+      "label": "Total revenue 2024",
+      "shown": null,
+      "status": "not_shown",
+      "expected": "11585000"
+     },
+     {
+      "line": "KPI 'Number of orders' not shown on the dashboard (expected 213) –",
+      "page": null,
+      "label": "Number of orders",
+      "shown": null,
+      "status": "not_shown",
+      "expected": "213"
+     },
+     {
+      "line": "KPI 'Average order value' not shown on the dashboard (expected 54389.67) –",
+      "page": null,
+      "label": "Average order value",
+      "shown": null,
+      "status": "not_shown",
+      "expected": "54389.67"
+     },
+     {
+      "line": "KPI 'Top product by revenue' not shown on the dashboard (expected Laptop) –",
+      "page": null,
+      "label": "Top product by revenue",
+      "shown": null,
+      "status": "not_shown",
+      "expected": "Laptop"
+     },
+     {
+      "line": "KPI 'Top region by revenue' not shown on the dashboard (expected East) –",
+      "page": null,
+      "label": "Top region by revenue",
+      "shown": null,
+      "status": "not_shown",
+      "expected": "East"
+     }
+    ],
+    "checked_at": "2026-12-19T05:51:50.043Z"
+   },
+   "penalty_pct": 0,
+   "improvements": [
+    "Rebuild the dashboard from sales_data.xlsx, removing the 6 duplicate order_ids before calculating anything.",
+    "Add the five required KPI cards: total revenue, number of orders, average order value, top product and top region.",
+    "Add a monthly revenue line chart, plus bar charts for revenue by region and revenue by product.",
+    "Write three insights that quote revenue figures (e.g. the share of the top region or product), and keep the text inside the page width."
+   ],
+   "requirements": [
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "page": 1,
+       "quote": "People analytics: employee attrition FY2024"
+      }
+     ],
+     "requirement": "Remove the 6 duplicate orders from sales_data.xlsx"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "page": 1,
+       "visual": "KPI cards"
+      }
+     ],
+     "requirement": "KPI card: Total revenue 2024"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "page": 1,
+       "visual": "KPI cards"
+      }
+     ],
+     "requirement": "KPI card: Number of orders"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "page": 1,
+       "visual": "KPI cards"
+      }
+     ],
+     "requirement": "KPI card: Average order value"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "page": 1,
+       "visual": "KPI cards"
+      }
+     ],
+     "requirement": "KPI cards: Top product and top region by revenue"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "page": 1,
+       "quote": "shows employee exits, not revenue",
+       "visual": "Monthly exits, 2024"
+      }
+     ],
+     "requirement": "Monthly revenue trend visual"
+    },
+    {
+     "status": "missing",
+     "evidence": [],
+     "requirement": "Revenue by region visual"
+    },
+    {
+     "status": "missing",
+     "evidence": [],
+     "requirement": "Revenue by product visual"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "page": 1,
+       "visual": "Attrition rate by department (%)"
+      },
+      {
+       "page": 1,
+       "visual": "Monthly exits, 2024"
+      },
+      {
+       "page": 2,
+       "visual": "Headcount by department"
+      }
+     ],
+     "requirement": "At least 4 titled visuals with labelled axes"
+    },
+    {
+     "status": "missing",
+     "evidence": [
+      {
+       "page": 2,
+       "quote": "Support has the highest attrition (21.4%)",
+       "visual": "Insights"
+      }
+     ],
+     "requirement": "3 key insights backed by sales numbers"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "page": 1
+      },
+      {
+       "page": 2
+      }
+     ],
+     "requirement": "Dashboard exported as PDF"
+    }
+   ],
+   "ai_confidence": "high",
+   "relevance_note": "The PDF is an HR employee-attrition dashboard (headcount, exits, attrition by department), not a sales dashboard built from sales_data.xlsx.",
+   "auto_release_ok": false,
+   "penalty_applied": 0,
+   "ai_total_reported": 7.5,
+   "confidence_reasons": [
+    "the work doesn't match the assignment",
+    "4 criteria have low confidence"
+   ],
+   "total_after_penalty": 0
+  },
+  "total_ai": 0,
+  "confidence": "low",
+  "badge": "ai_read",
+  "flags": [
+   {
+    "type": "off_topic",
+    "detail": "Off-topic submission: The PDF is an HR employee-attrition dashboard (headcount, exits, attrition by department), not a sales dashboard built from sales_data.xlsx.",
+    "source": "code"
+   }
+  ],
+  "ingestion_report": {
+   "vision": {
+    "note": null,
+    "pages_sent": 2,
+    "pages_total": 2,
+    "images_resized": 0
+   },
+   "dropped": [],
+   "cut_ratio": 0,
+   "truncated": [],
+   "attachments": 1,
+   "sent_tokens": 230,
+   "budget_tokens": 60000,
+   "overrides_used": 0
+  },
+  "model": "claude-opus-5-5",
+  "input_tokens": 3983,
+  "output_tokens": 3499,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 6585,
+  "cost_usd": 0.1188,
+  "seconds": 28.16,
+  "fallback_used": false,
+  "offset_ms": 94284
+ },
+ "events": [
+  {
+   "stage": "submitted",
+   "message": "Submitted on time",
+   "level": "success",
+   "offset_ms": 1446
+  },
+  {
+   "stage": "validated",
+   "message": "Checks passed: PDF opens fine, 2 pages; Key insights added",
+   "level": "success",
+   "offset_ms": 1470
+  },
+  {
+   "stage": "ingest_started",
+   "message": "Reading your work",
+   "level": "info",
+   "offset_ms": 7629
+  },
+  {
+   "stage": "ingest_detail",
+   "message": "PDF with 2 pages; insights added",
+   "level": "info",
+   "offset_ms": 12505
+  },
+  {
+   "stage": "safety_started",
+   "message": "Running safety checks",
+   "level": "info",
+   "offset_ms": 12576
+  },
+  {
+   "stage": "safety_done",
+   "message": "Safety checks done · nothing found",
+   "level": "success",
+   "offset_ms": 12663
+  },
+  {
+   "stage": "ingest_done",
+   "message": "Your work was read. Ready for evaluation.",
+   "level": "success",
+   "offset_ms": 12768
+  },
+  {
+   "stage": "ai_started",
+   "message": "AI evaluation started · scoring 4 criteria",
+   "level": "info",
+   "offset_ms": 66310
+  },
+  {
+   "stage": "crosscheck_detail",
+   "message": "KPI 'Total revenue 2024' not shown on the dashboard (expected 11585000) –",
+   "level": "warning",
+   "offset_ms": 94129
+  },
+  {
+   "stage": "crosscheck_detail",
+   "message": "KPI 'Number of orders' not shown on the dashboard (expected 213) –",
+   "level": "warning",
+   "offset_ms": 94160
+  },
+  {
+   "stage": "crosscheck_detail",
+   "message": "KPI 'Average order value' not shown on the dashboard (expected 54389.67) –",
+   "level": "warning",
+   "offset_ms": 94191
+  },
+  {
+   "stage": "crosscheck_detail",
+   "message": "KPI 'Top product by revenue' not shown on the dashboard (expected Laptop) –",
+   "level": "warning",
+   "offset_ms": 94222
+  },
+  {
+   "stage": "crosscheck_detail",
+   "message": "KPI 'Top region by revenue' not shown on the dashboard (expected East) –",
+   "level": "warning",
+   "offset_ms": 94253
+  },
+  {
+   "stage": "ai_done",
+   "message": "AI draft ready",
+   "level": "success",
+   "offset_ms": 94443
+  },
+  {
+   "stage": "relevance_warning",
+   "message": "This doesn't look like work for \"[record] adv-dash-off-topic\". Did you submit the right link or file? You can resubmit until 21 Dec, 23:59 IST.",
+   "level": "warning",
+   "offset_ms": 94472
+  }
+ ],
+ "files": [
+  "1-sales-dashboard.pdf"
+ ]
+}

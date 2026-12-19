@@ -137,8 +137,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </SheetContent>
       </Sheet>
 
-      <div className={cn('md:pl-16', fullBleed ? '2xl:pl-60' : 'lg:pl-60')}>
-        <header className="flex min-h-[72px] items-center gap-3 border-b bg-card px-4 py-3 md:px-6 lg:px-10">
+      {/* Workspace on a laptop: exactly one screen tall (header + columns), whatever the header's height; only the columns scroll. */}
+      <div className={cn('md:pl-16', fullBleed ? '2xl:pl-60 lg:flex lg:h-dvh lg:flex-col' : 'lg:pl-60')}>
+        <header className="flex min-h-[72px] shrink-0 items-center gap-3 border-b bg-card px-4 py-3 md:px-6 lg:px-10">
           <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open navigation" onClick={() => setMobileOpen(true)}>
             <Menu className="size-5" />
           </Button>
@@ -147,7 +148,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           <PersonaSwitcher />
         </header>
         <HeaderSlotContext.Provider value={slot}>
-          <main className={fullBleed ? '' : 'max-w-[1360px] px-4 py-6 md:px-6 lg:px-10 lg:py-9'}>{children}</main>
+          <main className={fullBleed ? 'lg:flex lg:min-h-0 lg:flex-1 lg:flex-col' : 'max-w-[1360px] px-4 py-6 md:px-6 lg:px-10 lg:py-9'}>{children}</main>
         </HeaderSlotContext.Provider>
       </div>
     </div>

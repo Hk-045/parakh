@@ -14,6 +14,7 @@ import { analyticsRouter } from './routes/analytics.js';
 import { timing } from './lib/timing.js';
 import { warmPool } from './lib/db.js';
 import { evaluateHandler, ingestHandler, startWorker } from './jobs/worker.js';
+import { releaseDue } from './routes/review.js';
 
 const app = express();
 
@@ -87,6 +88,8 @@ app.listen(env.PORT, () => {
   if (env.WORKER_ENABLED) {
     console.log(`Worker: on (queue "${env.JOB_QUEUE}")`);
     startWorker({ handlers: { ingest: ingestHandler, evaluate: evaluateHandler }, pollMs: 2000, concurrency: 2 });
+    // "Release after the deadline": every minute, release what is due (the same release a faculty member does).
+    setInterval(() => void releaseDue().catch((e) => console.warn('[release] scheduler:', (e as Error).message)), 60_000).unref();
   } else {
     console.log('Worker: off (set WORKER_ENABLED=true to process jobs here)');
   }

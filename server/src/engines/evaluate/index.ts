@@ -14,6 +14,7 @@ import { checkSqlAnswers, eventLine, type SqlCheckReport } from '../sql/compare.
 import { checkWorkbook, excelEventLine, excelFacts, type ExcelCheckReport } from '../excel/checks.js';
 import { runStaticChecks, staticEventLine, staticFacts, type StaticReport } from '../static/index.js';
 import { safetyFacts, type SafetyReport } from '../../safety/index.js';
+import { formatIst } from '../../lib/time.js';
 
 /**
  * The evaluation job (CLAUDE.md §9): one AI call per submission, then code checks on the answer.
@@ -56,13 +57,14 @@ const SYSTEM_RULES = `You are an experienced, fair teaching assistant at an Indi
 How to mark
 - First decide relevance against the problem statement: "relevant" (it attempts this task), "partial" (it attempts this task, but large parts belong to a different task or the core feature is replaced by something else), or "off_topic" (a different project or task, empty, or a placeholder). Generic qualities (a README, folder structure, no committed secrets) never make off-topic work relevant. Write one plain line in relevance_note saying why. Mark every criterion as usual either way; code decides what off-topic work earns.
 - requirements: list the features or deliverables the problem statement requires (one short line each, at most 12), each found or missing in the work, citing where it is (or what you looked at) when found.
-- One mistake, one deduction: if one root cause affects more than one criterion, deduct it under the criterion it belongs to most. In another criterion, deduct for it only if that criterion's description explicitly covers it, and then say "same root cause as <criterion>". Never take marks twice for the same thing without saying so.
+- One mistake, one deduction: before writing reasons, decide which ONE criterion owns each mistake (the one whose description covers it most directly; for SQL, a wrong result belongs to the output criterion and a wrong join or filter to the method criterion only when the output criterion does not already take it). In any other criterion, deduct for the same mistake only if that criterion's description explicitly covers it, and then its reason must contain the words "same root cause as <criterion name>". Never take marks twice for the same thing without saying so.
 - Mark every rubric criterion exactly once, using its criterion_id. Use the levels as anchors; half marks are fine. Never exceed max_marks.
 - "Verified facts" were produced by code (queries actually run, formulas inspected, cells executed). Treat them as ground truth: never contradict them. Where there are none, judge from the work itself.
 - SQL facts: a question whose output matches the expected output is correct, so it earns full credit in the correctness criterion. A question whose output differs, errors or is empty cannot earn full credit there: explain the likely mistake (e.g. a missing date filter, a wrong join key) and cite the question. A dialect error means the query uses syntax SQLite does not run: judge its logic and give partial credit if it is right. Other criteria (readability, structure) are judged on the query text as usual.
 - Excel facts: a value check marked ✓ (found, from a formula) means that calculation is right: full credit for that part. A value check marked ✗ (wrong or not found) cannot get full credit: say which number is wrong and the likely cause (e.g. a region left out of a SUM), citing the cell. ⚠ typed numbers lose some credit where the rubric asks for formulas. Use the chart facts (title, axis titles) for chart criteria. If values were not available, judge the formulas themselves; that is not the student's fault.
 - Dashboards (PDF export or screenshots, read with vision; code cannot verify them): first list every visual in "visuals": page, type (bar, line, pie, KPI card, table, map, slicer...), title exactly as shown ("" if it has none), what it shows, whether axis labels and the legend are clear, filters or slicers shown, the KPI numbers it displays, and issues (e.g. no title, unlabelled axes, a pie with too many slices, a misleading scale). Then fill "kpi_readings": one entry per expected-value label in the assignment, with the value copied exactly as the dashboard displays it (e.g. "₹1,15,85,000" or "₹1.16 Cr") and its page; use shown_as "" and page 0 when the dashboard does not show it. Copy what is displayed, never the expected value. Judge accuracy against the expected values: a KPI that differs cannot get full accuracy credit; say which one and by how much. The student's written insights are part of the storytelling.
 - Static checks (repos, code, notebooks): code READ the work but did not run it, so these are heuristics, not ground truth. Use them as strong hints and check them against the code you see. You may disagree with one (e.g. validation exists in a form the check missed), but then say so in the reason. A check marked ✗ or ⚠ "missing" normally costs marks in the related criterion; full marks there need a reason. A notebook traceback, data leakage (a scaler or model fitted before the split or on all the data) or cells run out of order must be mentioned in the related criterion. Prompts listed under "Prompts found" are part of the work: judge their design where the rubric asks.
+- Notebooks: saved outputs are the only proof that code works. If cells were never run, results, metrics, plots and conclusions that rest on them earn at most half credit, and numbers typed into markdown or comments earn none (code caps these criteria). If cells ran out of order, the saved outputs may not come from the code as written: say so in the criterion that relies on those cells and deduct at least half a mark there. A cell with a traceback produced nothing: work that depends on its output is missing.
 - Your knowledge has a cutoff. Never mark a model ID, API name, library, function or version as invalid or non-existent just because you don't recognise it: newer ones exist. Deduct only for problems the submission itself shows (an error, a traceback, wrong output, missing code).
 - Deployment: follow the assignment's deployment line. When deployment is optional, a missing deployed URL is not a flag, does not lower confidence and costs no marks; you may suggest deploying once in improvements.
 - reason: 1-3 plain sentences for the student: what earned marks and what lost them. No praise words without a concrete point.
@@ -281,7 +283,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     try {
       staticCheck = runStaticChecks(s.type, s.bundle, a.domain);
       if (staticCheck) {
-        await event(s.id, 'static_started', s.type === 'notebook' ? 'Reading your notebook with code (nothing is run)' : 'Reading your code with code (nothing is run)');
+        await event(s.id, 'static_started', s.type === 'notebook' ? 'Reading your notebook (nothing is run)' : 'Reading your code (nothing is run)');
         await pool.query(`update public.evidence_bundles set checks = coalesce(checks, '{}'::jsonb) || jsonb_build_object('static', $2::jsonb) where submission_id = $1`, [s.id, JSON.stringify(staticCheck)]);
         for (const c of staticCheck.checks) await event(s.id, 'static_detail', staticEventLine(c), c.status === 'pass' ? 'success' : c.status === 'info' || c.status === 'unverified' ? 'info' : 'warning');
         await event(s.id, 'static_done', `Checked with code · ${staticCheck.total} static ${staticCheck.total === 1 ? 'check' : 'checks'}`, 'success');
@@ -412,6 +414,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     runtimeErrors: !!(s.bundle?.errors?.length || sqlCheck?.results.some((r) => r.status === 'error' || r.status === 'dialect_error')),
     staticMissing: staticCheck ? staticCheck.checks.filter((c) => c.missing).map((c) => ({ id: c.id, label: c.label, detail: c.detail, topics: c.topics, refs: c.refs, check: c.label })) : undefined,
     vision: isVision ? { crossChecked: cross?.total ?? 0, allMatch: !!cross && cross.total > 0 && cross.matched === cross.total } : undefined,
+    work: workFacts(s.type, s.bundle),
   });
   if (safety?.secrets.length) {
     // Security findings reach the student with the feedback (after release); marks are not changed by code.
@@ -490,8 +493,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
 
 /** What the student sees when their work looks like a different task (before the deadline; no marks). */
 export function offTopicWarning(title: string, deadline: Date): string {
-  const when = deadline.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
-  return `This doesn't look like work for "${title}". Did you submit the right link or file? You can resubmit until ${when} IST.`;
+  return `This doesn't look like work for "${title}". Did you submit the right link or file? You can resubmit until ${formatIst(deadline)}.`;
 }
 
 export const MANUAL_REVIEW_AI = "The AI couldn't evaluate this submission. Your faculty will mark it by hand.";
@@ -515,4 +517,19 @@ export async function giveUpEvaluate(submissionId: string) {
   } finally {
     db.release();
   }
+}
+
+/** What code knows about the work that limits marks (postprocess "work" caps). */
+export function workFacts(type: string, bundle: any): { notebookNotRun?: boolean; outOfOrder?: boolean; noFormulas?: boolean; tracebacks?: number } | undefined {
+  if (!bundle) return undefined;
+  if (type === 'notebook') {
+    const code = Number(bundle.code_cells ?? 0);
+    const notRun = Array.isArray(bundle.not_run) ? bundle.not_run.length : 0;
+    // "Not run": at least half of the code cells have no outputs and no execution count.
+    return { notebookNotRun: code > 0 && notRun * 2 >= code, outOfOrder: !!bundle.out_of_order, tracebacks: Array.isArray(bundle.errors) ? bundle.errors.length : 0 };
+  }
+  if (type === 'excel' && Array.isArray(bundle.sheets)) {
+    return { noFormulas: bundle.sheets.reduce((n: number, x: { formula_count?: number }) => n + (x.formula_count ?? 0), 0) === 0 };
+  }
+  return undefined;
 }

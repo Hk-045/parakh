@@ -6,6 +6,7 @@ import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { getVisibleCohortIds } from '../middleware/roles.js';
 import { notify } from '../lib/notify.js';
 import { env } from '../env.js';
+import { formatIst } from '../lib/time.js';
 
 /**
  * Faculty review workspace (Step 20): the queue for one assignment, everything needed to review one
@@ -65,20 +66,22 @@ async function assignmentForReview(req: Request, id: string) {
 }
 
 /** A submission the caller may review: its cohort is one they teach. Same 404 for "missing" and "not yours". */
-async function submissionForReview(req: Request, id: string) {
-  if (!isUuid(id)) throw new HttpError(404, 'Submission not found.');
-  const mine = await getVisibleCohortIds(req.user!);
-  const { rows } = await pool.query(
-    `select s.id, s.assignment_id, s.student_id, s.cohort_id, s.type, s.status, s.is_latest, s.is_late,
+const SUB_FOR_REVIEW = `select s.id, s.assignment_id, s.student_id, s.cohort_id, s.type, s.status, s.is_latest, s.is_late,
             s.late_penalty_pct::float as late_penalty_pct, s.submitted_at, s.manual_review_reason, s.sql_answers,
             s.github_url, s.deployed_url, s.commit_sha, s.file_paths, s.resubmit_requested_at, s.resubmit_reason,
             p.name as student_name, c.name as cohort_name, a.title as assignment_title, a.total_marks::float as total_marks,
-            a.concern_window_days
+            a.concern_window_days, a.deadline
        from public.submissions s
        join public.profiles p on p.id = s.student_id
        join public.assignments a on a.id = s.assignment_id
        left join public.cohorts c on c.id = s.cohort_id
-      where s.id = $1
+      where s.id = $1`;
+
+async function submissionForReview(req: Request, id: string) {
+  if (!isUuid(id)) throw new HttpError(404, 'Submission not found.');
+  const mine = await getVisibleCohortIds(req.user!);
+  const { rows } = await pool.query(
+    `${SUB_FOR_REVIEW}
         and (s.cohort_id = any($2)
              or (s.cohort_id is null and exists (select 1 from public.assignment_cohorts ac where ac.assignment_id = s.assignment_id and ac.cohort_id = any($2))))`,
     [id, mine],
@@ -104,7 +107,7 @@ reviewRouter.get('/faculty/review/assignments/:id/queue', async (req, res) => {
     `select s.id, s.status, s.submitted_at, s.is_late, s.late_penalty_pct::float as late_penalty_pct, s.manual_review_reason,
             p.name as student_name, c.name as cohort_name,
             e.confidence, e.flags, e.total_ai::float as total_ai, e.total_final::float as total_final, e.reviewed_at, e.released_at,
-            (e.ai_result is not null) as has_ai,
+            e.release_at, (e.ai_result is not null) as has_ai,
             (select json_build_object('at', i->>'at', 'snippet', i->>'snippet')
                from jsonb_array_elements(coalesce(b.checks->'safety'->'injection', '[]'::jsonb)) i limit 1) as injection
        from public.submissions s
@@ -122,7 +125,7 @@ reviewRouter.get('/faculty/review/assignments/:id/queue', async (req, res) => {
       rank: queueRank(r),
     }))
     .sort((x, y) => x.rank - y.rank || new Date(x.submitted_at).getTime() - new Date(y.submitted_at).getTime());
-  const left = items.filter((r) => TO_REVIEW.includes(r.status)).length;
+  const left = items.filter((r) => TO_REVIEW.includes(r.status) && !r.release_at).length;
   res.json({ assignment: a, left, total: items.length, items });
 });
 
@@ -182,7 +185,7 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
     rubricOf(s.assignment_id),
     pool.query(
     `select e.id, e.ai_result, e.final_result, e.review_version, e.reviewed_at, rp.name as reviewed_by_name,
-            e.released_at, e.concerns_close_at, lp.name as released_by_name,
+            e.released_at, e.concerns_close_at, lp.name as released_by_name, e.release_at,
             b.bundle, b.type as bundle_type
        from public.submissions s
        left join public.evaluations e on e.submission_id = s.id
@@ -215,8 +218,9 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
           released_at: r.released_at,
           released_by_name: r.released_by_name,
           concerns_close_at: r.concerns_close_at,
+          release_at: r.release_at,
         }
-      : { evaluation_id: null, version: 0, ai_result: null, final_result: null, reviewed_at: null, reviewed_by_name: null, released_at: null, released_by_name: null, concerns_close_at: null },
+      : { evaluation_id: null, version: 0, ai_result: null, final_result: null, reviewed_at: null, reviewed_by_name: null, released_at: null, released_by_name: null, concerns_close_at: null, release_at: null },
     releasable: s.is_latest && RELEASABLE.includes(s.status) && !!(r.final_result || r.ai_result),
     draft: draft ?? null,
     viewer: viewerOf(s.type, r.bundle, s),
@@ -438,7 +442,8 @@ type ReviewSub = Awaited<ReturnType<typeof submissionForReview>>;
  * nobody edited it. Starts the concern window, writes the "released" event and the student's notification.
  * After this, marks change only through concerns (Step 23).
  */
-async function releaseOne(db: PoolClient, s: ReviewSub, facultyId: string, expectVersion?: number) {
+/** The checks a release (now or scheduled) must pass, and the result that will go out. */
+async function prepareRelease(db: PoolClient, s: ReviewSub, expectVersion?: number) {
   if (!s.is_latest) throw new HttpError(409, 'The student has submitted again. Open the latest submission instead.');
   const ev = (
     await db.query(`select id, ai_result, final_result, review_version, released_at from public.evaluations where submission_id = $1 for update`, [s.id])
@@ -459,9 +464,14 @@ async function releaseOne(db: PoolClient, s: ReviewSub, facultyId: string, expec
     if (unmarked.length) throw new HttpError(409, `The AI draft has no marks for ${unmarked.map((r) => r.name).join(', ')}. Review it before releasing.`);
     final = buildFinal({ rubric, ai, given: (id) => ({ marks: aiBy.get(id)!.marks, note: '' }), noteToStudent: '', sub: s, reviewerId: null }).finalResult;
   }
+  return { ev, final };
+}
+
+async function releaseOne(db: PoolClient, s: ReviewSub, facultyId: string, expectVersion?: number) {
+  const { ev, final } = await prepareRelease(db, s, expectVersion);
   const { rows } = await db.query(
     `update public.evaluations
-        set final_result = $2, total_final = $3, penalty_applied = $4, released_at = now(), released_by = $5,
+        set final_result = $2, total_final = $3, penalty_applied = $4, released_at = now(), released_by = $5, release_at = null,
             concerns_close_at = now() + make_interval(days => $6), updated_at = now()
       where id = $1 and released_at is null
       returning released_at, concerns_close_at`,
@@ -482,6 +492,45 @@ async function releaseOne(db: PoolClient, s: ReviewSub, facultyId: string, expec
   return { released_at: rows[0].released_at, concerns_close_at: rows[0].concerns_close_at, total_final: final.total_after_penalty };
 }
 
+/**
+ * "Release after the deadline" (audit P0-3b): the same checks as a release now, then the worker releases it at
+ * the deadline (releaseDue). A deadline already passed releases now. The student sees only that the review is done.
+ */
+async function scheduleOne(db: PoolClient, s: ReviewSub, facultyId: string, expectVersion?: number) {
+  if (new Date(s.deadline).getTime() <= Date.now()) return { ...(await releaseOne(db, s, facultyId, expectVersion)), scheduled: false };
+  const { ev } = await prepareRelease(db, s, expectVersion);
+  await db.query(`update public.evaluations set release_at = $2, release_scheduled_by = $3, updated_at = now() where id = $1`, [ev.id, s.deadline, facultyId]);
+  await db.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'release_scheduled', $2, 'info')`, [
+    s.id,
+    `Your faculty has reviewed your work. Results come out after the deadline (${formatIst(s.deadline)}).`,
+  ]);
+  return { scheduled: true, release_at: new Date(s.deadline).toISOString() };
+}
+
+/** Releases every scheduled result whose time has come. Runs in the worker process every minute. */
+export async function releaseDue(): Promise<number> {
+  const { rows } = await pool.query(
+    `select e.submission_id, e.release_scheduled_by from public.evaluations e
+       where e.release_at is not null and e.release_at <= now() and e.released_at is null
+       order by e.release_at limit 200`,
+  );
+  let n = 0;
+  for (const r of rows) {
+    try {
+      const s = (await pool.query(SUB_FOR_REVIEW, [r.submission_id])).rows[0] as ReviewSub | undefined;
+      if (!s) continue;
+      await inTransaction((db) => releaseOne(db, s, r.release_scheduled_by));
+      n++;
+    } catch (e) {
+      // e.g. the student submitted again: the schedule goes, and the faculty reviews the new submission.
+      console.warn(`[release] scheduled ${r.submission_id}: ${(e as Error).message}`);
+      await pool.query(`update public.evaluations set release_at = null where submission_id = $1 and released_at is null`, [r.submission_id]);
+    }
+  }
+  if (n) console.log(`[release] released ${n} scheduled ${n === 1 ? 'result' : 'results'}`);
+  return n;
+}
+
 async function inTransaction<T>(fn: (db: PoolClient) => Promise<T>): Promise<T> {
   const db = await pool.connect();
   try {
@@ -497,7 +546,8 @@ async function inTransaction<T>(fn: (db: PoolClient) => Promise<T>): Promise<T> 
   }
 }
 
-const releaseInput = z.object({ version: z.number().int().min(0) });
+const whenInput = z.enum(['now', 'after_deadline']).default('now');
+const releaseInput = z.object({ version: z.number().int().min(0), when: whenInput });
 
 // ---------------------------------------------------------------------------
 // Manual review: never a dead end. Read it again, or ask the student to submit again.
@@ -571,8 +621,21 @@ reviewRouter.post('/faculty/review/:id/release', async (req, res) => {
   const s = await submissionForReview(req, String(req.params.id));
   const body = releaseInput.safeParse(req.body ?? {});
   if (!body.success) throw new HttpError(400, 'Reload the page and try again.');
+  if (body.data.when === 'after_deadline') {
+    const out = await inTransaction((db) => scheduleOne(db, s, req.user!.id, body.data.version));
+    res.json({ status: out.scheduled ? 'scheduled' : 'released', ...out });
+    return;
+  }
   const out = await inTransaction((db) => releaseOne(db, s, req.user!.id, body.data.version));
   res.json({ status: 'released', ...out });
+});
+
+/** Cancel a "release after the deadline". */
+reviewRouter.delete('/faculty/review/:id/scheduled-release', async (req, res) => {
+  const s = await submissionForReview(req, String(req.params.id));
+  const { rowCount } = await pool.query(`update public.evaluations set release_at = null, release_scheduled_by = null where submission_id = $1 and released_at is null and release_at is not null`, [s.id]);
+  if (!rowCount) throw new HttpError(409, 'Nothing is scheduled for this submission.');
+  res.json({ status: 'cancelled' });
 });
 
 /** Why a submission is left out of a bulk release. */
@@ -631,7 +694,7 @@ reviewRouter.get('/faculty/review/assignments/:id/release', async (req, res) => 
   res.json({ mode: mode.data, count: ids.length, ids, skipped });
 });
 
-const bulkInput = z.object({ mode: modeInput, ids: z.array(z.string().uuid()).max(2000) });
+const bulkInput = z.object({ mode: modeInput, ids: z.array(z.string().uuid()).max(2000), when: whenInput });
 
 reviewRouter.post('/faculty/review/assignments/:id/release', async (req, res) => {
   const body = bulkInput.safeParse(req.body ?? {});
@@ -645,12 +708,12 @@ reviewRouter.post('/faculty/review/assignments/:id/release', async (req, res) =>
   for (const id of todo) {
     try {
       const s = await submissionForReview(req, id);
-      await inTransaction((db) => releaseOne(db, s, req.user!.id));
+      await inTransaction<unknown>((db) => (body.data.when === 'after_deadline' ? scheduleOne(db, s, req.user!.id) : releaseOne(db, s, req.user!.id)));
       released++;
     } catch (e) {
       console.warn(`[release] ${id}: ${(e as Error).message}`);
       failed.push(id);
     }
   }
-  res.json({ released, failed: failed.length, changed_since_preview: body.data.ids.length - todo.length, skipped });
+  res.json({ released, scheduled: body.data.when === 'after_deadline', failed: failed.length, changed_since_preview: body.data.ids.length - todo.length, skipped });
 });

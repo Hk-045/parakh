@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { evidenceLabel, fmt, type Evidence } from './SubmissionPanel'
+import { formatIstDate } from '@/lib/deadline'
 
 interface ListItem {
   id: string
@@ -70,7 +71,7 @@ function age(iso: string) {
   const d = Math.floor(h / 24)
   return `${d} ${d === 1 ? 'day' : 'days'} old`
 }
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+const day = (iso: string) => formatIstDate(iso)
 const STATUS: Record<ListItem['status'], { label: string; tone: 'warning' | 'neutral' | 'success' }> = {
   open: { label: 'Open', tone: 'warning' },
   in_review: { label: 'In review', tone: 'neutral' },

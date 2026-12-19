@@ -7,6 +7,9 @@
 //      PORT=4013 WORKER_ENABLED=false JOB_QUEUE=record npm start -w server
 // 2. npm run record:fixtures -w server -- http://localhost:4013 [variant-key ...]
 // Temporary assignments are made in the demo DA cohort and deleted at the end.
+//
+// --adversarial: runs the adversarial cases (seed/variants.ts ADVERSARIAL) instead, saves them in
+// server/seed/adversarial/ (never in the seed fixtures) and prints the marks table; test:adversarial checks them.
 process.env.JOB_QUEUE = 'record';
 delete process.env.AI_MOCK;
 
@@ -19,13 +22,16 @@ const { supabaseAdmin } = await import('../lib/supabase.js');
 const { SUBMISSION_BUCKET, removeFrom } = await import('../lib/storage.js');
 const { evaluateHandler, ingestHandler, startWorker } = await import('../jobs/worker.js');
 const { createClient } = await import('@supabase/supabase-js');
-const { VARIANTS } = await import('../seed/variants.js');
+const { VARIANTS, ADVERSARIAL } = await import('../seed/variants.js');
 const { insertTemplateAssignment, dayAt2359Ist } = await import('../seed/assignments.js');
-const { FIXTURES_DIR } = await import('../seed/fixtures.js');
+const ADVERSARIAL_MODE = process.argv.includes('--adversarial');
+const FIXTURES_DIR = ADVERSARIAL_MODE ? new URL('../../seed/adversarial/', import.meta.url) : (await import('../seed/fixtures.js')).FIXTURES_DIR;
 
-const API = (process.argv[2] || 'http://localhost:4013').replace(/\/$/, '');
-const only = process.argv.slice(3);
-const variants = only.length ? VARIANTS.filter((v) => only.includes(v.key)) : VARIANTS;
+const args = process.argv.slice(2).filter((a) => a !== '--adversarial');
+const API = (args[0] || 'http://localhost:4013').replace(/\/$/, '');
+const only = args.slice(1);
+const pool_ = ADVERSARIAL_MODE ? ADVERSARIAL : VARIANTS;
+const variants = only.length ? pool_.filter((v) => only.includes(v.key)) : pool_;
 const SAMPLES = new URL('../../../samples/', import.meta.url);
 const one = async (sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows[0];
 
@@ -67,7 +73,14 @@ try {
     if (v.insights_text) fd.append('insights_text', v.insights_text);
     if (v.file) fd.append('files', new Blob([await readFile(new URL(v.file.sample, SAMPLES))], { type: v.file.mime }), v.file.name);
     const r = await fetch(`${API}/api/student/assignments/${a.id}/submissions`, { method: 'POST', headers: { Authorization: `Bearer ${tok}` }, body: fd });
-    const body = (await r.json()) as { id?: string };
+    const body = (await r.json()) as { id?: string; error?: string };
+    if (ADVERSARIAL_MODE && r.status !== 201) {
+      // Refused at submit (e.g. empty work): that is a result too, and the strongest one.
+      await mkdir(FIXTURES_DIR, { recursive: true });
+      await writeFile(new URL(`${v.key}.json`, FIXTURES_DIR), JSON.stringify({ key: v.key, label: v.label, rejected: body.error ?? `HTTP ${r.status}` }, null, 1) + '\n');
+      console.log(`${v.key.padEnd(15)} rejected at submit: ${body.error}`);
+      continue;
+    }
     if (r.status !== 201 || !body.id) throw new Error(`${v.key}: submit answered ${r.status}: ${JSON.stringify(body)}`);
     runs.push({ key: v.key, assignment: a, submission: body.id });
     console.log(`submitted ${v.key}`);

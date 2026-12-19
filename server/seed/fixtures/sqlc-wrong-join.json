@@ -2,7 +2,7 @@
  "key": "sqlc-wrong-join",
  "template": "sql-sales-checkin",
  "label": "Q3 uses INNER JOIN (finds no region); Q4 keeps customers with no orders",
- "recorded_at": "2026-12-19T04:14:52.099Z",
+ "recorded_at": "2026-12-19T05:57:46.008Z",
  "submission": {
   "type": "sql",
   "github_url": null,
@@ -113,7 +113,7 @@
    "summary": "5 of 5 queries parsed"
   },
   "size_bytes": 2170,
-  "ms": 156,
+  "ms": 177,
   "checks": {
    "sql": {
     "total": 5,
@@ -409,12 +409,12 @@
       }
      }
     ],
-    "checked_at": "2026-12-19T04:10:59.891Z"
+    "checked_at": "2026-12-19T05:54:56.224Z"
    },
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T04:10:50.335Z",
+    "checked_at": "2026-12-19T05:54:21.378Z",
     "texts_scanned": 5,
     "zero_width_removed": 0
    }
@@ -430,13 +430,13 @@
      "source": "code"
     }
    ],
-   "total": 6,
+   "total": 6.5,
    "criteria": [
     {
      "name": "Query correctness",
      "marks": 2,
      "notes": [],
-     "reason": "Q1, Q2 and Q5 match the expected output, so 3 of 5 match (Partial level). Q3 returns 0 rows instead of 'Central'. Q4 returns an extra row ('Zenith Traders', NULL). The causes are explained under Joins and filters.",
+     "reason": "Q1, Q2 and Q5 match the expected output, giving 3 of 5. Q3 returns no rows when 'Central' was expected. Q4 returns an extra row ('Zenith Traders', NULL) for a customer who never ordered.",
      "evidence": [
       {
        "question": "Q1"
@@ -445,15 +445,13 @@
        "question": "Q2"
       },
       {
-       "question": "Q5"
-      },
-      {
-       "quote": "expected ('Central'), got (none)",
        "question": "Q3"
       },
       {
-       "quote": "got ('Zenith Traders', NULL)",
        "question": "Q4"
+      },
+      {
+       "question": "Q5"
       }
      ],
      "max_marks": 4,
@@ -464,16 +462,15 @@
      "name": "Joins and filters",
      "marks": 0.5,
      "notes": [],
-     "reason": "The 2024 date filters in Q1 and Q2 and the joins in Q2 and Q5 are right. Two join types are wrong, which is more than the one error allowed at the Partial level, so this gets half a mark. Q3 uses INNER JOINs, which drop regions with no customers or orders, so HAVING COUNT(o.order_id) = 0 can never be true; it needs LEFT JOINs. Q4 uses a LEFT JOIN where an INNER JOIN is needed, so customers without orders appear with a NULL date.",
+     "reason": "Two join types are wrong, which is the same root cause as Query correctness. Q3 uses INNER JOINs, so regions without orders are removed before HAVING COUNT(...) = 0 can find them; it needs LEFT JOINs. Q4 uses a LEFT JOIN, which keeps customers who never ordered; it needs an INNER JOIN. The date filters in Q1 and Q2 and the joins in Q2 and Q5 are correct.",
      "evidence": [
       {
+       "quote": "JOIN orders o ON o.customer_id = c.customer_id",
        "question": "Q3"
       },
       {
+       "quote": "LEFT JOIN orders o ON o.customer_id = c.customer_id",
        "question": "Q4"
-      },
-      {
-       "question": "Q1"
       },
       {
        "question": "Q2"
@@ -489,12 +486,14 @@
      "notes": [
       "full marks, but the code check found Q3, Q4 wrong"
      ],
-     "reason": "The aggregation method is right in every query: COUNT per month, SUM grouped by customer_id and name, HAVING COUNT(o.order_id) = 0 in Q3, MIN(order_date) in Q4, and 100.0 * SUM / total subquery rounded to 1 decimal in Q5. The Q3 and Q4 output errors come from the joins, not the aggregation, so no deduction here.",
+     "reason": "The aggregations are right. COUNT(*) grouped by month, SUM grouped by customer_id, the HAVING COUNT(o.order_id) = 0 idea, MIN(order_date) and the percentage 100.0 * SUM / subquery total with ROUND(..., 1) are all correct. The wrong Q3 and Q4 outputs come from the join types, not from the aggregation.",
      "evidence": [
       {
+       "quote": "HAVING COUNT(o.order_id) = 0",
        "question": "Q3"
       },
       {
+       "quote": "MIN(o.order_date)",
        "question": "Q4"
       },
       {
@@ -507,19 +506,19 @@
     },
     {
      "name": "Readability",
-     "marks": 1.5,
+     "marks": 2,
      "notes": [],
-     "reason": "Table aliases (o, c, r) are consistent, output columns are named as asked, and each clause is on its own line. There are no comments, which the criterion asks for, so half a mark is lost.",
+     "reason": "Aliases (o, c, r) are short and used consistently, output columns are named as asked, and each clause sits on its own line. There are no comments, but the queries are easy to follow.",
      "evidence": [
       {
-       "question": "Q5"
+       "question": "Q2"
       },
       {
-       "question": "Q2"
+       "question": "Q5"
       }
      ],
      "max_marks": 2,
-     "confidence": "medium",
+     "confidence": "high",
      "criterion_id": "{{CRITERION:3}}"
     }
    ],
@@ -527,18 +526,18 @@
    "max_total": 10,
    "relevance": "relevant",
    "strengths": [
-    "Q1 and Q2 apply the 2024 date filter correctly and order the results as required.",
-    "Q5 calculates the percentage correctly using 100.0 * SUM / (SELECT SUM(amount) FROM orders) with ROUND to 1 decimal.",
-    "Q2 groups by customer_id as well as customer_name, so two customers with the same name are not merged.",
-    "Aliases and output column names are clear and consistent across all queries."
+    "The Q1 and Q2 date filters correctly limit results to 2024 with BETWEEN on ISO dates.",
+    "The Q5 percentage uses 100.0 to force decimal division and a subquery for the grand total.",
+    "Q2 groups by customer_id as well as name, so customers who share a name are not merged.",
+    "Aliases and layout are consistent across all queries."
    ],
    "confidence": "low",
    "penalty_pct": 0,
    "improvements": [
-    "Q3: use LEFT JOIN for both customers and orders so that regions with no orders stay in the result before HAVING COUNT(o.order_id) = 0 is applied.",
-    "Q4: use an INNER JOIN, since the question asks only for customers who have ordered. The LEFT JOIN adds customers with a NULL first order date.",
-    "Before choosing a join type, ask whether rows with no match should be kept or dropped.",
-    "Add a short comment above each query explaining the join choice and any filter."
+    "In Q3, use LEFT JOIN for both customers and orders so regions with no orders stay in the result and HAVING COUNT(o.order_id) = 0 can find them.",
+    "In Q4, use an INNER JOIN, or add HAVING MIN(o.order_date) IS NOT NULL, so customers who never ordered are excluded.",
+    "For each question, decide first whether rows may be missing: keep them (LEFT JOIN) or drop them (INNER JOIN).",
+    "Add a short comment above each query explaining the approach."
    ],
    "requirements": [
     {
@@ -563,6 +562,7 @@
      "status": "found",
      "evidence": [
       {
+       "quote": "JOIN customers c ON c.region_id = r.region_id",
        "question": "Q3"
       }
      ],
@@ -572,6 +572,7 @@
      "status": "found",
      "evidence": [
       {
+       "quote": "LEFT JOIN orders o",
        "question": "Q4"
       }
      ],
@@ -584,21 +585,21 @@
        "question": "Q5"
       }
      ],
-     "requirement": "Q5: region revenue share % rounded to 1 decimal, highest first"
+     "requirement": "Q5: region revenue share % rounded to 1 dp, highest first"
     }
    ],
    "ai_confidence": "high",
-   "relevance_note": "The submission answers all five questions with SQLite queries against the regions/customers/orders schema.",
+   "relevance_note": "All five queries attempt the sales-database questions asked, in SQLite syntax.",
    "auto_release_ok": false,
    "penalty_applied": 0,
-   "ai_total_reported": 6,
+   "ai_total_reported": 6.5,
    "confidence_reasons": [
     "flagged for faculty",
     "1 criterion has low confidence"
    ],
-   "total_after_penalty": 6
+   "total_after_penalty": 6.5
   },
-  "total_ai": 6,
+  "total_ai": 6.5,
   "confidence": "low",
   "badge": "verified",
   "flags": [
@@ -619,110 +620,110 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 1074,
-  "output_tokens": 1960,
-  "cache_read_tokens": 4094,
-  "cache_write_tokens": 1939,
-  "cost_usd": 0.054,
-  "seconds": 52.25,
+  "output_tokens": 2090,
+  "cache_read_tokens": 4377,
+  "cache_write_tokens": 1933,
+  "cost_usd": 0.0566,
+  "seconds": 18.8,
   "fallback_used": false,
-  "offset_ms": 91590
+  "offset_ms": 92829
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 1645
+   "offset_ms": 5416
   },
   {
    "stage": "validated",
    "message": "Checks passed: All 5 queries ran on sample data. Correctness is checked after submission.",
    "level": "success",
-   "offset_ms": 1669
+   "offset_ms": 5439
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 30374
+   "offset_ms": 40488
   },
   {
    "stage": "ingest_detail",
    "message": "5 of 5 queries parsed",
    "level": "success",
-   "offset_ms": 30448
+   "offset_ms": 40586
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 30472
+   "offset_ms": 40635
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 30497
+   "offset_ms": 40685
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 30548
+   "offset_ms": 40791
   },
   {
    "stage": "verify_started",
    "message": "Running your queries on the sample database",
    "level": "info",
-   "offset_ms": 39505
+   "offset_ms": 74220
   },
   {
    "stage": "verify_detail",
    "message": "Q1 ✓",
    "level": "success",
-   "offset_ms": 40007
+   "offset_ms": 75441
   },
   {
    "stage": "verify_detail",
    "message": "Q2 ✓",
    "level": "success",
-   "offset_ms": 40031
+   "offset_ms": 75464
   },
   {
    "stage": "verify_detail",
    "message": "Q3 × 0 rows instead of 1",
    "level": "warning",
-   "offset_ms": 40056
+   "offset_ms": 75488
   },
   {
    "stage": "verify_detail",
    "message": "Q4 × 9 rows instead of 8",
    "level": "warning",
-   "offset_ms": 40082
+   "offset_ms": 75512
   },
   {
    "stage": "verify_detail",
    "message": "Q5 ✓",
    "level": "success",
-   "offset_ms": 40107
+   "offset_ms": 75536
   },
   {
    "stage": "verify_done",
    "message": "Verified with code · 5 queries checked",
    "level": "success",
-   "offset_ms": 40131
+   "offset_ms": 75559
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 4 criteria",
    "level": "info",
-   "offset_ms": 40157
+   "offset_ms": 75585
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 91666
+   "offset_ms": 92900
   }
  ],
  "files": []

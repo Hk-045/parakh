@@ -165,11 +165,11 @@ export default function Landing() {
         </div>
       </header>
 
-      <main className="mx-auto flex max-w-[1200px] flex-col gap-8 px-6 pt-10 pb-16 md:pt-14">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <h1 className="text-[32px] leading-tight font-semibold tracking-tight md:text-[40px]">Every mark has a reason.</h1>
+      <main className="mx-auto flex max-w-[1200px] flex-col gap-5 px-6 pt-6 pb-16 md:pt-8">
+        <div className="flex flex-col items-center gap-2 text-center">
+          <h1 className="text-[32px] leading-tight font-semibold tracking-tight md:text-[36px]">Every mark has a reason.</h1>
           <p className="text-[17px] leading-normal font-medium text-link">AI evaluates. Evidence verifies. Faculty decides.</p>
-          <p className="max-w-[620px] text-[15px] leading-normal text-muted-foreground">
+          <p className="max-w-[720px] text-[15px] leading-normal text-muted-foreground">
             Pick a role to explore. Every account has demo cohorts and people, and evaluations run for real.
           </p>
         </div>
@@ -204,22 +204,14 @@ export default function Landing() {
           id="role-panel"
           role="tabpanel"
           aria-labelledby={`tab-${role}`}
-          className="flex flex-wrap gap-6 rounded-xl border bg-card p-6 md:p-8"
+          className="flex flex-wrap gap-6 rounded-xl border bg-card p-5 md:px-8 md:py-6"
         >
-          <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-5">
+          <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-semibold tracking-[0.6px] text-primary uppercase">{cur.tag}</span>
               <h2 className="text-2xl font-semibold tracking-tight">{cur.title}</h2>
               <p className="text-[15px] leading-relaxed text-muted-foreground">{cur.desc}</p>
             </div>
-            <ul className="flex flex-col gap-3">
-              {cur.points.map((p) => (
-                <li key={p} className="flex items-start gap-2.5 leading-normal">
-                  <Check className="mt-0.5 size-[18px] shrink-0 text-primary" strokeWidth={2.2} />
-                  <span>{p}</span>
-                </li>
-              ))}
-            </ul>
             <div className="flex flex-wrap items-center gap-3">
               <Button size="lg" className="h-11 px-5 font-semibold" disabled={!!busy} onClick={() => run(role, () => signInDemo(DEFAULT_PERSONA[role]))}>
                 {busy === role ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
@@ -238,6 +230,14 @@ export default function Landing() {
                 {cur.alt.label}
               </button>
             )}
+            <ul className="flex flex-col gap-3">
+              {cur.points.map((p) => (
+                <li key={p} className="flex items-start gap-2.5 leading-normal">
+                  <Check className="mt-0.5 size-[18px] shrink-0 text-primary" strokeWidth={2.2} />
+                  <span>{p}</span>
+                </li>
+              ))}
+            </ul>
           </div>
 
           <div className="flex min-w-0 flex-[1_1_380px] flex-col gap-3 rounded-[10px] border bg-background p-5">

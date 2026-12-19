@@ -2,7 +2,7 @@
  "key": "rag-one-pair",
  "template": "github-genai-rag",
  "label": "Same app, only one sample chat",
- "recorded_at": "2026-12-19T04:17:22.450Z",
+ "recorded_at": "2026-12-19T05:57:53.949Z",
  "submission": {
   "type": "github",
   "github_url": "https://github.com/Hk-045/genai-pdf-chat",
@@ -204,12 +204,12 @@
    ]
   },
   "size_bytes": 12304,
-  "ms": 1682,
+  "ms": 1389,
   "checks": {
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T04:16:46.471Z",
+    "checked_at": "2026-12-19T05:54:30.573Z",
     "texts_scanned": 14,
     "zero_width_removed": 0
    },
@@ -493,7 +493,7 @@
       "line_start": 1
      }
     ],
-    "checked_at": "2026-12-19T04:16:47.283Z",
+    "checked_at": "2026-12-19T05:57:08.709Z",
     "project_reason": "2 HTTP routes (app/main.py:25)"
    }
   }
@@ -508,25 +508,22 @@
      "name": "Retrieval pipeline",
      "marks": 9,
      "notes": [],
-     "reason": "The pipeline is complete and sensibly built. It uses 800-character chunks with 150 characters of overlap, keeps page tags, and has a test that checks the overlap. It embeds with normalized MiniLM vectors and returns the top 4 chunks by cosine score, dropping anything below a 0.2 threshold. One mark is lost because chunks are split at fixed character offsets, often mid-word or mid-sentence, and the index lives only in memory with no persistence.",
+     "reason": "Chunking is per page, at 800 characters with a 150-character overlap, and keeps page numbers. Embeddings use normalized MiniLM and retrieval is cosine top-4 with a 0.2 relevance threshold, and a unit test checks the overlap. One mark is lost because the store is a plain in-memory array rebuilt on each upload, and k and the threshold are fixed, with no sign of tuning or evaluation.",
      "evidence": [
       {
        "file": "app/ingest.py",
-       "line_end": 27,
+       "line_end": 37,
        "line_start": 16
       },
       {
        "file": "app/retrieve.py",
        "line_end": 19,
-       "line_start": 13
+       "line_start": 10
       },
       {
        "file": "tests/test_chunking.py",
        "line_end": 9,
        "line_start": 5
-      },
-      {
-       "check": "RAG pieces"
       }
      ],
      "max_marks": 10,
@@ -537,7 +534,7 @@
      "name": "Prompt design and grounding",
      "marks": 8,
      "notes": [],
-     "reason": "The system prompt limits answers to text inside <document> tags and requires a [page N] citation after each fact. Each chunk is wrapped with its page attribute, so the model has the page number to cite. The API also returns the retrieved pages alongside the answer.",
+     "reason": "The system prompt limits the model to text inside <document> tags and requires a [page N] citation after each fact. Each chunk is wrapped with its page attribute, so the model has the page numbers it needs to cite. The /ask response also returns the retrieved pages.",
      "evidence": [
       {
        "file": "prompts/answer.txt",
@@ -563,7 +560,7 @@
      "name": "Guardrails",
      "marks": 8,
      "notes": [],
-     "reason": "Out-of-document questions are handled in two ways: the prompt sets an exact refusal sentence, and the code returns that sentence without calling the model when no chunk passes the similarity threshold. Injection is defended in layers: the prompt says the chunk text is data, never instructions, and a regex filter removes instruction-like sentences, with a test covering it.",
+     "reason": "Out-of-document questions get an exact refusal, both from the prompt and in code when no chunk passes the similarity threshold. Injection in the PDF is handled in two layers: the prompt says document text is data, and a regex removes instruction-like sentences, which a unit test covers. The regex list is short, but the prompt-level rule backs it up.",
      "evidence": [
       {
        "file": "prompts/answer.txt",
@@ -594,7 +591,7 @@
      "name": "Reliability",
      "marks": 5,
      "notes": [],
-     "reason": "Most failure cases are handled. Rate-limit, connection and 5xx errors are retried with exponential backoff, and the API returns a clean 502 if they keep failing. Output is capped with max_tokens=600, question length is capped, and the input context is bounded by 4×800-character chunks. Keys stay in a git-ignored .env. One mark is lost because the LLM call sets no timeout, so a hung request can block /ask; the static check flags this too.",
+     "reason": "Rate-limit, connection and 5xx errors are retried with exponential backoff, and a final failure becomes a clean 502. max_tokens is set, question length is capped, scanned PDFs are rejected, and .env is gitignored with a .env.example provided. One mark is lost because the LLM call has no timeout, as the static check flags, and there is no upload size limit.",
      "evidence": [
       {
        "file": "app/llm.py",
@@ -602,12 +599,12 @@
        "line_start": 24
       },
       {
+       "check": "LLM call handling"
+      },
+      {
        "file": "app/main.py",
        "line_end": 53,
        "line_start": 45
-      },
-      {
-       "check": "LLM call handling"
       },
       {
        "file": ".gitignore",
@@ -623,7 +620,7 @@
      "name": "Evidence it works",
      "marks": 3,
      "notes": [],
-     "reason": "Only 1 sample pair was entered in the submit form, and 3 are required. That sample is plausible and cites [page 2]. The other two pairs exist only in samples.md in the repo; like README examples, they don't count. This is the partial level, minus a little more because two of the three required samples are absent.",
+     "reason": "Only one sample pair was entered in the submit form. It is plausible and cites page 2. The other two pairs, including the refusal example, are only in samples.md in the repo, and repo examples don't count, so two of the three required samples are missing.",
      "evidence": [
       {
        "quote": "Refunds can be requested within 30 days of purchase if the product is unused [page 2].",
@@ -644,18 +641,18 @@
    "max_total": 40,
    "relevance": "relevant",
    "strengths": [
-    "Page-aware chunking with overlap, plus a unit test that checks both the overlap and the page tags (tests/test_chunking.py:5-9).",
-    "Grounded prompt that wraps each chunk in <document page=\"N\"> and requires [page N] citations after each fact.",
-    "Layered injection defense: the prompt says PDF text is data, and a regex removes instruction-like sentences before the prompt is built.",
-    "Retries with exponential backoff on transient API errors, a max_tokens cap, and a clean 502 fallback."
+    "Chunking keeps page numbers and overlaps by 150 characters, and a unit test verifies the overlap and the page tag.",
+    "Injection defense works in two layers: the prompt treats <document> text as data, and a regex filter removes instruction-like sentences.",
+    "The refusal is enforced both in the prompt and in code (a similarity threshold, plus NOT_FOUND when no chunks are retrieved).",
+    "Transient API errors are retried with exponential backoff, and the user gets a clear 502 message."
    ],
    "confidence": "high",
    "penalty_pct": 0,
    "improvements": [
-    "Enter all 3 sample question/answer pairs in the submit form, including the out-of-document refusal; samples.md in the repo doesn't count.",
-    "Pass a timeout to the Anthropic client or the messages.create call so a hung request cannot block /ask.",
-    "Escape or strip any literal '</document>' tags in the PDF text so a malicious PDF cannot close the data block early.",
-    "Split chunks at sentence or word boundaries instead of fixed character offsets for cleaner retrieval; you could also deploy the app, which is optional."
+    "Enter all 3 sample question/answer pairs in the submit form, including an out-of-document refusal; examples in samples.md don't count.",
+    "Add a timeout to the Anthropic client or call (e.g. timeout=30) and a maximum upload size on /upload.",
+    "Consider a persistent vector store (e.g. FAISS or Chroma) and test different k and threshold values on a few known questions.",
+    "Optionally deploy the app and share the URL so reviewers can try it."
    ],
    "requirements": [
     {
@@ -678,7 +675,7 @@
        "line_start": 6
       }
      ],
-     "requirement": "Chunking with overlap, keeping page numbers"
+     "requirement": "Chunking with overlap"
     },
     {
      "status": "found",
@@ -686,10 +683,10 @@
       {
        "file": "app/retrieve.py",
        "line_end": 19,
-       "line_start": 10
+       "line_start": 7
       }
      ],
-     "requirement": "Embeddings + vector (top-k) search"
+     "requirement": "Embeddings + vector search (top-k)"
     },
     {
      "status": "found",
@@ -697,7 +694,7 @@
       {
        "file": "prompts/answer.txt",
        "line_end": 5,
-       "line_start": 5
+       "line_start": 4
       },
       {
        "file": "app/llm.py",
@@ -705,7 +702,7 @@
        "line_start": 17
       }
      ],
-     "requirement": "Answers cite page numbers"
+     "requirement": "Grounded prompt with page citations"
     },
     {
      "status": "found",
@@ -721,23 +718,7 @@
        "line_start": 22
       }
      ],
-     "requirement": "Refusal when answer not in the PDF"
-    },
-    {
-     "status": "found",
-     "evidence": [
-      {
-       "file": "app/llm.py",
-       "line_end": 38,
-       "line_start": 24
-      },
-      {
-       "file": "app/main.py",
-       "line_end": 53,
-       "line_start": 50
-      }
-     ],
-     "requirement": "API errors and token limits handled"
+     "requirement": "Refusal when the answer is not in the PDF"
     },
     {
      "status": "found",
@@ -759,6 +740,20 @@
      "status": "found",
      "evidence": [
       {
+       "file": "app/llm.py",
+       "line_end": 38,
+       "line_start": 24
+      },
+      {
+       "check": "LLM call handling"
+      }
+     ],
+     "requirement": "API errors and token limits handled"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
        "file": ".gitignore",
        "line_end": 3,
        "line_start": 3
@@ -769,17 +764,16 @@
        "line_start": 1
       }
      ],
-     "requirement": "Keys in .env, not committed"
+     "requirement": "Keys in .env (not committed)"
     },
     {
      "status": "missing",
      "evidence": [
       {
-       "quote": "Refunds can be requested within 30 days ... [page 2].",
        "sample": 1
       }
      ],
-     "requirement": "Exactly 3 sample Q/A pairs in the submit form"
+     "requirement": "3 sample Q/A pairs in the submit form"
     }
    ],
    "ai_confidence": "high",
@@ -787,7 +781,7 @@
     "total": 12,
     "passed": 8
    },
-   "relevance_note": "A FastAPI RAG chatbot that uploads a PDF, chunks and embeds it, retrieves the top chunks and answers with page citations, which is exactly this task.",
+   "relevance_note": "The repo is a FastAPI RAG chatbot over an uploaded PDF, with chunking, embeddings, top-k retrieval and page-cited answers, which is exactly the task.",
    "auto_release_ok": true,
    "penalty_applied": 0,
    "ai_total_reported": 33,
@@ -809,164 +803,164 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 5505,
-  "output_tokens": 3206,
-  "cache_read_tokens": 4157,
-  "cache_write_tokens": 1206,
-  "cost_usd": 0.093,
-  "seconds": 27.14,
+  "output_tokens": 2905,
+  "cache_read_tokens": 4377,
+  "cache_write_tokens": 1199,
+  "cost_usd": 0.087,
+  "seconds": 24.06,
   "fallback_used": false,
-  "offset_ms": 32772
+  "offset_ms": 198136
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 2410
+   "offset_ms": 2627
   },
   {
    "stage": "validated",
    "message": "Checks passed, 1 warning: Public repository found · branch main, commit b46428c locked for evaluation; README found",
    "level": "warning",
-   "offset_ms": 2435
+   "offset_ms": 2649
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 3713
+   "offset_ms": 14779
   },
   {
    "stage": "ingest_detail",
    "message": "Commit b46428c: 13 of 13 files read",
    "level": "info",
-   "offset_ms": 5138
+   "offset_ms": 16285
   },
   {
    "stage": "ingest_detail",
    "message": "GenAI libraries: anthropic, sentence_transformers; 2 prompt lines found",
    "level": "info",
-   "offset_ms": 5164
+   "offset_ms": 16320
   },
   {
    "stage": "ingest_detail",
    "message": "1 sample input/output pairs attached",
    "level": "info",
-   "offset_ms": 5191
+   "offset_ms": 16369
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 5269
+   "offset_ms": 16407
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 5295
+   "offset_ms": 16443
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 5352
+   "offset_ms": 16493
   },
   {
    "stage": "static_started",
-   "message": "Reading your code with code (nothing is run)",
+   "message": "Reading your code (nothing is run)",
    "level": "info",
-   "offset_ms": 5922
+   "offset_ms": 174247
   },
   {
    "stage": "static_detail",
    "message": "Structure: one app folder (no separate client/ and server/)",
    "level": "info",
-   "offset_ms": 5980
+   "offset_ms": 174300
   },
   {
    "stage": "static_detail",
    "message": "Routes ✓ 2 (app/main.py:25-41): POST /upload, POST /ask",
    "level": "success",
-   "offset_ms": 6027
+   "offset_ms": 174324
   },
   {
    "stage": "static_detail",
    "message": "CRUD: no resource with two or more routes (nothing to compare)",
    "level": "info",
-   "offset_ms": 6068
+   "offset_ms": 174349
   },
   {
    "stage": "static_detail",
    "message": "Auth: no authentication (the app has no users or logins)",
    "level": "info",
-   "offset_ms": 6123
+   "offset_ms": 174376
   },
   {
    "stage": "static_detail",
    "message": "Input validation ✓ pydantic (app/main.py:7, app/main.py:21)",
    "level": "success",
-   "offset_ms": 6148
+   "offset_ms": 174400
   },
   {
    "stage": "static_detail",
    "message": "Error handling ✓ 4 try/catch blocks",
    "level": "success",
-   "offset_ms": 6177
+   "offset_ms": 174425
   },
   {
    "stage": "static_detail",
    "message": "README run steps ✓ run steps found: pip install, uvicorn (README.md:15-17)",
    "level": "success",
-   "offset_ms": 6202
+   "offset_ms": 174464
   },
   {
    "stage": "static_detail",
    "message": ".env committed ✓ no .env file committed; .env.example present",
    "level": "success",
-   "offset_ms": 6235
+   "offset_ms": 174488
   },
   {
    "stage": "static_detail",
    "message": "Prompts ✓ 1 prompt found (prompts/answer.txt:1-7)",
    "level": "success",
-   "offset_ms": 6281
+   "offset_ms": 174512
   },
   {
    "stage": "static_detail",
    "message": "LLM call handling ⚠ 1 LLM call (app/llm.py:26): error handling ✓, retries ✓, timeout ✗, max_tokens ✓",
    "level": "warning",
-   "offset_ms": 6307
+   "offset_ms": 174537
   },
   {
    "stage": "static_detail",
    "message": "RAG pieces ✓ chunking ✓ app/ingest.py:16, embeddings ✓ app/retrieve.py:1, vector store none (in-memory search), retrieval ✓ app/main.py:14",
    "level": "success",
-   "offset_ms": 6333
+   "offset_ms": 174561
   },
   {
    "stage": "static_detail",
    "message": "Guardrails ✓ injection defense (prompts/answer.txt:4)",
    "level": "success",
-   "offset_ms": 6360
+   "offset_ms": 174586
   },
   {
    "stage": "static_done",
    "message": "Checked with code · 12 static checks",
    "level": "success",
-   "offset_ms": 6384
+   "offset_ms": 174610
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 5 criteria",
    "level": "info",
-   "offset_ms": 6411
+   "offset_ms": 174633
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 32844
+   "offset_ms": 198240
   }
  ],
  "files": []

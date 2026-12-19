@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { toast } from 'sonner'
-import { ArrowLeft, Download, ExternalLink, Loader2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, ExternalLink, Loader2, TriangleAlert } from 'lucide-react'
 import { api } from '@/lib/api'
 import { TYPE_LABEL, formatBytes } from '@/lib/assignments'
 import { MANUAL_REVIEW_TEXT, formatWhen, type Receipt } from '@/lib/student'
@@ -15,6 +14,7 @@ import { PageSkeleton } from '@/components/LoadingSkeleton'
 import { Button } from '@/components/ui/button'
 import QuickChecks from './submit/QuickChecks'
 import ResultView from './ResultView'
+import { SubmissionFileLink } from '@/components/SubmissionFileLink'
 
 /**
  * Live pipeline for one submission (design/Pipeline), also its receipt. /student/submissions/:id
@@ -258,28 +258,13 @@ function Activity({ events }: { events: { id: number; message: string; created_a
 }
 
 function FileRow({ submissionId, file }: { submissionId: string; file: Receipt['files'][number] }) {
-  const [busy, setBusy] = useState(false)
-  async function download() {
-    setBusy(true)
-    try {
-      const r = await api<{ url: string }>(`/submissions/${submissionId}/files/${file.index}`)
-      window.location.href = r.url
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
   return (
-    <div className="flex items-center gap-3 rounded-lg border px-3 py-2">
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2">
       <div className="min-w-0 flex-1">
         <div className="truncate font-medium">{file.name}</div>
         <div className="text-meta">{formatBytes(file.size)}</div>
       </div>
-      <Button type="button" variant="ghost" size="sm" onClick={download} disabled={busy}>
-        {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-        Download
-      </Button>
+      <SubmissionFileLink submissionId={submissionId} index={file.index} className="text-[13px]" />
     </div>
   )
 }

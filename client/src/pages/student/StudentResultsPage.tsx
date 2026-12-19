@@ -10,8 +10,9 @@ import StatusBadge from '@/components/StatusBadge'
 import { PageSkeleton } from '@/components/LoadingSkeleton'
 import { Button } from '@/components/ui/button'
 import { fmt } from '../faculty/SubmissionPanel'
+import { formatIstDate } from '@/lib/deadline'
 
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+const day = (iso: string) => formatIstDate(iso, true)
 
 /** Released results, newest first. /student/results */
 export default function StudentResultsPage() {

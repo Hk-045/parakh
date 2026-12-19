@@ -15,6 +15,14 @@ export function calendarDays(t: number, now: number): number {
 export const istTime = (t: number) => new Date(t).toLocaleTimeString('en-IN', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', hour12: false })
 export const istDay = (t: number) => new Date(t).toLocaleDateString('en-IN', { timeZone: ZONE, day: 'numeric', month: 'short' })
 
+/** "14:05:09": a pipeline/timeline clock, in IST like every other time on screen (never the browser's zone). */
+export const istClock = (iso: string) =>
+  new Date(Date.parse(iso)).toLocaleTimeString('en-GB', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+
+/** "19 Dec" (or "19 Dec 2026"): a date on its own, in IST. */
+export const formatIstDate = (iso: string, withYear = false) =>
+  new Date(Date.parse(iso)).toLocaleDateString('en-IN', { timeZone: ZONE, day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' as const } : {}) })
+
 /** "22 Dec, 23:59 IST": the exact moment, the same everywhere. */
 export function formatIst(iso: string): string {
   const t = Date.parse(iso)

@@ -53,6 +53,47 @@ export interface PostprocessInput {
    * criterion lowers that criterion to medium confidence (no flag; the AI may be right).
    */
   staticMissing?: { id?: string; label: string; detail: string; topics: string[]; refs: { file?: string; line_start?: number; line_end?: number; cell?: number }[]; check?: string }[];
+  /**
+   * Facts code knows about the work itself that limit marks (audit P0-1, P1-10):
+   * - notebookNotRun: most code cells never ran, so no output proves the results; criteria that rest on outputs get at most half.
+   * - outOfOrder: cells ran out of order, so the saved outputs may not come from the code as written; confidence at most medium.
+   * - noFormulas: the workbook has no formulas at all; a formulas criterion gets 0 and KPI/summary criteria at most half.
+   * - tracebacks: cells that failed with an error; confidence at most medium (the AI judges what is missing).
+   */
+  work?: { notebookNotRun?: boolean; outOfOrder?: boolean; noFormulas?: boolean; tracebacks?: number };
+}
+
+/** Criteria whose marks rest on what the notebook printed or plotted (metrics, results, EDA, conclusions). */
+export const OUTPUT_DEPENDENT = /metric|evaluat|result|score|\beda\b|explor|insight|conclusion|interpret|plot|compar|cross.?valid|validation|performance|accura/i;
+/** Excel criteria that a typed-in number cannot satisfy. */
+const FORMULA_CRITERION = /formula/i;
+const KPI_DEPENDENT = /\bkpis?\b|summar|total|pivot|sumifs|calculat/i;
+
+/** Applies the work caps to one criterion; returns the capped marks. Pure, unit-tested. */
+export function capForWork(r: { name: string; description?: string; max_marks: number }, marks: number, work: PostprocessInput['work'], notes: string[]): number {
+  if (!work) return marks;
+  const text = `${r.name} ${r.description ?? ''}`;
+  let cap = r.max_marks;
+  let why = '';
+  if (work.notebookNotRun && OUTPUT_DEPENDENT.test(text)) {
+    cap = r.max_marks / 2;
+    why = 'the notebook was not run, so no output shows these results (typed numbers get no credit)';
+  }
+  if (work.noFormulas) {
+    if (FORMULA_CRITERION.test(r.name)) {
+      cap = 0;
+      why = 'the workbook has no formulas at all';
+    } else if (KPI_DEPENDENT.test(text)) {
+      cap = Math.min(cap, r.max_marks / 2);
+      why = 'the workbook has no formulas, so nothing shows how these numbers were worked out';
+    }
+  }
+  cap = Math.floor(cap * 2) / 2; // whole or half marks
+  if (marks > cap) {
+    notes.push(`capped by code from ${marks} to ${cap}: ${why}`);
+    return cap;
+  }
+  return marks;
 }
 
 /**
@@ -101,6 +142,19 @@ export function criterionFamilies(r: { name: string; description?: string; categ
 
 /** Notebook cell citations: {cell: "7"} (no sheet) → {file: "cell 7"}, so every check reads one shape. */
 export function normalizeEvidence(e: Evidence): Evidence {
+  // A SQL answer cited like a file ({file: "Q4", line_start: 3}) or as "question 4": it is question Q4 (audit P0-4).
+  const asQuestion = (v: unknown) => String(v ?? '').match(/^\s*(?:q|question)\s*(\d+)\s*$/i)?.[1];
+  if (e.question !== undefined) {
+    const n = asQuestion(e.question);
+    const { file: _f, ...rest } = e;
+    const base = e.file !== undefined && asQuestion(e.file) ? rest : e;
+    if (n) return { ...base, question: `Q${n}` };
+    return base;
+  }
+  if (e.file !== undefined && asQuestion(e.file)) {
+    const { file, ...rest } = e;
+    return { ...rest, question: `Q${asQuestion(file)}` };
+  }
   if (e.sheet === undefined && e.cell !== undefined) {
     const m = String(e.cell).match(/^\s*(?:cell\s*)?(\d+)\s*$/i);
     if (m) {
@@ -142,6 +196,7 @@ export const HEAVY_CUT = 0.3;
 export function evidenceProblem(e: Evidence, index: EvidenceIndex): string | null {
   const used = [e.file !== undefined, e.question !== undefined, e.sheet !== undefined || e.cell !== undefined, e.page !== undefined || e.visual !== undefined, e.sample !== undefined, e.check !== undefined].filter(Boolean).length;
   if (used === 0) return 'points at nothing';
+  if (e.question !== undefined) return index.questions.includes(e.question) ? null : `question ${e.question} does not exist`;
   if (e.file !== undefined) {
     const last = index.files[e.file];
     if (last === undefined) return `file "${e.file}" is not in the submission`;
@@ -150,7 +205,6 @@ export function evidenceProblem(e: Evidence, index: EvidenceIndex): string | nul
     if (a < 1 || b < a || b > last) return `lines ${a}-${b} are outside ${e.file} (1-${last})`;
     return null;
   }
-  if (e.question !== undefined) return index.questions.includes(e.question) ? null : `question ${e.question} does not exist`;
   if (e.sheet !== undefined || e.cell !== undefined) {
     if (!e.sheet || !index.sheets[e.sheet]) return `sheet "${e.sheet ?? ''}" does not exist`;
     if (e.cell !== undefined && !/^\$?[A-Z]{1,3}\$?\d{1,7}(:\$?[A-Z]{1,3}\$?\d{1,7})?$/.test(e.cell)) return `cell "${e.cell}" is not a cell address`;
@@ -224,6 +278,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
   const qs = input.questionStatus ?? {};
   const staticDoubts: string[] = [];
   const unknownNameDoubts: string[] = [];
+  const cappedNames: string[] = [];
 
   const criteria: FinalCriterion[] = rubric.map((r) => {
     const got = ai.criteria.find((c) => c.criterion_id === r.id);
@@ -236,6 +291,9 @@ export function postprocess(input: PostprocessInput): StoredResult {
     const clamped = Math.min(Math.max(marks, 0), r.max_marks);
     if (clamped !== marks) notes.push(`marks clamped from ${marks} to ${clamped}`);
     marks = round2(clamped);
+    const beforeCap = marks;
+    marks = capForWork(r, marks, input.work, notes);
+    const capped = marks < beforeCap;
     const kept: Evidence[] = [];
     const removed: string[] = [];
     for (const raw of got.evidence) {
@@ -277,8 +335,23 @@ export function postprocess(input: PostprocessInput): StoredResult {
       confidence = 'low';
       unknownNameDoubts.push(r.name);
     }
-    return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason: got.reason, evidence: kept, confidence, notes };
+    if (capped) {
+      confidence = lower(confidence, 'medium');
+      cappedNames.push(r.name);
+    }
+    // The student reads why the marks are lower than the AI's words suggest.
+    const capWhy = capped ? notes.find((n) => n.startsWith('capped by code'))?.split(': ').slice(1).join(': ') : '';
+    const reason = capped ? `${got.reason} Marks capped at ${marks} of ${r.max_marks}: ${capWhy}.` : got.reason;
+    return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason, evidence: kept, confidence, notes, ...(capped ? { ai_marks: beforeCap } : {}) };
   });
+  // One mistake, one deduction (audit P1-11): two criteria losing marks for the same wrong SQL question, and the
+  // second one does not say "same root cause as …" → a possible double deduction for the faculty to check.
+  for (const d of doubleDeductions(criteria, qs)) {
+    const c = criteria.find((x) => x.criterion_id === d.criterion_id)!;
+    c.notes.push(`possible double deduction: ${d.question} also lost marks under "${d.owner}", and this reason does not say "same root cause as ${d.owner}"`);
+    c.confidence = lower(c.confidence, 'medium');
+    if (!confidenceReasons.includes('a possible double deduction')) confidenceReasons.push('a possible double deduction');
+  }
   if (unknownNameDoubts.length) confidenceReasons.push(`the AI doubted a name it may not know in ${unknownNameDoubts.map((n) => `"${n}"`).join(', ')}`);
   for (const c of ai.criteria) {
     if (!rubric.some((r) => r.id === c.criterion_id)) flags.push({ type: 'other', detail: `The AI marked an unknown criterion (${c.criterion_id}); ignored.`, source: 'code' });
@@ -345,6 +418,22 @@ export function postprocess(input: PostprocessInput): StoredResult {
       );
     }
   }
+  if (cappedNames.length && confidence === 'high') {
+    confidence = 'medium';
+    confidenceReasons.push(`code capped ${cappedNames.map((n) => `"${n}"`).join(', ')}`);
+  }
+  if (input.work?.notebookNotRun && confidence === 'high') {
+    confidence = 'medium';
+    confidenceReasons.push('the notebook was not run');
+  }
+  if (input.work?.tracebacks && confidence === 'high') {
+    confidence = 'medium';
+    confidenceReasons.push(`${input.work.tracebacks} ${input.work.tracebacks === 1 ? 'cell' : 'cells'} failed with an error`);
+  }
+  if (input.work?.outOfOrder && confidence === 'high') {
+    confidence = 'medium';
+    confidenceReasons.push('cells ran out of order, so the saved outputs may not come from the code as written');
+  }
   if (staticDoubts.length && confidence === 'high') {
     confidence = 'medium';
     confidenceReasons.push(`full marks on ${staticDoubts.map((n) => `"${n}"`).join(', ')} although a static check found something missing`);
@@ -376,4 +465,23 @@ export function postprocess(input: PostprocessInput): StoredResult {
     auto_release_ok: confidence === 'high' && flags.length === 0,
     ai_total_reported: ai.total,
   };
+}
+
+/**
+ * Criteria that lose marks citing the same wrong SQL question: the first (rubric order) owns the mistake; a later one
+ * must say "same root cause as <owner>". Returns the later ones that don't. Pure, unit-tested.
+ */
+export function doubleDeductions(criteria: { criterion_id: string; name: string; marks: number; max_marks: number; reason: string; evidence: Evidence[] }[], qs: Record<string, string>) {
+  const out: { criterion_id: string; question: string; owner: string }[] = [];
+  const owners = new Map<string, string>();
+  for (const c of criteria) {
+    if (c.marks >= c.max_marks) continue;
+    const wrong = [...new Set(c.evidence.map((e) => e.question).filter((q): q is string => !!q && !!qs[q] && qs[q] !== 'match'))];
+    for (const q of wrong) {
+      const owner = owners.get(q);
+      if (!owner) owners.set(q, c.name);
+      else if (!/same root cause/i.test(c.reason)) out.push({ criterion_id: c.criterion_id, question: q, owner });
+    }
+  }
+  return out;
 }

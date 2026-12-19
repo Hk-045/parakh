@@ -1,5 +1,6 @@
 import type { SubmissionType } from './assignments'
 import type { PipelineEvent } from './student'
+import { istClock } from './deadline'
 
 /**
  * The live pipeline (CLAUDE.md §5 Student, design/Pipeline). Built only from real events and the
@@ -196,7 +197,8 @@ export function isSettled(status: string | undefined, isLatest = true) {
   return !isLatest || ['released', 'needs_manual_review', 'manual_review', 'ai_draft_ready', 'under_review', 'reviewed'].includes(status)
 }
 
-export const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+/** Timeline times, in IST (the receipt and every list use the same zone). */
+export const clock = (iso: string) => istClock(iso)
 
 /** m:ss (or h:mm:ss) */
 export function elapsed(ms: number) {

@@ -247,6 +247,8 @@ export function formatWhen(iso: string) {
   return formatIst(iso)
 }
 
+const WITH_FACULTY = ['ai_draft_ready', 'under_review', 'reviewed']
+
 /** Status + next action for one row of "Due next". */
 export function rowState(a: StudentListItem, now: number): {
   label: string
@@ -259,7 +261,11 @@ export function rowState(a: StudentListItem, now: number): {
     const label = a.latest.status === 'ready_for_evaluation' ? 'Ready for evaluation' : a.latest.status === 'evaluating' ? 'Evaluating' : 'Processing'
     return { label: a.latest.is_late ? `${label} · Late` : label, tone: a.latest.is_late ? 'warning' : 'neutral', action: 'Track' }
   }
-  if (a.latest) return a.latest.is_late ? { label: 'Late', tone: 'warning', action: 'Open' } : { label: 'Submitted', tone: 'neutral', action: 'Open' }
+  if (a.latest) {
+    // AI draft ready, under review, reviewed (or release scheduled): the work is with the faculty now.
+    const label = WITH_FACULTY.includes(a.latest.status) ? 'With faculty' : 'Submitted'
+    return { label: a.latest.is_late ? `${label} · Late` : label, tone: a.latest.is_late ? 'warning' : 'neutral', action: 'Open' }
+  }
   if (a.closed) return { label: 'Closed', tone: 'neutral', action: 'View' }
   if (new Date(a.deadline).getTime() < now) return { label: 'Late', tone: 'warning', action: 'Submit' }
   return { label: 'Not started', tone: 'neutral', action: 'Submit' }

@@ -172,7 +172,8 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
   const waiting = status === 'ready_for_evaluation'
   const steps: Step[] = defs.map((d, i) => {
     if (d.done) return { key: d.key, label: d.label, state: 'done', at: d.at, detail: d.detail, items: d.items?.length ? d.items : undefined }
-    if (i < idx || idx === -1) return { key: d.key, label: d.label, state: 'skipped', detail: /^Not run/.test(d.hint) ? d.hint : 'Not run for this submission' }
+    // Still waiting for evaluation: a code check that hasn't started may yet run, so it stays upcoming.
+    if ((i < idx || idx === -1) && !(waiting && d.optional && !d.started)) return { key: d.key, label: d.label, state: 'skipped', detail: /^Not run/.test(d.hint) ? d.hint : 'Not run for this submission' }
     if (i !== idx) return { key: d.key, label: d.label, state: 'upcoming', detail: d.hint }
     if (stopped)
       return {

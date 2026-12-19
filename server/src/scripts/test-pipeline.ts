@@ -125,11 +125,12 @@ async function stepChecks() {
   const read = [...base, ev(3, 'ingest_started'), ev(8, 'safety_started'), ev(9, 'safety_done', 'Safety checks done · nothing found'), ev(4, 'ingest_done')];
   const verified = (p: Pipe) => p.steps.find((s) => s.key === 'verified')!;
   const evaluating = buildPipeline('sql', 'evaluating', [...read, ev(5, 'ai_started', 'AI evaluation started · scoring 4 criteria')]);
-  check('steps: while the AI evaluates, Verified is grey "Up next…" and AI evaluation runs', verified(evaluating).state === 'upcoming' && /^Up next: your answers are compared with the expected results/.test(verified(evaluating).detail ?? '') && evaluating.steps.find((s) => s.key === 'ai')?.state === 'running' && evaluating.phase === 'running');
+  // Round 3 P1-8: strictly in order. A code check the AI step has passed never ran, so it reads "Not run" (not "Up next").
+  check('steps: while the AI evaluates, a code check that never ran reads "Not run" and AI evaluation runs', verified(evaluating).state === 'skipped' && /^Not run/.test(verified(evaluating).detail ?? '') && evaluating.steps.find((s) => s.key === 'ai')?.state === 'running' && evaluating.phase === 'running');
   const drafted = buildPipeline('sql', 'ai_draft_ready', [...read, ev(5, 'ai_started'), ev(6, 'ai_done', 'AI draft ready')]);
-  check('steps: AI draft ready → AI ticks, Verified stays grey "Not run for this type yet"', verified(drafted).state === 'upcoming' && verified(drafted).detail === 'Not run for this type yet' && ['ai', 'draft'].every((k) => drafted.steps.find((s) => s.key === k)?.state === 'done') && drafted.phase === 'review', drafted.phase);
+  check('steps: AI draft ready → AI ticks, Verified reads "Not run for this type yet" (not ticked)', verified(drafted).state === 'skipped' && verified(drafted).detail === 'Not run for this type yet' && ['ai', 'draft'].every((k) => drafted.steps.find((s) => s.key === k)?.state === 'done') && drafted.phase === 'review', drafted.phase);
   const releasedSql = buildPipeline('excel', 'released', read);
-  check('steps: even after release Verified is not ticked without its events', verified(releasedSql).state === 'upcoming' && releasedSql.steps.filter((s) => s.key !== 'verified').every((s) => s.state === 'done'));
+  check('steps: even after release Verified is not ticked without its events', verified(releasedSql).state === 'skipped' && releasedSql.steps.filter((s) => s.key !== 'verified').every((s) => s.state === 'done'));
   const checkedSql = buildPipeline('sql', 'ai_draft_ready', [...read, ev(5, 'verify_started'), ev(6, 'verify_done', '4 of 5 queries match'), ev(7, 'ai_done')]);
   check('steps: Verified ticks when its code check ran', verified(checkedSql).state === 'done' && verified(checkedSql).detail === '4 of 5 queries match');
   const aiFailed = buildPipeline('notebook', 'needs_manual_review', [...read, ev(5, 'ai_started'), ev(6, 'eval_failed', 'x')]);

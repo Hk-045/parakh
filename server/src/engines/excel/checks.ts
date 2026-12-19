@@ -154,6 +154,10 @@ const STOP = new Set(['the', 'and', 'for', 'of', 'in', 'all', 'each', 'per', 'by
 export const labelWords = (s: string) =>
   s.toLowerCase().replace(/[%#]/g, (m) => ` ${m} `).split(/[^a-z0-9%#]+/).filter(Boolean).map((w) => SYN[w] ?? w).filter((w) => !STOP.has(w));
 const letters = (n: number) => { let t = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) t = String.fromCharCode(65 + ((n - 1) % 26)) + t; return t; };
+/** A check about a total, and the row label of a table's total row. */
+const TOTAL_WORD = /\b(total|overall|all|company|company-wide|companywide|grand|whole)\b/i;
+const TOTAL_ROW = /^(all|total|overall|company|company-wide|company wide|companywide|grand total|all departments|all employees|whole company)\b/i;
+const TOTAL_WORDS = new Set(['total', 'overall', 'all', 'company', 'companywide', 'grand', 'whole', 'wide']);
 
 export async function checkWorkbook(buf: Buffer, valueChecks: ValueCheckInput[]): Promise<ExcelCheckReport> {
   const { sheets, zip } = await readCells(buf);
@@ -242,8 +246,39 @@ export async function checkWorkbook(buf: Buffer, valueChecks: ValueCheckInput[])
       }
       return pick;
     };
-    // An exact label first, then the table, then a looser label.
-    const answer = nextTo(1) ?? table() ?? nextTo(0.6);
+    // Round 2 P1: a total ("Total leavers", "Overall attrition rate", "Company-wide headcount") lives on the
+    // All/Total/Overall/Company row of the table, not in the first cell under the column header (that is one
+    // department). So for a total, first: that row x the column the rest of the label names; then a row label that
+    // says total and names the thing, with the answer to its right. The header-adjacent lookups come after.
+    const totalFirst = () => {
+      if (!TOTAL_WORD.test(vc.label)) return null;
+      const rest = want.filter((w) => !TOTAL_WORDS.has(w));
+      if (!rest.length) return null;
+      const covers = (c: Cell, share: number) => {
+        const have = new Set(labelWords(c.value!));
+        return rest.filter((w) => have.has(w)).length / rest.length >= share;
+      };
+      for (const row of textCells) {
+        if (!TOTAL_ROW.test(row.value!.trim())) continue;
+        const heads = textCells
+          .filter((h) => h.sheet === row.sheet && rowOf(h.ref) < rowOf(row.ref) && colOf(h.ref) > colOf(row.ref) && covers(h, 0.6))
+          .sort((a, b) => rowOf(b.ref) - rowOf(a.ref));
+        for (const head of heads) {
+          const cell = byPos.get(`${row.sheet}!${letters(colOf(head.ref))}${rowOf(row.ref)}`);
+          if (cell && answerable(cell)) return { cell, why: `row "${row.value}" × column "${head.value}"` };
+        }
+      }
+      for (const label of textCells) {
+        if (!TOTAL_WORD.test(label.value!) || !covers(label, 1)) continue;
+        const cell = answerCells
+          .filter((c) => c !== label && c.sheet === label.sheet && answerable(c) && rowOf(c.ref) === rowOf(label.ref) && colOf(c.ref) > colOf(label.ref) && colOf(c.ref) <= colOf(label.ref) + 3)
+          .sort((a, b) => colOf(a.ref) - colOf(b.ref))[0];
+        if (cell) return { cell, why: `next to "${label.value}"` };
+      }
+      return null;
+    };
+    // An exact label first, then the table, then a looser label (a total: its row first, see above).
+    const answer = totalFirst() ?? nextTo(1) ?? table() ?? nextTo(0.6);
     const found = (cell: Cell, why = '') => {
       const via = cell.formula ? 'formula' : 'typed';
       const where = cellRef(cell.sheet, cell.ref);

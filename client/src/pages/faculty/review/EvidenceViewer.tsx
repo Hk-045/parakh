@@ -429,7 +429,7 @@ function ExcelViewer({ viewer, focus }: { viewer: Extract<Viewer, { kind: 'excel
                         <td className="px-1.5 py-1 text-muted-foreground">{r.row}</td>
                         {cols.map((c) => (
                           <td key={c} className={cn('px-1.5 py-1 whitespace-nowrap', hit(`${c}${r.row}`) && 'bg-[rgba(250,204,21,0.22)]')}>
-                            {r.cells[c] ?? ''}
+                            <CellText text={r.cells[c] ?? ''} />
                           </td>
                         ))}
                       </tr>
@@ -499,5 +499,22 @@ function PagesViewer({ pages, insights, focus }: { pages: Detail['pages']; insig
         </div>
       )}
     </section>
+  )
+}
+
+/** Round 2 P1: a long text cell (a written note) shows its start; hover shows all of it, a click opens it in place. */
+function CellText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  if (text.length <= 80) return <>{text}</>
+  return (
+    <button
+      type="button"
+      title={text}
+      aria-expanded={open}
+      onClick={() => setOpen((o) => !o)}
+      className={cn('text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', open && 'block max-w-[60ch] whitespace-normal')}
+    >
+      {open ? text : `${text.slice(0, 80)}…`}
+    </button>
   )
 }

@@ -583,6 +583,47 @@ export const TEMPLATES: Template[] = [
       mistakes: { file: 'excel-hr-attrition-mistakes.xlsx' },
     },
   },
+  // Round 2 P1 golden: totals sit on an "All" row; a long insight note on its own sheet.
+  {
+    id: 'excel-hr-attrition-v2',
+    name: 'Excel: HR attrition v2 (golden)',
+    summary: 'DA · .xlsx · verified · 10 marks',
+    hidden: true,
+    draft: {
+      title: 'HR attrition by department in Excel',
+      domain: 'DA',
+      submission_type: 'excel',
+      total_marks: 10,
+      problem_statement:
+        'Download hr_attrition_v2.xlsx (36 employees) and build a Summary sheet with formulas that point at the Data sheet. ' +
+        'Answer the questions below and upload the workbook.',
+      type_notes: 'Data sheet columns: employee_id, department (Sales, Engineering, Operations, HR), tenure_years, left_company (Yes/No).',
+      grader_notes: 'The All row is the sum of the department rows; the overall rate is total leavers / total headcount (15 / 36 = 41.7%), not the average of the department rates.',
+      questions: [
+        { prompt: 'Count the headcount and the leavers of each department, and the total for the whole company on an All row.', reference_query: '', order_matters: false },
+        { prompt: 'What is the overall attrition rate (total leavers / total headcount), as a percent with 1 decimal place?', reference_query: '', order_matters: false },
+        { prompt: 'Write your insights about attrition on a sheet named Insights, with the numbers that support them.', reference_query: '', order_matters: false },
+      ],
+      rubric: [
+        { name: 'Headcount and leavers correct', category: 'correctness', description: 'Headcount and leavers per department and in total are right.', max_marks: 3, levels: lv(3, 1.5, 'All counts and totals right.', 'Some counts or totals wrong.') },
+        { name: 'Attrition rates', category: 'correctness', description: 'Department and overall attrition rates are right, as percents with 1 decimal.', max_marks: 3, levels: lv(3, 1.5, 'All rates right.', 'Some rates wrong.') },
+        { name: 'Formulas', category: 'correctness', description: 'Every answer is a formula that points at the data; no typed numbers.', max_marks: 2, levels: lv(2, 1, 'Every answer is a formula.', 'Some answers typed in.') },
+        { name: 'Insight note', category: 'insights', description: 'Clear insights backed by numbers that match the data.', max_marks: 2, levels: lv(2, 1, 'Clear insights with the right numbers.', 'Vague, or a number is wrong.') },
+      ],
+      sql_schema: '',
+      sql_seed: '',
+      value_checks: [
+        { label: 'Total leavers', expected: '15', tolerance: 0, question: 'Q1' },
+        { label: 'Engineering headcount', expected: '10', tolerance: 0, question: 'Q1' },
+        { label: 'Overall attrition rate', expected: '0.417', tolerance: 0.0005, question: 'Q2', percent: true },
+      ],
+    },
+    dataset: 'hr_attrition_v2.xlsx',
+    samples: {
+      good: { file: 'excel-hr-attrition-v2-good.xlsx' },
+      mistakes: { file: 'excel-hr-attrition-v2-good.xlsx' },
+    },
+  },
 ];
 
 export const findTemplate = (id: string) => TEMPLATES.find((t) => t.id === id);

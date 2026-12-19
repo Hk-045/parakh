@@ -59,6 +59,35 @@ const pp = (a: Ai, over: Partial<Parameters<typeof postprocess>[0]> = {}) =>
   postprocess({ ai: a, rubric: RUBRIC, index: INDEX, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0, ...over });
 
 function unitChecks() {
+  // Round 2 P1: the unreadable cap lands only on criteria that rest on the unreadable part.
+  {
+    const rub = [
+      { id: 'h', name: 'Headcount and leavers correct', max_marks: 3 },
+      { id: 'n', name: 'Insight note', max_marks: 2 },
+    ];
+    const idx = { files: {}, questions: [], sheets: { Summary: true as const, Insights: true as const }, pages: 0, samples: 0 };
+    const r = postprocess({
+      ai: ai({
+        criteria: [
+          { criterion_id: 'h', marks: 2.5, max_marks: 3, reason: 'Headcount and leavers are right; the All row is summed.', evidence: [{ sheet: 'Summary', cell: 'C6' }], confidence: 'high' },
+          { criterion_id: 'n', marks: 2, max_marks: 2, reason: 'A clear insight.', evidence: [{ sheet: 'Insights', cell: 'A1' }], confidence: 'high' },
+        ],
+        total: 4.5,
+        flags: [{ type: 'unreadable', detail: 'The note in Insights!A1 is cut off after "Leavers acro".' }],
+      }),
+      rubric: rub, index: idx, latePenaltyPct: 0, engineRan: true, fallbackUsed: false, cutRatio: 0,
+    });
+    const m = (id: string) => r.criteria.find((c) => c.criterion_id === id)!;
+    const flag = r.flags.find((f) => f.type === 'unreadable');
+    check('unreadable cap: a criterion whose values are read elsewhere (Summary!C6) keeps its marks', m('h').marks === 2.5, `${m('h').marks}`);
+    check('unreadable cap: the criterion that rests on Insights!A1 is capped at half', m('n').marks === 1, `${m('n').marks}`);
+    check('unreadable cap: the flag names what could not be read and which criteria the cap touched', !!flag && /Insights!A1/.test(flag.detail) && /Capped: "Insight note"/.test(flag.detail) && !/Headcount/.test(flag.detail), flag?.detail);
+    const noPlace = postprocess({
+      ai: ai({ flags: [{ type: 'unreadable', detail: 'The screenshot is blurred.' }] }),
+      rubric: RUBRIC, index: INDEX, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0,
+    });
+    check('unreadable cap: a flag that names no place keeps the old rule (accuracy criteria capped)', noPlace.criteria.find((c) => c.criterion_id === 'c1')!.marks === 2 && noPlace.criteria.find((c) => c.criterion_id === 'c2')!.marks === 2);
+  }
   // Part D: SDK errors become AiErrors; only a rejected document (or a refusal / bad answer twice) is permanent.
   const h = new Headers();
   const mapped = [

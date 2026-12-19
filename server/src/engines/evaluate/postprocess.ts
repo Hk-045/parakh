@@ -84,6 +84,12 @@ export interface WorkFacts {
    * could confirm none of the expected values, so accuracy earns 0 (the same every run); "partly": a 50% cap.
    */
   unreadable?: 'partly' | 'nothing';
+  /**
+   * Round 2 P1: what could not be read, as the AI's flag names it (cells "Insights!A1", pages "page 3"). The cap then
+   * applies only to criteria that rest on that part; a criterion whose values were read elsewhere keeps its marks.
+   */
+  unreadableRefs?: string[];
+  unreadableDetail?: string;
   /** SQL: questions whose output is typed in (reads no table), out of how many questions. They earn nothing anywhere. */
   hardcoded?: { labels: string[]; total: number };
 }
@@ -102,7 +108,50 @@ const KPI_DEPENDENT = /\bkpis?\b|summar|total|pivot|sumifs|calculat/i;
 /** Criteria that credit values as correct (capped when the AI could not read the work). */
 const ACCURACY_CRITERION = /accura|correct/i;
 
-export function capForWork(r: { name: string; description?: string; max_marks: number }, marks: number, work: PostprocessInput['work'], notes: string[]): number {
+/** Cell ("Insights!A1", "A1") and page ("page 3") references in a text, lower-cased; sheet names on their own too. */
+export function partRefs(text: string): string[] {
+  const out = new Set<string>();
+  // An unquoted sheet name has no spaces ('My sheet'!A1 is quoted), so "the note in Insights!A1" reads "Insights".
+  for (const m of text.matchAll(/(?:'([^']+)'|\b([A-Za-z][\w.]{0,40}))!\$?([A-Z]{1,3})\$?(\d+)/g)) {
+    const sheet = (m[1] ?? m[2]).trim().toLowerCase();
+    out.add(`${sheet}!${m[3]}${m[4]}`.toLowerCase());
+    out.add(`sheet:${sheet}`);
+  }
+  for (const m of text.matchAll(/\b(?:sheet|tab)\s+["“']?([A-Za-z][\w ]{0,40}?)["”']?(?=[\s,.;:)]|$)/gi)) out.add(`sheet:${m[1].trim().toLowerCase()}`);
+  for (const m of text.matchAll(/\bpages?\s+(\d+)/gi)) out.add(`page:${m[1]}`);
+  return [...out];
+}
+
+/** The references one criterion's own evidence points at, in the same form as partRefs. */
+function evidenceRefs(evidence: Evidence[]): string[] {
+  const out: string[] = [];
+  for (const e of evidence) {
+    if (e.sheet) {
+      out.push(`sheet:${e.sheet.toLowerCase()}`);
+      if (e.cell) out.push(`${e.sheet}!${e.cell}`.toLowerCase().replace(/\$/g, ''));
+    } else if (e.cell) out.push(...partRefs(e.cell));
+    if (e.page !== undefined) out.push(`page:${e.page}`);
+  }
+  return out;
+}
+
+const SAYS_UNREADABLE = /could ?n[o']t (?:be )?read|cannot (?:be )?read|cut off|truncated|unreadable|illegible|blurr/i;
+
+/**
+ * Round 2 P1: does this criterion rest on the part the AI could not read? Yes when its own reason says so, or its
+ * evidence points at the same sheet/cell/page. When the flag names no place at all (a blurred screenshot), the old
+ * rule stands: every accuracy criterion.
+ */
+export function dependsOnUnreadable(r: { name: string }, got: { reason?: string; lost_because?: string; evidence?: Evidence[] } | undefined, work: WorkFacts): boolean {
+  if (!work.unreadable) return false;
+  if (got && SAYS_UNREADABLE.test(`${got.reason ?? ''} ${got.lost_because ?? ''}`)) return true;
+  const refs = work.unreadableRefs ?? [];
+  if (!refs.length) return ACCURACY_CRITERION.test(r.name);
+  const mine = evidenceRefs(got?.evidence ?? []);
+  return mine.some((x) => refs.includes(x));
+}
+
+export function capForWork(r: { name: string; description?: string; max_marks: number }, marks: number, work: PostprocessInput['work'], notes: string[], readsUnreadable?: boolean): number {
   if (!work) return marks;
   const text = `${r.name} ${r.description ?? ''}`;
   let cap = r.max_marks;
@@ -126,12 +175,17 @@ export function capForWork(r: { name: string; description?: string; max_marks: n
   }
   // Stale is weaker evidence than broken (re-running may reproduce the same numbers), so a milder cap.
   // The AI said part of the work could not be read: values it could not read are never credited as correct.
-  if (work.unreadable === 'nothing' && ACCURACY_CRITERION.test(r.name)) {
+  // Round 2 P1: only criteria that rest on the unreadable part (readsUnreadable; without it, the old accuracy rule).
+  const hit = readsUnreadable ?? ACCURACY_CRITERION.test(r.name);
+  const part = work.unreadableRefs?.filter((x) => !x.startsWith('sheet:')).map((x) => x.replace(/^page:/, 'page ')).join(', ') || work.unreadableRefs?.map((x) => x.replace(/^sheet:/, 'sheet ')).join(', ');
+  if (work.unreadable === 'nothing' && hit) {
     cap = 0;
     why = 'the work could not be read clearly and none of the expected values could be confirmed, so none is credited (check the original)';
-  } else if (work.unreadable && ACCURACY_CRITERION.test(r.name) && r.max_marks / 2 < cap) {
+  } else if (work.unreadable && hit && r.max_marks / 2 < cap) {
     cap = r.max_marks / 2;
-    why = 'part of the work could not be read clearly, so its values cannot be credited as correct';
+    why = part
+      ? `${part} could not be read clearly and this criterion rests on it, so its values cannot be credited as correct`
+      : 'part of the work could not be read clearly, so its values cannot be credited as correct';
   }
   // Typed-in SQL output earns no credit in ANY criterion: only the real queries count (their share of max).
   if (work.hardcoded?.labels.length && work.hardcoded.total > 0) {
@@ -416,11 +470,15 @@ export function postprocess(input: PostprocessInput): StoredResult {
   const staticDoubts: string[] = [];
   const unknownNameDoubts: string[] = [];
   const cappedNames: string[] = [];
+  const unreadableCapped: string[] = [];
 
   const unreadable = ai.flags.some((f) => f.type === 'unreadable');
   // Nothing confirmed: a dashboard with value checks where the cross-check matched none of them.
   const nothingRead = !!input.vision && input.vision.crossChecked > 0 && (input.vision.matched ?? 0) === 0;
-  const work: WorkFacts | undefined = unreadable ? { ...(input.work ?? emptyWork()), unreadable: nothingRead ? 'nothing' : 'partly' } : input.work;
+  const unreadableDetail = ai.flags.filter((f) => f.type === 'unreadable').map((f) => f.detail).join(' ');
+  const work: WorkFacts | undefined = unreadable
+    ? { ...(input.work ?? emptyWork()), unreadable: nothingRead ? 'nothing' : 'partly', unreadableRefs: partRefs(unreadableDetail), unreadableDetail }
+    : input.work;
   const criteria: FinalCriterion[] = rubric.map((r) => {
     const got = ai.criteria.find((c) => c.criterion_id === r.id);
     if (!got) {
@@ -433,7 +491,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
     if (clamped !== marks) notes.push(`marks clamped from ${marks} to ${clamped}`);
     marks = round2(clamped);
     const beforeCap = marks;
-    marks = capForWork(r, marks, work, notes);
+    marks = capForWork(r, marks, work, notes, work?.unreadable ? dependsOnUnreadable(r, got, work) : undefined);
     const capped = marks < beforeCap;
     const kept: Evidence[] = [];
     const removed: string[] = [];
@@ -496,6 +554,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
     if (capped) {
       confidence = lower(confidence, 'medium');
       cappedNames.push(r.name);
+      if (notes.some((n) => /could not be read/.test(n))) unreadableCapped.push(r.name);
     }
     // The student reads why the marks are lower than the AI's words suggest.
     const capWhy = capped ? notes.find((n) => n.startsWith('capped by code'))?.split(': ').slice(1).join(': ') : '';
@@ -586,6 +645,13 @@ export function postprocess(input: PostprocessInput): StoredResult {
         !crossChecked ? 'read by AI vision; no code check confirms the numbers' : 'read by AI vision; not every KPI matches the values computed from the dataset',
       );
     }
+  }
+  // Round 2 P1: the unreadable flag says what could not be read and which criteria the cap touched.
+  if (work?.unreadable) {
+    const tail = unreadableCapped.length
+      ? ` Capped: ${unreadableCapped.map((n) => `"${n}"`).join(', ')} (they rest on this part).`
+      : ' No marks capped: no criterion rests on this part.';
+    for (const f of flags) if (f.type === 'unreadable' && !f.detail.includes(tail.trim())) f.detail = `${f.detail}${tail}`;
   }
   if (cappedNames.length && confidence === 'high') {
     confidence = 'medium';

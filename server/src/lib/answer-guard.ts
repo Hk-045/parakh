@@ -92,14 +92,42 @@ export function hideAnswers(text: string, s: AnswerSecrets, _sql = false): strin
   return text
     .split(/\n/)
     .map((line) => {
+      // Round 2 P1: a bracketed aside that names an expected value goes whole ("(e.g. it returns 4970)"), so a
+      // sentence is never replaced from inside a bracket and the bracket is never left open.
+      let bare = line.replace(/\s*\(([^()]*)\)/g, (m, inner: string) => (leaks(inner, s) ? '' : m));
+      // A bracket opened and never closed whose tail names a value: the aside goes to the end of the line.
+      const lastOpen = bare.lastIndexOf('(');
+      if (lastOpen > -1 && !bare.slice(lastOpen).includes(')') && leaks(bare.slice(lastOpen), s)) {
+        const head = bare.slice(0, lastOpen).trimEnd();
+        bare = /[.!?:;]$/.test(head) ? head : `${head}.`;
+      }
       const out: string[] = [];
-      for (const sentence of line.split(/(?<=[.!?])\s+(?=[A-Z0-9("'`•*-])/)) {
+      for (const sentence of bare.split(/(?<=[.!?])\s+(?=[A-Z0-9("'`•*-])/)) {
         const next = leaks(sentence, s) ? cleanSentence(sentence) : sentence;
         if (out[out.length - 1] !== next) out.push(next);
       }
-      return out.join(' ');
+      const joined = out.join(' ');
+      // Only text we changed is tidied; a line that names no expected value comes back exactly as written.
+      if (bare === line && joined === line) return line;
+      return balanceBrackets(bare === line ? joined : joined.replace(/\s+([.,;:!?])/g, '$1'));
     })
     .join('\n');
+}
+
+/** Drops any bracket left without its partner (a last guard: redacted text never shows "(" or ")" alone). */
+export function balanceBrackets(t: string): string {
+  const open: number[] = [];
+  const drop = new Set<number>();
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === '(') open.push(i);
+    else if (t[i] === ')') {
+      if (open.length) open.pop();
+      else drop.add(i);
+    }
+  }
+  for (const i of open) drop.add(i);
+  if (!drop.size) return t;
+  return [...t].filter((_, i) => !drop.has(i)).join('').replace(/\s{2,}/g, ' ');
 }
 
 /** Keys that hold an expected answer: before the deadline they never reach a student, whatever object they sit in. */

@@ -53,6 +53,8 @@ async function percentStyles(zip: JSZip): Promise<Map<number, number>> {
   });
   return out;
 }
+/** Longest text cell sent on (round 2 P1: was 100 in first rows, 600 elsewhere). */
+const TEXT_CELL_MAX = 2000;
 const pctText = (v: string, decimals: number) => `${(Number(v) * 100).toFixed(decimals)}%`;
 
 export async function ingestExcel(buf: Buffer): Promise<ExcelEvidence> {
@@ -119,10 +121,13 @@ export async function ingestExcel(buf: Buffer): Promise<ExcelEvidence> {
           else sheet.truncated = true;
         }
         const row = Number(ref.replace(/^[A-Z]+/, ''));
-        if (f === undefined && (t === 's' || t === 'inlineStr' || t === 'str') && value && value.trim()) texts.push({ cell: ref, text: value.slice(0, 600), row });
+        // Round 2 P1: a text cell (a written insight or note) is kept up to 2000 characters, here and in the AI's
+        // context; numbers and short values keep the 100-character limit.
+        const isText = f === undefined && (t === 's' || t === 'inlineStr' || t === 'str');
+        if (isText && value && value.trim()) texts.push({ cell: ref, text: value.slice(0, TEXT_CELL_MAX), row });
         if (value !== null && value !== '' && (rows.size < FIRST_ROWS || rows.has(row))) {
           const r = rows.get(row) ?? {};
-          if (Object.keys(r).length < 30) r[ref.replace(/\d+$/, '')] = (display ?? value).slice(0, 100);
+          if (Object.keys(r).length < 30) r[ref.replace(/\d+$/, '')] = (display ?? value).slice(0, isText ? TEXT_CELL_MAX : 100);
           rows.set(row, r);
         }
       }

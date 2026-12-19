@@ -196,6 +196,19 @@ async function unitChecks() {
   const bad = await checkWorkbook(await readFile(new URL('excel-sales-dashboard-mistakes.xlsx', SAMPLES)), checks);
   const st = (id: string) => bad.checks.find((c) => c.id === id || c.label === id);
   check('sample "mistakes": total ✗ in Calc!I2, typed Calc!D12 ⚠, a chart without a title ⚠', st('Total revenue 2024')?.status === 'fail' && st('Total revenue 2024')?.cells[0] === 'Calc!I2' && st('typed_numbers')?.cells.includes('Calc!D12') === true && st('charts')?.status === 'warn' && bad.charts.some((c) => !c.title), `${bad.passed}/${bad.total}`);
+
+  // Round 2 P1: totals on an "All" row; a long text note read in full.
+  const hr2 = findTemplate('excel-hr-attrition-v2')!;
+  const v2Buf = await readFile(new URL('excel-hr-attrition-v2-good.xlsx', SAMPLES));
+  const v2r = await checkWorkbook(v2Buf, hr2.draft.value_checks as never);
+  const v2c = (l: string) => v2r.checks.find((c) => c.label === l);
+  check('total locator: "Total leavers" reads the All row (Summary!C6), not the first department (C2)', v2c('Total leavers')?.status === 'pass' && v2c('Total leavers')?.cells[0] === 'Summary!C6', v2c('Total leavers')?.detail);
+  check('total locator: "Overall attrition rate" reads Summary!D6 (All row), not D2', v2c('Overall attrition rate')?.status === 'pass' && v2c('Overall attrition rate')?.cells[0] === 'Summary!D6', v2c('Overall attrition rate')?.detail);
+  check('total locator: a department check still uses its own row ("Engineering headcount" -> Summary!B3)', v2c('Engineering headcount')?.cells[0] === 'Summary!B3', v2c('Engineering headcount')?.detail);
+  const { ingestExcel } = await import('../ingest/excel.js');
+  const xl = await ingestExcel(v2Buf);
+  const note = xl.sheets.find((x) => x.name === 'Insights')?.first_rows[0]?.cells.A ?? '';
+  check('a 387-character insight cell reaches the AI in full (was cut at 100)', note.length === 387 && note.endsWith('first-year targets.'), `${note.length} chars`);
 }
 
 // ---------------------------------------------------------------------------

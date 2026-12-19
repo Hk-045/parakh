@@ -209,6 +209,20 @@ export const GOLDEN: GoldenCase[] = [
     expect: { range: [0.2, 0.65], notLow: true, noFlag: ['ai_code_disagree'], criteria: [{ name: 'Correct results', marks: [1.5, 2.5] }], studentClean: true },
   },
   {
+    // Round 2 P1: totals on an "All" row and a 387-character insight note on its own sheet (live: two false ✗ and
+    // "Flagged: unreadable" with the headcount criterion capped).
+    key: 'r2-xl-hr-attrition-v2', template: 'excel-hr-attrition-v2', group: 'excel',
+    label: 'HR attrition v2: All row totals, long Insights note (all correct)',
+    file: { sample: 'excel-hr-attrition-v2-good.xlsx', name: 'hr-attrition-v2.xlsx', mime: XLSX },
+    expect: {
+      range: [0.8, 1],
+      notLow: true,
+      noFlag: ['unreadable'],
+      checks: [{ match: /^Total leavers$/, status: ['pass'] }, { match: /^Overall attrition rate$/, status: ['pass'] }, { match: /^Engineering headcount$/, status: ['pass'] }],
+      criteria: [{ name: 'Headcount and leavers correct', marks: [2.5, 3] }, { name: 'Insight note', marks: [1.5, 2] }],
+    },
+  },
+  {
     key: 'final-xl-hr-attrition', template: 'excel-hr-attrition', group: 'excel',
     label: 'HR attrition: typed total in C6, AVERAGEIFS without the department, insight says 54.5% (data: 60%)',
     file: { sample: 'excel-hr-attrition-mistakes.xlsx', name: 'hr-attrition.xlsx', mime: XLSX },

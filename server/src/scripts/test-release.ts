@@ -61,6 +61,14 @@ function units() {
   check('answer guard: currency formats are caught too', !/4,970|3540/.test(cur) && !BROKEN.test(cur), cur);
   const twice = hideAnswers('Q4 should be 4970. Q4 should be 4,970.00 here.', sec, true);
   check('answer guard: the same clean sentence is never repeated', twice === "Q4's output differs from the expected result; the exact values open after the deadline.", twice);
+  // Round 2 P1: a bracketed aside with an expected value goes whole; no bracket is ever left open.
+  const paren = hideAnswers('Partial: Q4 is close (e.g. it returns 4970 instead of 3540. One row is off). The rest is right.', sec, true);
+  const unbalanced = (t: string) => (t.match(/\(/g) ?? []).length !== (t.match(/\)/g) ?? []).length;
+  check('answer guard: an aside in brackets that names an expected value is removed whole, brackets stay balanced',
+    !unbalanced(paren) && !/4970|3540/.test(paren) && paren.startsWith('Partial: Q4 is close') && paren.endsWith('The rest is right.') && !BROKEN.test(paren), paren);
+  const live = hideAnswers('Partial: two rows differ (e.g. Q4 returns 4970. Expected 3540.', sec, true);
+  check('answer guard: an unclosed bracket around a replaced sentence is dropped (live case)', !unbalanced(live) && !/4970|3540/.test(live) && live === 'Partial: two rows differ.', live);
+  check('answer guard: a bracket with no expected value is kept as written', hideAnswers('Q1 is right (the join is clean).', sec, true) === 'Q1 is right (the join is clean).');
   check('answer guard: question numbers, years and small counts are never touched', hideAnswers('Q4 in 2024: 3 of 5 rows.', sec, true) === 'Q4 in 2024: 3 of 5 rows.');
 }
 

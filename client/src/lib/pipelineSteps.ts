@@ -232,6 +232,11 @@ const rank = (stage: string) => {
 
 /** Time (to the second) first, then pipeline stage, then id. Ids still drive the polling cursor. */
 export function sortEvents<T extends { id: number; stage: string; created_at: string }>(events: T[]): T[] {
-  const sec = (e: T) => Math.floor(new Date(e.created_at).getTime() / 1000)
+  const raw = (e: T) => Math.floor(new Date(e.created_at).getTime() / 1000)
+  // "Your work was read" is written when the reading job ends, after its safety checks: show it before them
+  // (final audit P3: Reading your work → Safety checks → Checked with code).
+  const safety = events.filter((e) => e.stage === 'safety_started').map(raw)
+  const firstSafety = safety.length ? Math.min(...safety) : Infinity
+  const sec = (e: T) => (e.stage === 'ingest_done' ? Math.min(raw(e), firstSafety) : raw(e))
   return [...events].sort((a, b) => sec(a) - sec(b) || rank(a.stage) - rank(b.stage) || a.id - b.id)
 }

@@ -18,6 +18,10 @@ import { KINDS, TYPE_FILES, latePenalty, runQuickChecks, type SubmissionInput, t
 import { describeTables } from '../submissions/schema.js';
 import { SUBMISSION_BUCKET, removeFrom, signedSourceUrl, signedUrl, uploadTo } from '../lib/storage.js';
 
+/** Whole calendar days in India time from `a` to `b` (0 = same IST day). */
+const istKey = (t: number) => new Date(t + 5.5 * 3600_000).toISOString().slice(0, 10);
+const istDaysBetween = (a: number, b: number) => Math.round((Date.parse(istKey(b)) - Date.parse(istKey(a))) / 86_400_000);
+
 export const studentRouter = Router();
 studentRouter.use('/student', requireAuth, requireRole('student'));
 
@@ -113,12 +117,12 @@ studentRouter.get('/student/assignments', async (req, res) => {
   );
 
   const now = Date.now();
-  const week = now + 7 * 86_400_000;
   const released = rows.filter((r) => r.result);
   res.json({
     server_time: new Date(now).toISOString(),
     stats: {
-      due_this_week: rows.filter((r) => !r.latest && !isClosed(r) && new Date(r.deadline).getTime() >= now && new Date(r.deadline).getTime() <= week).length,
+      // IST calendar days, the same rule as the "Due in N days" labels (final audit P2).
+      due_this_week: rows.filter((r) => !r.latest && !isClosed(r) && new Date(r.deadline).getTime() >= now && istDaysBetween(now, new Date(r.deadline).getTime()) <= 7).length,
       waiting_for_review: rows.filter((r) => r.latest && WAITING.includes(r.latest.status)).length,
       results_released: released.length,
       average_pct: released.length

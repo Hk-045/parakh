@@ -117,11 +117,15 @@ async function apiChecks(startedAt: Date) {
   const draft = got.body.draft;
   draft.questions[1].reference_query = 'SELECT customer_name FROM customer';
   draft.questions.push({ prompt: 'How many regions?', reference_query: 'SELECT COUNT(*) AS n FROM regions', order_matters: false });
+  draft.questions.push({ prompt: 'Revenue per region in 2023', reference_query: "SELECT r.region_name, SUM(o.amount) FROM orders o JOIN customers c ON c.customer_id = o.customer_id JOIN regions r ON r.region_id = c.region_id WHERE o.order_date LIKE '2023-01-0%' AND r.region_id = 1 GROUP BY r.region_name", order_matters: false });
   await call('PUT', `/faculty/assignments/${id}/draft`, draft);
   const chk = await call('POST', `/faculty/assignments/${id}/check-sql`);
   const st = (chk.body.results ?? []).map((r: any) => r.status);
   check('"Check queries" marks a failing query as an error', chk.status === 200 && st[1] === 'error' && /customer/.test(chk.body.results[1].message), chk.body.results?.[1]?.message);
-  check('a 1-row result is a warning (weak check)', st[5] === 'warning' && /weak check/.test(chk.body.results[5].message));
+  check('a single-value answer (COUNT, 1 row) is not a weak check', st[5] === 'verified', `${st[5]} ${chk.body.results?.[5]?.message ?? ''}`);
+  check('a GROUP BY list that returns 1 row (or 0) is a warning', st[6] === 'warning', `${st[6]} ${chk.body.results?.[6]?.message ?? ''}`);
+  draft.questions.pop();
+  await call('PUT', `/faculty/assignments/${id}/draft`, draft);
 
   const cohorts = (await call('GET', '/faculty/cohorts')).body as any[];
   const da = cohorts.find((c) => c.domain === 'DA');

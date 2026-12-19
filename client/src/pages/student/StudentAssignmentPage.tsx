@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import QuickChecks from './submit/QuickChecks'
+import ConfirmDialog from '@/components/ConfirmDialog'
 import FilePicker from './submit/FilePicker'
 import SqlAnswers from './submit/SqlAnswers'
 
@@ -361,12 +362,29 @@ function SubmitPanel({
       setChecking(false)
       return
     }
+    // Final audit P2: the old result goes at once and "Checking…" shows until the new one is back
+    // (no stale error for the seconds the debounce and the request take).
+    checkSeq.current++
+    setChecks(null)
+    setChecking(true)
     const t = setTimeout(() => void runChecks(), files.length && !checks ? 0 : 700)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buildForm, hasInputNow])
 
-  async function submit() {
+  // Final audit P2: after the deadline, replacing an on-time submission with a late one needs a clear yes.
+  const onTime = a.submissions.find((x) => x.is_latest && !x.is_late)
+  const [confirmLate, setConfirmLate] = useState(false)
+  function submit() {
+    if (submitting) return
+    if (past && penalty.pct > 0 && onTime && !a.resubmit_request) {
+      setConfirmLate(true)
+      return
+    }
+    void send()
+  }
+
+  async function send() {
     if (submitting) return
     setSubmitting(true)
     try {
@@ -501,6 +519,15 @@ function SubmitPanel({
 
           {/* Sticky so the main action stays on screen on short laptops and long forms (GenAI samples, insights). */}
           {/* The checks ride in the sticky bar, so the button can never cover a warning (audit P1-10). */}
+          <ConfirmDialog
+            open={confirmLate}
+            onOpenChange={setConfirmLate}
+            title="Replace your on-time submission?"
+            description={`Your on-time submission #${onTime?.receipt_code ?? ''} will be replaced by a late one (−${penalty.pct}%). Continue?`}
+            confirmLabel="Submit late"
+            cancelFirst
+            onConfirm={send}
+          />
           <div className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-3 border-t bg-card px-1 pt-3 pb-2">
             {(shown || checking) && (
               <div className="max-h-[38vh] overflow-y-auto">

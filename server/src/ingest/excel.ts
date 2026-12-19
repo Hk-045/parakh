@@ -10,7 +10,7 @@ export interface ExcelEvidence {
     cell_count: number;
     formula_count: number;
     /** Every formula cell (up to the limit): address, formula, cached value */
-    formulas: { cell: string; formula: string; value: string | null }[];
+    formulas: { cell: string; formula: string; value: string | null; display?: string }[];
     /** The first rows of the sheet as values (header + 4 data rows) */
     first_rows: { row: number; cells: Record<string, string> }[];
     /** Text cells below the first rows (labels, written insights); empty on raw-data sheets with many text cells */
@@ -30,6 +30,30 @@ const MAX_TEXT_CELLS = 60;
 const attr = (tag: string, name: string) => tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
 const unxml = (s: string) =>
   s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+
+/**
+ * Percentage formats per cell style (final audit P3): style index -> decimals, for cells shown as "60.0%".
+ * Built-in formats 9 (0%) and 10 (0.00%), and custom formats with a % sign.
+ */
+async function percentStyles(zip: JSZip): Promise<Map<number, number>> {
+  const xml = (await zip.file('xl/styles.xml')?.async('string')) ?? '';
+  const custom = new Map<number, string>();
+  for (const m of xml.matchAll(/<numFmt\b[^>]*>/g)) {
+    const id = Number(attr(m[0], 'numFmtId'));
+    const code = unxml(attr(m[0], 'formatCode') ?? '');
+    if (Number.isFinite(id)) custom.set(id, code);
+  }
+  const out = new Map<number, number>();
+  const xfs = xml.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1] ?? '';
+  [...xfs.matchAll(/<xf\b[^>]*\/?>/g)].forEach((m, i) => {
+    const id = Number(attr(m[0], 'numFmtId') ?? 0);
+    const code = id === 9 ? '0%' : id === 10 ? '0.00%' : custom.get(id) ?? '';
+    if (!code.includes('%')) return;
+    out.set(i, code.match(/\.(0+)%/)?.[1].length ?? 0);
+  });
+  return out;
+}
+const pctText = (v: string, decimals: number) => `${(Number(v) * 100).toFixed(decimals)}%`;
 
 export async function ingestExcel(buf: Buffer): Promise<ExcelEvidence> {
   let facts;
@@ -51,6 +75,7 @@ export async function ingestExcel(buf: Buffer): Promise<ExcelEvidence> {
   }
   const workbook = (await zip.file('xl/workbook.xml')?.async('string')) ?? '';
   const rels = (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) ?? '';
+  const percent = await percentStyles(zip);
   const targets = new Map<string, string>();
   for (const m of rels.matchAll(/<Relationship\b[^>]*>/g)) {
     const id = attr(m[0], 'Id');
@@ -86,16 +111,18 @@ export async function ingestExcel(buf: Buffer): Promise<ExcelEvidence> {
         const value =
           t === 's' && raw !== undefined ? (shared[Number(raw)] ?? '') : inline ? unxml(inline.replace(/<[^>]+>/g, '')) : raw !== undefined ? unxml(raw) : null;
         const f = inner.match(/<f[^>]*>([\s\S]*?)<\/f>/)?.[1] ?? (/<f\b[^>]*\/>/.test(inner) ? '(shared formula)' : undefined);
+        const style = Number(attr(c[1], 's') ?? -1);
+        const display = value !== null && percent.has(style) && /^-?\d+(\.\d+)?(e-?\d+)?$/i.test(value) ? pctText(value, percent.get(style)!) : undefined;
         if (f !== undefined) {
           sheet.formula_count++;
-          if (sheet.formulas.length < MAX_FORMULAS_PER_SHEET) sheet.formulas.push({ cell: ref, formula: `=${unxml(f)}`, value });
+          if (sheet.formulas.length < MAX_FORMULAS_PER_SHEET) sheet.formulas.push({ cell: ref, formula: `=${unxml(f)}`, value, ...(display ? { display } : {}) });
           else sheet.truncated = true;
         }
         const row = Number(ref.replace(/^[A-Z]+/, ''));
         if (f === undefined && (t === 's' || t === 'inlineStr' || t === 'str') && value && value.trim()) texts.push({ cell: ref, text: value.slice(0, 600), row });
         if (value !== null && value !== '' && (rows.size < FIRST_ROWS || rows.has(row))) {
           const r = rows.get(row) ?? {};
-          if (Object.keys(r).length < 30) r[ref.replace(/\d+$/, '')] = value.slice(0, 100);
+          if (Object.keys(r).length < 30) r[ref.replace(/\d+$/, '')] = (display ?? value).slice(0, 100);
           rows.set(row, r);
         }
       }

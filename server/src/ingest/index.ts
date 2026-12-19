@@ -58,9 +58,8 @@ export async function runIngest(submissionId: string): Promise<{ type: string; s
       const ev = await ingestExcel(f.buffer);
       bundle = { file: { name: f.name, path: f.path }, ...ev };
       lines = [{ text: ev.summary, level: 'info' }];
-      if (ev.typed_numbers_in_formula_columns.length) {
-        lines.push({ text: `${ev.typed_numbers_in_formula_columns.length} typed numbers where a formula is expected`, level: 'warning' });
-      }
+      const typedN = ev.typed_numbers_in_formula_columns.length;
+      if (typedN) lines.push({ text: `${typedN} typed ${typedN === 1 ? 'number' : 'numbers'} where a formula is expected`, level: 'warning' });
       break;
     }
     case 'notebook': {

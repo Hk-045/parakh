@@ -44,8 +44,8 @@ export async function insertTemplateAssignment(db: Db, spec: AssignmentSpec): Pr
   const run = sql ? await checkReferenceQueries(t.sql_schema, t.sql_seed, t.questions.map((q) => q.reference_query)) : undefined;
   const { rows } = await db.query<{ id: string }>(
     `insert into public.assignments (created_by, title, problem_statement, domain, submission_type, source, draft, total_marks,
-        status, deadline, late_policy, late_penalty_pct_per_day, concern_window_days, sql_schema, sql_seed, type_config, created_at, published_at, is_demo)
-     values ($1, $2, $3, $4, $5, 'template', $6, $7, 'published', $8, $9, $10, $11, $12, $13, $14, $15, $15, true)
+        status, deadline, late_policy, late_penalty_pct_per_day, concern_window_days, sql_schema, sql_seed, type_config, created_at, published_at, is_demo, grader_notes)
+     values ($1, $2, $3, $4, $5, 'template', $6, $7, 'published', $8, $9, $10, $11, $12, $13, $14, $15, $15, true, $16)
      returning id`,
     [
       spec.createdBy, spec.title ?? t.title, t.problem_statement, t.domain, t.submission_type,
@@ -59,6 +59,7 @@ export async function insertTemplateAssignment(db: Db, spec: AssignmentSpec): Pr
         ...(t.submission_type === 'excel' || t.submission_type === 'dashboard' ? { value_checks: t.value_checks ?? [] } : {}),
       },
       spec.publishedAt.toISOString(),
+      t.grader_notes ?? '',
     ],
   );
   const id = rows[0].id;

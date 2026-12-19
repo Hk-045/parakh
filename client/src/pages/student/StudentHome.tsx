@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
 import { api } from "@/lib/api";
 import { cohortList } from "@/lib/greeting";
+import { calendarDays } from "@/lib/deadline";
 import { TYPE_LABEL } from "@/lib/assignments";
 import {
   LIVE,
@@ -103,11 +104,13 @@ export default function StudentHome() {
   }
 
   const { stats, assignments } = q.data;
+  // Final audit P2: the same IST calendar-day rule as the "Due in N days" labels on the cards.
   const isDue = (a: StudentListItem) =>
     !a.latest &&
     !a.closed &&
-    new Date(a.deadline).getTime() >= now &&
-    new Date(a.deadline).getTime() <= now + 7 * 86_400_000;
+    Date.parse(a.deadline) >= now &&
+    calendarDays(Date.parse(a.deadline), now) <= 7;
+  const dueCount = assignments.filter(isDue).length;
   const isWaiting = (a: StudentListItem) =>
     !!a.latest && WAITING.includes(a.latest.status) && !a.result;
   const rows = assignments
@@ -151,7 +154,7 @@ export default function StudentHome() {
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
           <StatCard
             label="Due in next 7 days"
-            value={stats.due_this_week}
+            value={dueCount}
             to="?show=due"
           />
           <StatCard

@@ -29,7 +29,7 @@ export type Viewer =
       kind: 'excel'
       sheets: {
         name: string
-        formulas: { cell: string; formula: string; value: string | null }[]
+        formulas: { cell: string; formula: string; value: string | null; display?: string }[]
         first_rows: { row: number; cells: Record<string, string> }[]
         text_cells: { cell: string; text: string }[]
       }[]
@@ -400,8 +400,8 @@ function ExcelViewer({ viewer, focus }: { viewer: Extract<Viewer, { kind: 'excel
                   {s.formulas.map((f) => (
                     <tr key={f.cell} ref={hit(f.cell) ? (el) => void (target.current = el) : undefined} className={cn('border-t', hit(f.cell) && 'bg-[rgba(250,204,21,0.22)]')}>
                       <td className="px-2 py-1 font-semibold">{f.cell}</td>
-                      <td className="px-2 py-1 break-all">={f.formula}</td>
-                      <td className="px-2 py-1 text-right tabular-nums">{f.value ?? '–'}</td>
+                      <td className="px-2 py-1 break-all">{f.formula.startsWith('=') ? f.formula : `=${f.formula}`}</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{f.display ?? f.value ?? '–'}</td>
                     </tr>
                   ))}
                 </tbody>

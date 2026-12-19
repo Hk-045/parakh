@@ -23,9 +23,11 @@ interface Props {
   busyText?: ReactNode
   /** An optional second way forward, shown as an outline button before the main one (e.g. "Release after the deadline"). */
   secondary?: { label: string; onConfirm: () => Promise<unknown> }
+  /** Cancel is the default (focused) choice, for confirms where the safe answer is "no". */
+  cancelFirst?: boolean
 }
 
-export default function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, destructive, onConfirm, busyText, secondary }: Props) {
+export default function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, destructive, onConfirm, busyText, secondary, cancelFirst }: Props) {
   const [busy, setBusy] = useState<'main' | 'secondary' | null>(null)
 
   async function confirm(which: 'main' | 'secondary' = 'main') {
@@ -54,7 +56,7 @@ export default function ConfirmDialog({ open, onOpenChange, title, description, 
           </p>
         )}
         <DialogFooter>
-          <Button variant="ghost" disabled={!!busy} onClick={() => onOpenChange(false)}>
+          <Button variant={cancelFirst ? 'outline' : 'ghost'} autoFocus={cancelFirst} disabled={!!busy} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           {secondary && (

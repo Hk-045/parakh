@@ -656,7 +656,14 @@ export function StaticChecks({ report }: { report: StaticReport }) {
           <span className="hidden group-open:inline">Hide checks</span>
         </span>
         <span className="text-meta tabular-nums">
-          {report.passed} of {report.total} look fine
+          {(() => {
+            // Info rows (nothing to judge) are listed but never counted as problems.
+            const n = (f: (s: string) => boolean) => report.checks.filter((c) => f(c.status)).length
+            const fine = n((s) => s === 'pass')
+            const toCheck = n((s) => s === 'warn' || s === 'fail')
+            const info = n((s) => s !== 'pass' && s !== 'warn' && s !== 'fail' && s !== 'na')
+            return [`${fine} fine`, `${toCheck} to check`, ...(info ? [`${info} info`] : [])].join(' · ')
+          })()}
         </span>
       </summary>
       <p className="mt-2 text-meta">Code read the {report.kind === 'notebook' ? 'notebook' : 'files'} without running anything. These are hints for you and the AI, not proof.</p>

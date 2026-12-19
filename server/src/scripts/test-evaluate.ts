@@ -16,7 +16,7 @@ const { runIngest } = await import('../ingest/index.js');
 const { claimJobs, evaluateHandler, processJob } = await import('../jobs/worker.js');
 const { runEvaluate, DeferJob, PAUSED_MESSAGE, MANUAL_REVIEW_AI, __test } = await import('../engines/evaluate/index.js');
 const { aiEvaluationSchema } = await import('../engines/evaluate/schema.js');
-const { levelFor, withLevel } = await import('../engines/evaluate/postprocess.js');
+const { levelFor, withLevel, headlineFor } = await import('../engines/evaluate/postprocess.js');
 const { postprocess, criterionFamilies, normalizeEvidence, evidenceProblem, doubleDeductions } = await import('../engines/evaluate/postprocess.js');
 const { workFacts, staleCells } = await import('../engines/evaluate/index.js');
 const { sqlAnswerFacts, sqlFactsBlock, ungroundedSqlClaims, schemaColumns } = await import('../engines/sql/facts.js');
@@ -141,6 +141,11 @@ function unitChecks() {
     { criterion_id: 'c2', marks: 2, max_marks: 2, reason: 'README is clear.', evidence: [{ file: 'src/app.js', line_start: 1, line_end: 5 }], confidence: 'high' },
   ] }));
   check('off_topic with marks on generic criteria → total 0 (not 4)', generic.total === 0 && generic.ai_total_reported === 5, String(generic.total));
+  // Final audit P3: a wrong number in an insight is "Incorrect number", not "Vague".
+  check('headline: a wrong number replaces a "Vague" headline with "Incorrect number"',
+    /^Incorrect number: /.test(headlineFor('Vague insight.', 'Partial: The note says IT attrition is 54.5%, but the data shows 60% (6 of 10), so the number is wrong.')) &&
+    headlineFor('Vague insight with no number.', 'Partial: The insight is generic and gives no number.') === 'Vague insight with no number.',
+    headlineFor('Vague insight.', 'Partial: The note says IT attrition is 54.5%, but the data shows 60% (6 of 10), so the number is wrong.'));
   const twicePrefix = pp(ai({ relevance: 'partial' as const, relevance_note: 'Partially matches the task: Notes app; only some todo features.' }));
   const pd = twicePrefix.flags.find((f) => f.type === 'partial_match')?.detail ?? '';
   check('flag prefix shown once even when the AI repeats it', pd === 'Partially matches the task: Notes app; only some todo features.', pd);

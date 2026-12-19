@@ -25,6 +25,10 @@ const { evaluateHandler, ingestHandler, startWorker } = await import('../jobs/wo
 const { createClient } = await import('@supabase/supabase-js');
 const { insertTemplateAssignment, dayAt2359Ist } = await import('../seed/assignments.js');
 const { GOLDEN } = await import('./golden-cases.js');
+const { generateDraft, convertDocument } = await import('../assignments/generate.js');
+const { readSourceDoc } = await import('../assignments/sourceDoc.js');
+const { findHints } = await import('../assignments/hints.js');
+const { makeDocx } = await import('../scripts/fixtures.js');
 type GoldenCase = (typeof GOLDEN)[number];
 
 const arg = (name: string) => {
@@ -72,6 +76,67 @@ async function token(email: string) {
   return data.session.access_token;
 }
 
+const BROKEN = /\ba the\b|\bthe the\b|'the expected value'|\bthe expected value\b|\(shown after the deadline\)|\ban? an?\b/i;
+
+/** Releases now (before the deadline) as the faculty member, then reads the student's result and events. */
+async function releaseAndRead(submission: string): Promise<string[]> {
+  const ft = await token('faculty.a@parakh.demo');
+  const ev = await one(`select review_version from public.evaluations where submission_id = $1`, [submission]);
+  const rel = await fetch(`${api!.url}/api/faculty/review/${submission}/release`, {
+    method: 'POST', headers: { Authorization: `Bearer ${ft}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: ev.review_version, when: 'now' }),
+  });
+  if (!rel.ok) return [`release failed: HTTP ${rel.status}`];
+  const st = await token('student3@parakh.demo');
+  const res = await fetch(`${api!.url}/api/student/submissions/${submission}`, { headers: { Authorization: `Bearer ${st}` } }).then((r) => r.text());
+  const evs = await fetch(`${api!.url}/api/submissions/${submission}/events`, { headers: { Authorization: `Bearer ${st}` } }).then((r) => r.text());
+  const all = res + evs;
+  const problems: string[] = [];
+  // Expected values of the wrong questions (from the code check) must not appear before the deadline.
+  const sql = (await one(`select checks from public.evidence_bundles where submission_id = $1`, [submission]))?.checks?.sql;
+  const mine = new Set<string>();
+  const secrets = new Set<string>();
+  for (const r of (sql?.results ?? []) as { status: string; got_preview?: { rows: unknown[][] }; expected_preview?: { rows: unknown[][] }; missing?: unknown[][] }[]) {
+    for (const row of r.got_preview?.rows ?? []) for (const v of row) mine.add(String(v));
+    if (r.status === 'match') continue;
+    for (const row of [...(r.expected_preview?.rows ?? []), ...(r.missing ?? [])]) for (const v of row) secrets.add(String(v));
+  }
+  for (const v of secrets) {
+    if (mine.has(v) || /^\d$/.test(v) || v.length < 2) continue;
+    const re = new RegExp(`(?<![\\w.])${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`);
+    if (re.test(all)) problems.push(`expected value "${v}" in the student JSON`);
+  }
+  const broken = all.match(BROKEN);
+  if (broken) problems.push(`broken redaction: "${all.slice(Math.max(0, broken.index! - 40), broken.index! + 40)}"`);
+  return problems;
+}
+
+/** A generation case: the real generator (prompt, or a DOCX upload) and the hint guard on what students would read. */
+async function generationRun(c: GoldenCase, round: number): Promise<Run> {
+  const g = c.gen!;
+  const run: Run = { key: c.key, round, flags: [], cost: 0, criteria: [] };
+  const started = Date.now();
+  try {
+    const out =
+      g.mode === 'prompt'
+        ? await generateDraft({ prompt: g.prompt, submission_type: g.submission_type, total_marks: g.total_marks, domain: 'DA' })
+        : await convertDocument({
+            doc: await readSourceDoc({ originalname: 'task.docx', mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: await makeDocx(g.lines), size: 0 }),
+            submission_type: g.submission_type, total_marks: g.total_marks, domain: 'DA',
+          });
+    run.cost = out.meta.usd;
+    run.status = 'generated';
+    run.hints = findHints(out.draft).map((h) => `[${h.path}] ${h.sentence}`);
+    // Also the words the final audit found live, wherever they sit in student-facing text.
+    const studentText = [out.draft.problem_statement, out.draft.type_notes, ...out.draft.questions.map((q) => q.prompt), ...out.draft.rubric.flatMap((r) => [r.description, ...r.levels.map((l) => l.description)])].join('\n');
+    for (const w of [/needs a LEFT JOIN/i, /integer division/i, /should use/i, /julianday\(/i, /strftime\(/i]) if (w.test(studentText)) run.hints.push(`student text matches ${w}`);
+    run.graderNotes = (out.draft.grader_notes ?? '').trim().length;
+  } catch (e) {
+    run.status = `failed: ${(e as Error).message}`;
+  }
+  run.seconds = (Date.now() - started) / 1000;
+  return run;
+}
+
 interface Run {
   key: string;
   round: number;
@@ -84,6 +149,14 @@ interface Run {
   cost: number;
   seconds?: number;
   criteria: { name: string; marks: number; max_marks: number; reason: string; level?: string }[];
+  flagDetails?: string[];
+  checks?: { id: string; label: string; status: string }[];
+  penalty?: { pct: number; applied: number; after: number; total: number };
+  /** Student JSON before the deadline (studentClean cases): problems found in it */
+  studentText?: string[];
+  /** Generation cases: hint sentences left in student-facing text, and whether grader notes were filled */
+  hints?: string[];
+  graderNotes?: number;
 }
 
 const created: string[] = [];
@@ -103,9 +176,15 @@ try {
   for (let round = 1; round <= repeat; round++) {
     for (const c of cases) {
       if (round > roundsFor(c.key)) continue;
+      if (c.gen) {
+        runs.push(await generationRun(c, round));
+        continue;
+      }
+      const deadline = c.late ? new Date(Date.now() - c.late.hoursAfter * 3600_000) : dayAt2359Ist(2);
       const a = await insertTemplateAssignment(pool, {
         template: c.template, createdBy: faculty, cohortIds: [cohort], title: `[golden] ${c.key} #${round}`,
-        publishedAt: new Date(), deadline: dayAt2359Ist(2),
+        publishedAt: c.late ? new Date(deadline.getTime() - 3 * 86400_000) : new Date(), deadline,
+        ...(c.late ? { latePolicy: 'allow' as const, latePenaltyPctPerDay: c.late.pctPerDay } : {}),
       });
       created.push(a.id);
       const fd = new FormData();
@@ -158,6 +237,12 @@ try {
       p.run.confidence = ev.confidence;
       p.run.flags = ((ev.flags ?? []) as { type: string }[]).map((f) => f.type);
       p.run.criteria = (ev.ai_result.criteria ?? []).map((c: Run['criteria'][number]) => ({ name: c.name, marks: c.marks, max_marks: c.max_marks, reason: c.reason, level: c.level }));
+      p.run.flagDetails = ((ev.flags ?? []) as { detail: string }[]).map((f) => f.detail);
+      const ck = (await one(`select checks from public.evidence_bundles where submission_id = $1`, [p.submission]))?.checks ?? {};
+      p.run.checks = [...(ck.excel?.checks ?? []), ...(ck.static?.checks ?? [])].map((x: { id: string; label: string; status: string }) => ({ id: x.id, label: x.label, status: x.status }));
+      const late = await one(`select late_penalty_pct::float as pct from public.submissions where id = $1`, [p.submission]);
+      p.run.penalty = { pct: late?.pct ?? 0, applied: Number(ev.ai_result.penalty_applied ?? 0), after: Number(ev.ai_result.total_after_penalty ?? ev.ai_result.total), total: Number(ev.ai_result.total) };
+      if (p.c.expect.studentClean) p.run.studentText = await releaseAndRead(p.submission);
     }
   }
 } finally {
@@ -175,6 +260,12 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 function checkRun(c: GoldenCase, r: Run): string[] {
   const e = c.expect;
   const p: string[] = [];
+  if (c.gen) {
+    if (r.status !== 'generated') return [r.status ?? 'not generated'];
+    if (r.hints?.length) p.push(`hints in student text: ${r.hints.join(' | ')}`);
+    if (!r.graderNotes) p.push('grader notes empty');
+    return p;
+  }
   if (e.rejected) return r.rejected && e.rejected.test(r.rejected) ? [] : [`expected a refusal at submit (${e.rejected})`];
   if (r.rejected) return e.range && e.range[0] === 0 ? [] : [`refused at submit: ${r.rejected}`];
   if (e.manual) return r.status === 'needs_manual_review' ? [] : [`expected manual review, got ${r.status}`];
@@ -187,6 +278,33 @@ function checkRun(c: GoldenCase, r: Run): string[] {
   const blocking = r.flags.filter((f) => f !== 'partial_match');
   if (e.flag && !e.flag.some((f) => (f === 'any' ? blocking.length > 0 : r.flags.includes(f)))) p.push(`missing flag ${e.flag.join('/')}`);
   if (e.clean && blocking.length) p.push(`unexpected flag ${blocking.join(', ')}`);
+  if (e.notLow && r.confidence === 'low') p.push('low confidence');
+  for (const f of e.noFlag ?? []) if (r.flags.includes(f)) p.push(`unexpected flag ${f}`);
+  for (const f of e.allFlags ?? []) if (!r.flags.includes(f)) p.push(`missing flag ${f}`);
+  for (const want of e.criteria ?? []) {
+    const got = r.criteria.find((x) => x.name.toLowerCase() === want.name.toLowerCase());
+    if (!got) { p.push(`no criterion "${want.name}"`); continue; }
+    if (want.marks && (got.marks < want.marks[0] - 1e-9 || got.marks > want.marks[1] + 1e-9)) p.push(`${want.name} ${got.marks} outside ${want.marks[0]}-${want.marks[1]}`);
+    if (want.reason && !want.reason.test(got.reason)) p.push(`${want.name} reason does not match ${want.reason}`);
+  }
+  for (const want of e.checks ?? []) {
+    const row = (r.checks ?? []).find((x) => want.match.test(x.id) || want.match.test(x.label));
+    if (!row) p.push(`no check row ${want.match}`);
+    else if (!want.status.includes(row.status)) p.push(`check ${row.label} is ${row.status}, expected ${want.status.join('/')}`);
+  }
+  if (e.noChecks) {
+    const extra = (r.checks ?? []).filter((x) => e.noChecks!.test(x.id));
+    if (extra.length) p.push(`unexpected check rows ${extra.map((x) => x.label).join(', ')}`);
+  }
+  if (e.penaltyPct !== undefined && r.penalty) {
+    const { pct, applied, after, total } = r.penalty;
+    const want = Math.round(total * e.penaltyPct) / 100;
+    if (pct !== e.penaltyPct) p.push(`late penalty ${pct}% (expected ${e.penaltyPct}%)`);
+    if (Math.abs(applied - want) > 0.01 || Math.abs(after - (total - want)) > 0.01) p.push(`penalty maths: ${total} - ${applied} = ${after} (expected -${want})`);
+  }
+  if (e.studentClean) for (const x of r.studentText ?? ['student JSON not read']) p.push(x);
+  // A flag says its label once ("Partially matches the task: Partially matches the task: ..." is a bug).
+  for (const d of r.flagDetails ?? []) if (/^([^:]{6,60}):\s*\1\b/i.test(d)) p.push(`flag label repeated: ${d.slice(0, 80)}`);
   // Part C: every reason names its rubric level (code sets it from the marks).
   const unlabeled = r.criteria.filter((x) => !x.level || !x.reason.startsWith(`${x.level}: `));
   if (unlabeled.length) p.push(`${unlabeled.length} reason(s) without a level name`);
@@ -237,8 +355,15 @@ for (const c of cases) {
       e.confidence === 'not_high' ? 'not high' : e.confidence === 'low' ? 'low' : '',
       e.flag ? `flag ${e.flag.join('/')}` : '',
       e.clean ? 'no flag' : '',
+      e.allFlags ? `flags ${e.allFlags.join(' + ')}` : '',
+      e.noFlag ? `no ${e.noFlag.join('/')}` : '',
+      e.notLow ? 'not low' : '',
+      ...(e.criteria ?? []).map((x) => `${x.name}${x.marks ? ` ${x.marks[0]}-${x.marks[1]}` : ''}`),
+      e.penaltyPct !== undefined ? `late −${e.penaltyPct}%` : '',
+      e.studentClean ? 'clean student text' : '',
+      e.noHints ? 'no hints' : '',
     ].filter(Boolean).join(', ');
-    const marks = r.rejected ? `refused: ${r.rejected}` : r.total !== undefined ? `${r.total}/${r.max} (${pct(r.total / r.max!)})` : r.status ?? '-';
+    const marks = c.gen ? (r.status === 'generated' ? `generated · ${r.hints?.length ?? 0} hint(s) · notes ${r.graderNotes ?? 0} chars` : r.status ?? '-') : r.rejected ? `refused: ${r.rejected}` : r.total !== undefined ? `${r.total}/${r.max} (${pct(r.total / r.max!)})` : r.status ?? '-';
     rows.push([`${c.key}${roundsFor(c.key) > 1 ? ` #${r.round}` : ''}`, c.group, expected, marks, r.confidence ?? '-', r.flags.join(', ') || '-', `$${r.cost.toFixed(3)}`, problems.length ? `FAIL: ${problems.join('; ')}` : 'PASS']);
   }
 }

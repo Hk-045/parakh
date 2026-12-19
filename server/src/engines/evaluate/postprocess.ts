@@ -190,6 +190,21 @@ export const CHECK_FAMILIES: Record<string, { words: RegExp; categories: Categor
 };
 
 /** The check ids a criterion is about (name first, description only when the name names no check topic). */
+/**
+ * The deduction headline. A wrong number is "Incorrect number", never "Vague" (final audit P3): when the reason says
+ * a stated number does not match (54.5% stated, 60% in the data), a "vague" headline is replaced.
+ */
+export function headlineFor(lost: string, reason: string): string {
+  const h = lost.trim();
+  const wrongNumber = /\d[\d.,]*\s*%?[^.]{0,80}\b(?:but|while|whereas|instead of|not|actual(?:ly)?|the data (?:says|shows|gives)|should be|is really)\b[^.]{0,60}\d/i.test(reason) &&
+    /\b(wrong|incorrect|does(?:n't| not) match|mismatch|contradict|off|not supported|actual)\b/i.test(reason);
+  if (wrongNumber && (/^vague\b/i.test(h) || !h)) {
+    const why = reason.split(/(?<=[.!?])\s+/).find((x) => /\d/.test(x) && /\b(wrong|incorrect|does(?:n't| not) match|mismatch|contradict|actual)\b/i.test(x)) ?? '';
+    return `Incorrect number: ${why.replace(/^(?:Partial|Missing|Full)\s*:\s*/i, '').trim() || 'the number stated does not match the data.'}`;
+  }
+  return h;
+}
+
 /** The AI's note without the label it sometimes repeats ("Partially matches the task: Partially matches ..."). */
 export const unprefixed = (note: string, label: string) => {
   let n = (note ?? '').trim();
@@ -488,7 +503,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
     const level = levelFor(marks, r.levels);
     const reason = withLevel(body, level, r.levels);
     // The headline of a deduction (audit P1-9): the AI's own "lost because", or the code cap that took the marks.
-    const lostBecause = marks >= r.max_marks ? '' : (capped && capWhy ? `Marks capped by code: ${capWhy}.` : (got.lost_because ?? '').trim());
+    const lostBecause = marks >= r.max_marks ? '' : (capped && capWhy ? `Marks capped by code: ${capWhy}.` : headlineFor(got.lost_because ?? '', got.reason));
     return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason, lost_because: lostBecause, evidence: kept, confidence, notes, ...(level ? { level } : {}), ...(capped ? { ai_marks: beforeCap } : {}) };
   });
   // One mistake, one deduction (audit P1-11): two criteria losing marks for the same wrong SQL question, and the

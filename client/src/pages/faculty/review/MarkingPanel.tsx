@@ -490,6 +490,7 @@ function CriterionRow({
         <span className="flex shrink-0 items-center gap-1 text-[13px] text-muted-foreground">
           <input
             id={id}
+            aria-label={`${r.name}: marks out of ${fmt(r.max_marks)}`}
             type="number"
             inputMode="decimal"
             min={0}

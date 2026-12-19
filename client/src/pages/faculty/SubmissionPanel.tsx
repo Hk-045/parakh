@@ -128,6 +128,7 @@ export const FLAG_LABEL: Record<string, string> = {
   prompt_injection: 'Prompt injection',
   not_relevant: 'May not match the assignment',
   ai_code_disagree: 'AI and code disagree',
+  ungrounded_claim: 'AI claim not in the submission',
   dialect: 'SQL dialect',
   external_links: 'Links to another workbook',
   hardcoded_output: 'Hardcoded output',
@@ -147,6 +148,7 @@ export function flagReason(f: { type: string; detail: string }): string {
     case 'partial_match': return 'partial match'
     case 'prompt_injection': return 'hidden instruction'
     case 'ai_code_disagree': return 'AI and code disagree'
+    case 'ungrounded_claim': return 'AI claim not in the work'
     case 'incomplete': return 'incomplete'
     case 'unreadable': return 'unreadable'
     case 'suspicious': return 'suspicious'

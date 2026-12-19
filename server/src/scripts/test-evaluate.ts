@@ -19,6 +19,8 @@ const { aiEvaluationSchema } = await import('../engines/evaluate/schema.js');
 const { levelFor, withLevel } = await import('../engines/evaluate/postprocess.js');
 const { postprocess, criterionFamilies, normalizeEvidence, evidenceProblem, doubleDeductions } = await import('../engines/evaluate/postprocess.js');
 const { workFacts, staleCells } = await import('../engines/evaluate/index.js');
+const { sqlAnswerFacts, sqlFactsBlock, ungroundedSqlClaims, schemaColumns } = await import('../engines/sql/facts.js');
+const { quoteMissing } = await import('../engines/evaluate/postprocess.js');
 const { renderBundle } = await import('../engines/evaluate/render.js');
 const { AiError, mapApiError } = await import('../lib/ai.js');
 const Anthropic = (await import('@anthropic-ai/sdk')).default;
@@ -158,6 +160,41 @@ function unitChecks() {
   check('mapping: "Authentication" → auth + password hashing', ['auth', 'password_hashing'].every((x) => fam('Authentication', 'Hashed passwords, JWT/session, protected routes.', 'correctness').includes(x)));
   check('mapping: "README and run steps" → readme only', fam('README and run steps', 'README explains setup and how to run it.', 'documentation').join() === 'readme');
   check('mapping: "Feature preparation" → leakage via its description', fam('Feature preparation', 'Correct encoding and no data leakage (split before fit).', 'correctness').includes('leakage'));
+  // Audit P0-4: evidence grounding. Code reads what each SQL answer contains; a reason may not claim more.
+  {
+    const schema = `CREATE TABLE regions (region_id INTEGER PRIMARY KEY, region_name TEXT);
+CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, customer_name TEXT, region_id INTEGER);
+CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER, order_date TEXT, amount REAL);`;
+    const tables = ['regions', 'customers', 'orders'];
+    const q2 = sqlAnswerFacts('Q2', "SELECT c.customer_name, SUM(o.amount)\nFROM orders o JOIN customers c ON c.customer_id = o.customer_id -- regions\nWHERE o.order_date >= '2024-01-01'\nGROUP BY c.customer_name", tables);
+    const block = sqlFactsBlock([q2]);
+    check('SQL facts: tables, join, WHERE and GROUP BY read from the query (comments ignored)',
+      q2.tables.join() === 'customers,orders' && /JOIN customers c ON c\.customer_id = o\.customer_id/.test(block) && block.includes("WHERE o.order_date >= '2024-01-01'") && block.includes('GROUP BY c.customer_name'), block);
+    const cols = schemaColumns(schema);
+    const bad = ungroundedSqlClaims('Partial: Q2 joins the regions table on region_id, so totals repeat.', [q2], tables, cols);
+    check('a reason claiming Q2 joins regions (it does not) is caught', bad.length >= 1 && bad[0].includes('regions'), bad.join('; '));
+    check('advice is not a claim: "Q2 should join regions" passes', ungroundedSqlClaims('Q2 should join the regions table to show region names.', [q2], tables, cols).length === 0);
+    check('a true claim passes: "Q2 joins orders and customers and filters on order_date"', ungroundedSqlClaims('Q2 joins orders and customers and filters on order_date.', [q2], tables, cols).length === 0);
+    const sqlRubric = [{ id: 'q', name: 'Query correctness', max_marks: 4 }];
+    const g = postprocess({
+      ai: ai({ criteria: [{ criterion_id: 'q', marks: 3, max_marks: 4, reason: 'Partial: Q2 joins the regions table on region_id, so totals repeat.', lost_because: 'Q2 double counts orders.', evidence: [{ question: 'Q2' }], confidence: 'high' }] }),
+      rubric: sqlRubric, index: INDEX, latePenaltyPct: 0, engineRan: true, fallbackUsed: false, cutRatio: 0,
+      sqlFacts: { answers: [q2], tables, columns: cols },
+    });
+    check('ungrounded claim → that criterion low, flag "AI claim not in the submission"',
+      g.criteria[0].confidence === 'low' && g.flags.some((f) => f.type === 'ungrounded_claim' && /AI claim not in the submission/.test(f.detail)), JSON.stringify(g.flags));
+    check('lost_because kept below full marks', g.criteria[0].lost_because === 'Q2 double counts orders.', String(g.criteria[0].lost_because));
+    const full = pp(ai({ criteria: [{ criterion_id: 'c1', marks: 4, max_marks: 4, reason: 'Full.', lost_because: 'nothing', evidence: [{ question: 'Q1' }], confidence: 'high' }, { criterion_id: 'c2', marks: 2, max_marks: 2, reason: 'Clear.', evidence: [{ question: 'Q1' }], confidence: 'high' }] }));
+    check('lost_because is empty at full marks', full.criteria[0].lost_because === '' && full.criteria[1].lost_because === '');
+    const idx = { ...INDEX, lines: { 'src/app.js': ' 1| import express from "express";\n 2| const app = express();\n 3| app.listen(3000);' } };
+    check('a quote that is on the cited lines passes', !quoteMissing({ file: 'src/app.js', line_start: 2, quote: 'const app = express()' }, idx));
+    check('a quote that is not on the cited lines is caught', quoteMissing({ file: 'src/app.js', line_start: 2, quote: 'app.use(helmet())' }, idx));
+    const mq = postprocess({
+      ai: ai({ criteria: [{ criterion_id: 'c1', marks: 3, max_marks: 4, reason: 'Uses helmet.', evidence: [{ file: 'src/app.js', line_start: 2, quote: 'app.use(helmet())' }], confidence: 'high' }, { criterion_id: 'c2', marks: 2, max_marks: 2, reason: 'Clear.', evidence: [{ file: 'src/app.js', line_start: 1 }], confidence: 'high' }] }),
+      rubric: RUBRIC, index: idx, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0,
+    });
+    check('made-up quote: citation kept without the quote, criterion low, flagged', mq.criteria[0].evidence.length === 1 && !mq.criteria[0].evidence[0].quote && mq.criteria[0].confidence === 'low' && mq.flags.some((f) => f.type === 'ungrounded_claim'));
+  }
   const secretsRubric = [{ id: 's', name: 'No committed secrets', description: 'No API keys or passwords in the code.', category: 'code_quality', max_marks: 2 }];
   const secretsPp = postprocess({
     ai: ai({ criteria: [{ criterion_id: 's', marks: 2, max_marks: 2, reason: 'No keys found.', evidence: [{ file: 'src/app.js', line_start: 1, line_end: 2 }], confidence: 'high' }] }),

@@ -145,8 +145,12 @@ export function renderBundle(type: string, b: Any, extra: { sampleOutputs?: Any[
           text: `=== ${name} (${c.type}${c.execution_count != null ? `, run #${c.execution_count}` : ''}) ===\n${src}${outs ? `\n--- output ---\n${outs}` : ''}${c.images ? `\n(${c.images} image output${c.images === 1 ? '' : 's'} not shown)` : ''}`,
           cuttable: true,
           onSent: (sent) => {
-            const last = lastNumberedLine(sent.split('\n--- output ---')[0]);
-            if (last) index.files[name] = last;
+            const code = sent.split('\n--- output ---')[0];
+            const last = lastNumberedLine(code);
+            if (last) {
+              index.files[name] = last;
+              (index.lines ??= {})[name] = code;
+            }
           },
         });
       }
@@ -174,7 +178,10 @@ export function renderBundle(type: string, b: Any, extra: { sampleOutputs?: Any[
           cuttable: true,
           onSent: (sent) => {
             const last = lastNumberedLine(sent);
-            if (last) index.files[f.path] = last;
+            if (last) {
+              index.files[f.path] = last;
+              (index.lines ??= {})[f.path] = sent;
+            }
           },
         });
       }

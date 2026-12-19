@@ -22,6 +22,10 @@ const e = reasonHeadline('Missing: No README run steps were found.', false)
 check('no cut word: first sentence', e.head === 'Missing: No README run steps were found.' && e.rest === '', e.head)
 const f = reasonHeadline('Partial: Good structure overall except the routes file, which mixes auth and CRUD handlers.', false)
 check('"except" clause becomes the headline', f.head === 'Partial: The routes file, which mixes auth and CRUD handlers.', f.head)
+const g = reasonHeadline('Partial: Data cleaning handles blanks and trims names. Several totals are typed numbers.', false, 'every value on the Summary sheet is typed in, not calculated')
+check('lost_because is the headline (level kept), full reason after it', g.head === 'Partial: Every value on the Summary sheet is typed in, not calculated.' && g.rest.startsWith('Data cleaning'), `${g.head} | ${g.rest}`)
+const h = reasonHeadline('Full: All five queries give the right result.', true, 'ignored at full marks')
+check('full marks ignore lost_because', h.head === 'Full: All five queries give the right result.', h.head)
 
 if (failures) {
   console.log(`${failures} check(s) failed`)

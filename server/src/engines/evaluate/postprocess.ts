@@ -1,3 +1,4 @@
+import { ungroundedSqlClaims, type SqlAnswerFacts } from '../sql/facts.js';
 import type { AiEvaluation, Confidence, Evidence, FinalCriterion, Flag, StoredResult } from './schema.js';
 import { labelOverlap } from '../vision/crosscheck.js';
 import { categoryFor, type Category } from '../../lib/categories.js';
@@ -18,6 +19,8 @@ export interface EvidenceIndex {
   samples: number;
   /** Excel value-check labels that may be cited as { check } */
   checks?: string[];
+  /** The numbered text sent for each file or notebook cell, to check that a quote is really on the cited lines */
+  lines?: Record<string, string>;
 }
 
 export interface PostprocessInput {
@@ -37,6 +40,8 @@ export interface PostprocessInput {
    * "check:Total revenue 2024", "cell:Calc!D12". Full marks while citing one = disagreement.
    */
   failedRefs?: Record<string, string>;
+  /** SQL: what each answer contains, to catch a reason that claims a query uses something it does not (audit P0-4) */
+  sqlFacts?: { answers: SqlAnswerFacts[]; tables: string[]; columns: string[] };
   /** false: a missing deployed URL is only a suggestion, never a flag */
   deploymentRequired?: boolean;
   /** Flags found by our own checks before the AI (e.g. dialect errors, missing required deployment) */
@@ -274,6 +279,28 @@ export function evidenceProblem(e: Evidence, index: EvidenceIndex): string | nul
   return null;
 }
 
+/** A quote that is not on the cited lines (±2) of a file or cell the evaluator saw. Short or "…"-only quotes pass. */
+export function quoteMissing(e: Evidence, index: EvidenceIndex): boolean {
+  if (!e.quote || e.file === undefined) return false;
+  const text = index.lines?.[e.file];
+  if (!text) return false;
+  const a = Math.max(1, (e.line_start ?? 1) - 2);
+  const b = (e.line_end ?? e.line_start ?? 1) + 2;
+  const window = text
+    .split('\n')
+    .filter((l) => {
+      const n = Number(l.match(/^\s*(\d+)\|/)?.[1]);
+      return n >= a && n <= b;
+    })
+    .map((l) => l.replace(/^\s*\d+\|\s?/, ''))
+    .join(' ');
+  const squash = (t: string) => t.toLowerCase().replace(/[\s"'`“”‘’]+/g, '');
+  const hay = squash(window);
+  const pieces = e.quote.split(/\.{3}|…/).map(squash).filter((p) => p.length >= 6);
+  if (!pieces.length) return false;
+  return !pieces.some((p) => hay.includes(p));
+}
+
 const normCell = (c: string) => c.replace(/\$/g, '').toUpperCase();
 const colNum = (ref: string) => ref.replace(/\d+$/, '').split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
 const rowNum = (ref: string) => Number(ref.replace(/^[A-Z]+/, ''));
@@ -379,13 +406,29 @@ export function postprocess(input: PostprocessInput): StoredResult {
     const capped = marks < beforeCap;
     const kept: Evidence[] = [];
     const removed: string[] = [];
+    const misquoted: string[] = [];
     for (const raw of got.evidence) {
       const e = normalizeEvidence(raw);
       const problem = evidenceProblem(e, index);
       if (problem) removed.push(problem);
-      else kept.push(e);
+      else if (quoteMissing(e, index)) {
+        // The cited lines exist, but the quoted text is not on them: keep the citation, drop the made-up quote.
+        misquoted.push(`${e.file}:${e.line_start ?? 1}`);
+        const { quote: _q, ...rest } = e;
+        kept.push(rest);
+      } else kept.push(e);
     }
     let confidence = got.confidence;
+    // Grounding (audit P0-4): claims about the work must be in the work.
+    const ungrounded = [
+      ...misquoted.map((at) => `the quote cited at ${at} is not on those lines`),
+      ...(input.sqlFacts ? ungroundedSqlClaims(got.reason, input.sqlFacts.answers, input.sqlFacts.tables, input.sqlFacts.columns) : []),
+    ];
+    if (ungrounded.length) {
+      notes.push(`AI claim not in the submission: ${ungrounded.join('; ')}`.slice(0, 400));
+      confidence = 'low';
+      flags.push({ type: 'ungrounded_claim', detail: `AI claim not in the submission: "${r.name}": ${ungrounded.join('; ')}.`.slice(0, 500), source: 'code' });
+    }
     if (removed.length) {
       notes.push(`${removed.length} evidence ${removed.length === 1 ? 'item' : 'items'} removed (${removed.join('; ')})`);
       confidence = 'low';
@@ -427,7 +470,9 @@ export function postprocess(input: PostprocessInput): StoredResult {
     const body = capped ? `${got.reason} Marks capped at ${marks} of ${r.max_marks}: ${capWhy}.` : got.reason;
     const level = levelFor(marks, r.levels);
     const reason = withLevel(body, level, r.levels);
-    return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason, evidence: kept, confidence, notes, ...(level ? { level } : {}), ...(capped ? { ai_marks: beforeCap } : {}) };
+    // The headline of a deduction (audit P1-9): the AI's own "lost because", or the code cap that took the marks.
+    const lostBecause = marks >= r.max_marks ? '' : (capped && capWhy ? `Marks capped by code: ${capWhy}.` : (got.lost_because ?? '').trim());
+    return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason, lost_because: lostBecause, evidence: kept, confidence, notes, ...(level ? { level } : {}), ...(capped ? { ai_marks: beforeCap } : {}) };
   });
   // One mistake, one deduction (audit P1-11): two criteria losing marks for the same wrong SQL question, and the
   // second one does not say "same root cause as …" → a possible double deduction for the faculty to check.
@@ -454,6 +499,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
       c.marks = 0;
       c.level = levelFor(0, levels);
       c.reason = withLevel(`This submission doesn't match the assignment.${note ? ` ${note}` : ''}`, c.level, levels);
+      c.lost_because = c.max_marks > 0 ? "This submission doesn't match the assignment." : '';
       c.confidence = 'low';
       c.notes.push(`set to 0 by code: off-topic submission (the AI gave ${c.ai_marks})`);
     }

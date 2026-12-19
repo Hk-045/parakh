@@ -10,7 +10,8 @@ import { visionBlocks, type VisionPrepared } from '../vision/prepare.js';
 import { postprocess, type EvidenceIndex, type WorkFacts } from './postprocess.js';
 import { renderBundle } from './render.js';
 import type { Flag } from './schema.js';
-import { checkSqlAnswers, eventLine, type SqlCheckReport } from '../sql/compare.js';
+import { checkSqlAnswers, eventLine, schemaTables, type SqlCheckReport } from '../sql/compare.js';
+import { schemaColumns, sqlAnswerFacts, sqlFactsBlock } from '../sql/facts.js';
 import { checkWorkbook, excelEventLine, excelFacts, type ExcelCheckReport } from '../excel/checks.js';
 import { runStaticChecks, staticEventLine, staticFacts, type StaticReport } from '../static/index.js';
 import { safetyFacts, type SafetyReport } from '../../safety/index.js';
@@ -69,7 +70,9 @@ How to mark
 - Notebooks: saved outputs are the only proof that code works. If cells were never run, results, metrics, plots and conclusions that rest on them earn at most half credit, and numbers typed into markdown or comments earn none (code caps these criteria). If cells ran out of order, the saved outputs may not come from the code as written: say so in the criterion that relies on those cells and deduct at least half a mark there. A cell with a traceback produced nothing: work that depends on its output is missing.
 - Your knowledge has a cutoff. Never mark a model ID, API name, library, function or version as invalid or non-existent just because you don't recognise it: newer ones exist. Deduct only for problems the submission itself shows (an error, a traceback, wrong output, missing code).
 - Deployment: follow the assignment's deployment line. When deployment is optional, a missing deployed URL is not a flag, does not lower confidence and costs no marks; you may suggest deploying once in improvements.
+- Only state what the submission shows. Describe a SQL answer only with the tables, joins, filters and groupings listed under "What each answer contains"; never say a query joins, reads or filters something that is not in its text. A quote in evidence must be copied from the cited lines.
 - reason: 1-3 plain sentences for the student: what lost marks first (if anything), then what earned them. No praise words without a concrete point.
+- lost_because: when a criterion is below full marks, one short sentence (at most 20 words) naming exactly what cost the marks, concretely (e.g. "Q4's year filter compares text to a number, so it returns no rows."). It is shown on its own as the headline. "" when the criterion has full marks.
 - evidence: cite only what you were shown. For a file or notebook cell: {file, line_start, line_end} using the line numbers on the left. For a notebook cell: {cell: "7"}, or {file: "cell 7", line_start, line_end} for lines in it. For a SQL question: {question: "Q2"}. For Excel: {sheet, cell}, or {check: "<label>"} for a code check, using the label exactly as written before the colon or "(expected", e.g. {check: "Total revenue 2024"} or {check: "Charts"}. A static check can be cited the same way ({check: "Data leakage"}), next to the file lines or cell it is about. For a PDF page or screenshot: {page}; on a dashboard add the visual: {page: 2, visual: "Revenue by region bar chart"}. For a GenAI sample pair: {sample}. Add a short quote when it helps. Every criterion needs at least one citation unless the work is missing entirely.
 - strengths: up to 4 specific things done well. improvements: up to 4 specific, actionable next steps.
 - confidence per criterion and overall: high when the evidence is clear, medium when you had to infer, low when you could not see enough to judge.
@@ -143,6 +146,7 @@ function defaultMock(rubric: Rubric[], index: EvidenceIndex, vision = false): Ai
     marks: Math.round(r.max_marks * 0.7 * 2) / 2,
     max_marks: r.max_marks,
     reason: `Mock evaluation of ${r.name}.`,
+    lost_because: Math.round(r.max_marks * 0.7 * 2) / 2 < r.max_marks ? `Mock: part of ${r.name} is missing.` : '',
     evidence: cite(),
     confidence: 'high' as const,
   }));
@@ -351,12 +355,17 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
 
   if (excelCheck) rendered.index.checks = excelCheck.checks.map((c) => c.label);
   if (staticCheck) rendered.index.checks = staticCheck.checks.map((c) => c.label);
+  // What each SQL answer contains (tables, joins, WHERE, GROUP BY), so reasons describe only what is there (audit P0-4).
+  const tables = s.type === 'sql' ? schemaTables(a.sql_schema ?? '') : [];
+  const answerFacts = s.type === 'sql'
+    ? questions.map((q: { label: string }) => sqlAnswerFacts(q.label, ((s.sql_answers ?? []) as { label: string; query: string }[]).find((x) => x.label === q.label)?.query ?? '', tables))
+    : [];
   const facts = excelCheck
     ? excelFacts(excelCheck)
     : sqlCheck
     ? `Verified facts (code ran each query on the sample database and compared its output with the expected output; column names are ignored; row order is compared only where it matters):\n${sqlCheck.results
         .map((r) => `- ${r.label}: ${r.summary}`)
-        .join('\n')}`
+        .join('\n')}\n\n${sqlFactsBlock(answerFacts)}`
     : isVision
     ? 'Verified facts: none. Code cannot read values in a dashboard export; it compares your kpi_readings with the expected values after you answer. Judge from what you see.'
     : staticCheck
@@ -421,6 +430,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     failedRefs,
     deploymentRequired,
     codeFlags,
+    sqlFacts: answerFacts.length ? { answers: answerFacts, tables, columns: schemaColumns(a.sql_schema ?? '') } : undefined,
     runtimeErrors: !!(s.bundle?.errors?.length || sqlCheck?.results.some((r) => r.status === 'error' || r.status === 'dialect_error')),
     staticMissing: staticCheck ? staticCheck.checks.filter((c) => c.missing).map((c) => ({ id: c.id, label: c.label, detail: c.detail, topics: c.topics, refs: c.refs, check: c.label })) : undefined,
     vision: isVision ? { crossChecked: cross?.total ?? 0, allMatch: !!cross && cross.total > 0 && cross.matched === cross.total, matched: cross?.matched ?? 0 } : undefined,

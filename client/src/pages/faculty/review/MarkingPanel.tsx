@@ -26,6 +26,8 @@ interface AiCriterion {
   marks: number
   max_marks: number
   reason: string
+  /** Below full marks: what cost the marks, shown as the headline */
+  lost_because?: string
   evidence: Evidence[]
   confidence: 'high' | 'medium' | 'low'
   notes: string[]
@@ -708,7 +710,7 @@ function ConfidenceBadge({ confidence, reasons }: { confidence: 'high' | 'medium
 }
 
 /** The one flag worth a badge: hidden instruction first, then off-topic, disagreement, then any other. */
-const FLAG_ORDER = ['prompt_injection', 'off_topic', 'ai_code_disagree', 'hardcoded_output', 'unreadable', 'external_links', 'dialect']
+const FLAG_ORDER = ['prompt_injection', 'off_topic', 'ai_code_disagree', 'ungrounded_claim', 'hardcoded_output', 'unreadable', 'external_links', 'dialect']
 function topFlag(flags: { type: string; detail: string }[]): { type: string; detail: string } | undefined {
   const real = flags.filter((f) => f.type !== 'partial_match' || flags.length === 1)
   return [...real].sort((a, b) => rank(a.type) - rank(b.type))[0]
@@ -736,7 +738,7 @@ function MethodNote({ verified }: { verified: boolean }) {
 /** First sentence of the AI reason as a bold headline; the rest behind "Show more". */
 function ReasonBlock({ ai, max }: { ai: AiCriterion; max: number }) {
   const [open, setOpen] = useState(false)
-  const { head, rest } = reasonHeadline(ai.reason, ai.marks >= max)
+  const { head, rest } = reasonHeadline(ai.reason, ai.marks >= max, ai.lost_because)
   const more = !!rest || !!ai.ai_reason || ai.notes.length > 0
   return (
     <div className="text-[13px] leading-relaxed text-[#34403A]">

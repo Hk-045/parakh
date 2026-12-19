@@ -51,6 +51,8 @@ export const aiEvaluationSchema = z.object({
         marks: z.number(),
         max_marks: z.number(),
         reason: z.string().min(1).max(1200),
+        /** Below full marks: what cost the marks, one short sentence (the headline). "" at full marks. */
+        lost_because: z.string().max(300).default(""),
         evidence: z.array(evidenceSchema).max(8),
         confidence: z.enum(CONFIDENCE),
       }),
@@ -62,7 +64,8 @@ export const aiEvaluationSchema = z.object({
   confidence: z.enum(CONFIDENCE),
   flags: z.array(z.object({ type: z.enum(FLAG_TYPES), detail: z.string().max(500) })).max(10),
 });
-export type AiEvaluation = z.infer<typeof aiEvaluationSchema>;
+// Input type: lost_because may be left out (old fixtures, mocks); it defaults to "".
+export type AiEvaluation = z.input<typeof aiEvaluationSchema>;
 
 /** Dashboards (vision): the same answer plus what the AI saw in each visual and the KPI values as displayed. */
 export const visualSchema = z.object({
@@ -83,7 +86,7 @@ export const aiVisionSchema = aiEvaluationSchema.extend({
   visuals: z.array(visualSchema).max(30),
   kpi_readings: z.array(z.object({ label: z.string().max(120), shown_as: z.string().max(80), page: z.number().int() })).max(20),
 });
-export type AiVisionEvaluation = z.infer<typeof aiVisionSchema>;
+export type AiVisionEvaluation = z.input<typeof aiVisionSchema>;
 
 /** Flag as stored: the AI's, or one added by our own checks. */
 export interface Flag {
@@ -98,6 +101,8 @@ export interface FinalCriterion {
   marks: number;
   max_marks: number;
   reason: string;
+  /** Below full marks: what cost the marks, one sentence, shown as the bold headline. "" at full marks. */
+  lost_because?: string;
   evidence: Evidence[];
   confidence: Confidence;
   /** What our checks changed, for faculty (e.g. "marks clamped from 12 to 10", "2 evidence items removed") */

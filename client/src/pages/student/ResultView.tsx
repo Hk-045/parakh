@@ -103,7 +103,7 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
               {c.reason && (
                 <p className="leading-relaxed text-[#34403A]">
                   {c.adjusted && <span className="text-[13px] font-medium text-muted-foreground">First reading: </span>}
-                  <BoldFirst text={c.reason} full={c.marks >= c.max_marks} />
+                  <BoldFirst text={c.reason} full={c.marks >= c.max_marks} lost={c.lost_because} />
                 </p>
               )}
               {c.evidence.length > 0 && <EvidenceLine evidence={c.evidence} />}
@@ -381,8 +381,8 @@ function ConcernForm({ submissionId, criterionId, name, r, onDone }: { submissio
 }
 
 /** The first sentence of a reason in bold, the rest as normal text. */
-function BoldFirst({ text, full }: { text: string; full: boolean }) {
-  const { head, rest } = reasonHeadline(text, full)
+function BoldFirst({ text, full, lost }: { text: string; full: boolean; lost?: string | null }) {
+  const { head, rest } = reasonHeadline(text, full, lost)
   // When the headline was taken from later in the reason, the full reason follows it.
   return (
     <>

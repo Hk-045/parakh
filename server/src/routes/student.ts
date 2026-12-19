@@ -540,6 +540,7 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
       marks: c.marks,
       max_marks: c.max_marks,
       reason: guard(c.reason),
+      lost_because: c.lost_because || null,
       evidence: c.evidence ?? [],
       adjusted: !!c.edited,
       faculty_note: c.concern_note || c.faculty_note || null,

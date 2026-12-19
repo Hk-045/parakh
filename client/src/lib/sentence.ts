@@ -18,11 +18,18 @@ const LEVEL = /^([A-Z][A-Za-z ]{1,24}):\s+/
  * Headline that says why marks were cut. Below full marks, if the first sentence doesn't name the
  * deduction but a later part does ("…, but Q4 sums all years."), that part becomes the headline,
  * keeping the level name ("Partial: Q4 sums all years."). Show more then has the full reason.
+ * When the evaluator gave a lost_because sentence, that is the headline (older results fall back to the rule above).
  */
-export function reasonHeadline(text: string, full: boolean): { head: string; rest: string } {
+export function reasonHeadline(text: string, full: boolean, lostBecause?: string | null): { head: string; rest: string } {
   const [first, rest] = splitFirstSentence(text)
   if (full) return { head: first, rest }
   const level = LEVEL.exec(text)?.[1]
+  // The evaluator's own "lost because" sentence names the cut: it is the headline, the full reason follows.
+  const lost = lostBecause?.trim()
+  if (lost) {
+    const sentence = lost.charAt(0).toUpperCase() + lost.slice(1)
+    return { head: `${level ? `${level}: ` : ''}${/[.!?]$/.test(sentence) ? sentence : `${sentence}.`}`, rest: text.replace(LEVEL, '').trim() }
+  }
   const firstBody = first.replace(LEVEL, '')
   // The first sentence already leads with the cut ("Partial: Q4 is missing …, but …") → keep it.
   const cutInFirst = CUT.exec(firstBody)

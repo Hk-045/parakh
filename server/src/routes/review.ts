@@ -285,6 +285,7 @@ interface AiCriterion {
   criterion_id: string;
   marks: number;
   reason: string;
+  lost_because?: string;
   evidence: unknown[];
   confidence?: string;
 }
@@ -323,6 +324,8 @@ export function buildFinal(o: {
       ai_marks: a ? a.marks : null,
       edited: a ? marks !== a.marks : false,
       reason: a?.reason ?? '',
+      // The AI's "lost because" headline holds only for the AI's own marks; a changed mark has the faculty's note.
+      lost_because: a && marks === a.marks && marks < r.max_marks ? (a.lost_because ?? '') : '',
       evidence: a?.evidence ?? [],
       faculty_note: g.note,
     };

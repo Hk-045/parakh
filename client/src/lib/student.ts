@@ -159,6 +159,8 @@ export interface StudentResult {
     marks: number
     max_marks: number
     reason: string
+    /** Below full marks: what cost the marks (the headline); null on older results */
+    lost_because?: string | null
     evidence: ResultEvidence[]
     adjusted: boolean
     faculty_note: string | null

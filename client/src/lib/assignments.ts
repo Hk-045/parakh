@@ -287,6 +287,48 @@ export function moveHint(doc: DraftDoc, problem: string): DraftDoc {
   return d
 }
 
+/** Must match the server's marker (server/src/assignments/draft.ts LEAK_PREFIX). */
+export const LEAK_PREFIX = 'Answer shown to students:'
+
+/** Takes one number out of a sentence: a bracket around it goes whole ("(40 rows)"), else just the number. */
+export function withoutNumber(text: string, num: string): string {
+  const n = num.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const bracket = new RegExp(`\\s*\\([^()]*(?<![\\w.])${n}(?![\\w])[^()]*\\)`)
+  const out = bracket.test(text)
+    ? text.replace(bracket, '')
+    : text.replace(new RegExp(`(?:\\b(?:a total of|exactly|about|around|all)\\s+)?(?<![\\w.])${n}(?![\\w])\\s*`), '')
+  return out.replace(/[ \t]{2,}/g, ' ').replace(/\s+([.,;:])/g, '$1').replace(/^\s+|\s+$/g, '')
+}
+
+/**
+ * Round 3 P1-9: "Fix it for me" on an "Answer shown to students" problem: the number comes out of the place the
+ * message names (title, task, a question, a rubric criterion or one of its levels). Unchanged if it can't be found.
+ */
+export function removeLeak(doc: DraftDoc, problem: string): DraftDoc {
+  const m = problem.slice(LEAK_PREFIX.length).trim().match(/^(.*?) contains (\S+), /)
+  if (!m) return doc
+  const [, where, num] = m
+  const d = structuredClone(doc) as DraftDoc
+  const fix = (t: string) => withoutNumber(t, num)
+  const q = where.match(/^Q(\d+)'s text$/)
+  const r = where.match(/^the rubric "(.+?)"(?: \((.+)\))?$/)
+  if (where === 'the title') d.title = fix(d.title)
+  else if (where === 'the task description') d.problem_statement = fix(d.problem_statement)
+  else if (q && d.questions[Number(q[1]) - 1]) d.questions[Number(q[1]) - 1].prompt = fix(d.questions[Number(q[1]) - 1].prompt)
+  else if (r) {
+    const c = d.rubric.find((x) => x.name.trim() === r[1])
+    if (!c) return doc
+    if (r[2]) {
+      const l = c.levels.find((x) => x.label === r[2])
+      if (l) l.description = fix(l.description)
+    } else {
+      c.name = fix(c.name)
+      c.description = fix(c.description)
+    }
+  } else return doc
+  return d
+}
+
 /**
  * Round 3 P0: settle a marks conflict. Keeping the document's total keeps its rubric as written; the form's total
  * rescales every criterion and level proportionally (to half marks), and the largest criterion takes any rounding.

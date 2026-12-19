@@ -173,9 +173,16 @@ export function computeCheck(t: Table, s: ValueCheckSpec, questions: string[] = 
   return { label: s.label, expected: value.toFixed(decimals), tolerance, ...link };
 }
 
+/**
+ * Round 3 P1-9: the number of rows of the whole file is not something to work out (anyone who opens it sees it),
+ * and a task that states it would then "give away" that answer. A count with no filter is never a value check.
+ */
+export const isDatasetSize = (s: Pick<ValueCheckSpec, 'op' | 'where_column'>) => s.op === 'count' && !s.where_column.trim();
+
 /** Checks for the task. With questions given, a check no question asks for is dropped (final audit P1). */
 export const computeChecks = (t: Table, specs: ValueCheckSpec[], questions?: string[]) =>
   specs
+    .filter((s) => !isDatasetSize(s))
     .filter((s) => !questions || asksFor(s, questions))
     .map((s) => computeCheck(t, s, questions ?? []))
     .filter((v): v is ValueCheck => !!v);
@@ -273,7 +280,7 @@ export async function storeAiDataset(ownerId: string, type: string, d: AiDataset
   const path = `${ownerId}/datasets/${randomUUID()}/${name}`;
   const file = await tableFile(t, name);
   await uploadSource(path, file.buffer, file.mime);
-  const specs = type === 'notebook' ? [] : d.value_checks.filter((x) => asksFor(x, questions));
+  const specs = type === 'notebook' ? [] : d.value_checks.filter((x) => asksFor(x, questions) && !isDatasetSize(x));
   return { meta: datasetMeta(t, name, 'ai', path, specs), checks: computeChecks(t, specs, questions) };
 }
 

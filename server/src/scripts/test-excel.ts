@@ -151,6 +151,12 @@ async function unitChecks() {
     ccq.length === 2 && ccq[0].expected === '1.4' && ccq[0].tolerance === 0.05 && ccq[0].question === 'Q2' && ccq[1].expected === '0.600' && ccq[1].percent === true && Math.abs(ccq[1].tolerance - 0.0005) < 1e-12,
     JSON.stringify(ccq));
   check('a check no question asks for is dropped (no link, or a question about something else)', !ccq.some((c) => /Total tenure|salary/.test(c.label)), JSON.stringify(ccq.map((c) => c.label)));
+  const sizeQ = ['How many employees are in the file?', 'How many employees in IT?'];
+  const sizeChecks = computeChecks(tbl, [
+    { label: 'Number of employees', question: 'Q1', op: 'count', column: '', by: '', where_column: '', where_equals: '' },
+    { label: 'IT headcount', question: 'Q2', op: 'count', column: '', by: '', where_column: 'dept', where_equals: 'IT' },
+  ], sizeQ);
+  check('P1-9: no value check for the size of the whole file (a count needs a filter); a filtered count stays', sizeChecks.length === 1 && sizeChecks[0].label === 'IT headcount' && sizeChecks[0].expected === '2', JSON.stringify(sizeChecks));
   const tolOk = await checkWorkbook(await book([{ name: 'Calc', cells: calc() }]), [{ label: 'Total revenue', expected: '600.4', tolerance: 0.5 }]);
   const tolBad = await checkWorkbook(await book([{ name: 'Calc', cells: calc() }]), [{ label: 'Total revenue', expected: '600.4', tolerance: 0.1 }]);
   check('tolerance: 600 vs 600.4 passes at ±0.5, fails at ±0.1', tolOk.checks[0].status === 'pass' && tolBad.checks[0].status === 'fail');

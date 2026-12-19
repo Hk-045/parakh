@@ -21,6 +21,7 @@ import {
   HINT_PREFIX,
   hintPlace,
   moveHint,
+  removeLeak,
   settleMarks,
   parseHint,
 } from '@/lib/assignments'
@@ -450,7 +451,7 @@ export default function AssignmentEditorPage() {
                 )}
               </div>
             )}
-            <ChecksPanel doc={doc} total={total} problems={problems} ai={ai} sqlCheck={sqlCheck} checking={checking} onCheckQueries={checkQueries} onMoveHint={readOnly ? undefined : (p) => { change(moveHint(doc, p)); setProblems((all) => all.filter((x) => x !== p)) }} />
+            <ChecksPanel doc={doc} total={total} problems={problems} ai={ai} sqlCheck={sqlCheck} checking={checking} onCheckQueries={checkQueries} onMoveHint={readOnly ? undefined : (p) => { change(moveHint(doc, p)); setProblems((all) => all.filter((x) => x !== p)) }} onFixLeak={readOnly ? undefined : (p) => { const next = removeLeak(doc, p); if (next !== doc) { change(next); setProblems((all) => all.filter((x) => x !== p)) } }} />
           </div>
         )}
 
@@ -631,8 +632,11 @@ function ChecksPanel({
   checking,
   onCheckQueries,
   onMoveHint,
+  onFixLeak,
 }: {
   onMoveHint?: (problem: string) => void
+  /** Round 3 P1-9: take the answer out of the student-facing text */
+  onFixLeak?: (problem: string) => void
   doc: DraftDoc
   total: number
   problems: string[]
@@ -714,11 +718,18 @@ function ChecksPanel({
             </li>
           ) : p.startsWith(LEAK_PREFIX) ? (
             // An answer in the task text blocks publishing (audit P0-2): red, with the value picked out.
-            <li key={p} className="flex items-start gap-2 rounded-md bg-status-error-bg px-2 py-1.5 text-[13px] text-status-error-fg">
-              <CircleX className="mt-0.5 size-4 shrink-0" />
-              <span>
-                <b className="font-semibold">Gives away an answer.</b> <LeakText text={p.slice(LEAK_PREFIX.length).trim()} />
+            <li key={p} className="flex flex-col gap-1.5 rounded-md bg-status-error-bg px-2 py-1.5 text-[13px] text-status-error-fg">
+              <span className="flex items-start gap-2">
+                <CircleX className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  <b className="font-semibold">Gives away an answer.</b> <LeakText text={p.slice(LEAK_PREFIX.length).trim()} />
+                </span>
               </span>
+              {onFixLeak && (
+                <Button type="button" variant="outline" size="sm" className="ml-6 self-start bg-card" onClick={() => onFixLeak(p)}>
+                  Fix it for me
+                </Button>
+              )}
             </li>
           ) : (
             <li key={p} className="flex items-start gap-2 text-[13px]">

@@ -248,7 +248,7 @@ export const TEMPLATES: Template[] = [
       ],
       rubric: [
         { name: 'Query correctness', category: 'correctness', description: 'Output: how many of your answers give the right result (we run them to check). Method mistakes are judged under Joins and filters or Aggregation logic.', max_marks: 4, levels: lv(4, 2, 'All 5 outputs match.', '3 or 4 outputs match.') },
-        { name: 'Joins and filters', category: 'correctness', description: 'Method only: the right join type (LEFT JOIN where rows may be missing) and the right WHERE / date filters. A wrong output is judged under Query correctness.', max_marks: 2, levels: lv(2, 1, 'Every join and filter is right.', 'One join or filter is wrong.') },
+        { name: 'Joins and filters', category: 'correctness', description: 'Method only: joins keep every row the question asks about, and filters pick the right rows and dates. A wrong output is judged under Query correctness.', max_marks: 2, levels: lv(2, 1, 'Every join and filter is right.', 'One join or filter is wrong.') },
         { name: 'Aggregation logic', category: 'correctness', description: 'Method only: the right GROUP BY, HAVING, MIN and percentage maths. A wrong output is judged under Query correctness.', max_marks: 2, levels: lv(2, 1, 'Every aggregation is right.', 'One aggregation is wrong.') },
         { name: 'Readability', category: 'code_quality', description: 'Clear aliases, formatting and comments.', max_marks: 2, levels: lv(2, 1, 'Consistent aliases and layout.', 'Works but hard to read.') },
       ],

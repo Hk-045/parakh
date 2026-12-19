@@ -1,6 +1,7 @@
 // Step 8 + 10 checks: draft schema and rules, the faculty assignments API, and PDF/DOCX upload.
 // Run: npm run test:assignments -w server [-- http://localhost:4000]
 // The server under test must run with AI_MOCK=1 (no real AI calls, no cost). Cleans up what it creates.
+import { findHints, isHint, moveHintsToGraderNotes } from '../assignments/hints.js';
 import { createClient } from '@supabase/supabase-js';
 import { env } from '../env.js';
 import { pool } from '../lib/db.js';
@@ -194,7 +195,7 @@ function unitChecks() {
   check('zod: AI draft without a rubric is rejected', !missing.success);
   const wrongType = aiDraftSchema.safeParse({ ...sqlT, rubric: [{ name: 'x', description: '', max_marks: '4', levels: [] }] });
   check('zod: marks given as text are rejected', !wrongType.success);
-  check('zod: a complete draft is accepted', aiDraftSchema.safeParse({ ...sqlT, dataset: { file_name: '', columns: [], rows: [], value_checks: [] } }).success);
+  check('zod: a complete draft is accepted', aiDraftSchema.safeParse({ ...sqlT, grader_notes: '', dataset: { file_name: '', columns: [], rows: [], value_checks: [] } }).success);
 
   for (const t of TEMPLATES) {
     const p = draftProblems(t.draft);
@@ -209,6 +210,18 @@ function unitChecks() {
   const noRef: DraftDoc = structuredClone(sqlT);
   noRef.questions[1].reference_query = '';
   check('SQL question without a reference query is reported', draftProblems(noRef).some((m) => m.startsWith('Q2')));
+
+  // Final audit P0: the hint guard.
+  for (const t of TEMPLATES) check(`template "${t.id}" has no method hints in student text`, findHints(t.draft).length === 0, JSON.stringify(findHints(t.draft)));
+  const leaky = ['One course has no enrollments, so Q1 needs a LEFT JOIN (or equivalent).', 'Q2 needs 100.0 (not integer division) and ROUND(..., 1).',
+    "Q4 should use strftime('%Y-%m', enrolled_on).", "Q4 should use julianday() to get the days.", 'An INNER JOIN drops it.'];
+  check('hint guard: every live leak is caught', leaky.every(isHint), leaky.filter((x) => !isHint(x)).join(' | '));
+  const fine = ['List every course with its number of enrollments.', 'Show the top 3 customers by total spend, highest first.',
+    'Write queries in SQLite syntax.', 'Full marks when every answer gives the right result.', 'Students who are not in the list get no marks.'];
+  check('hint guard: plain task text is not flagged', !fine.some(isHint), fine.filter(isHint).join(' | '));
+  const moved = moveHintsToGraderNotes({ ...sqlT, problem_statement: `${sqlT.problem_statement} Q1 needs a LEFT JOIN.` });
+  check('hint guard: move keeps the task and puts the hint in grader notes',
+    moved.moved === 1 && moved.draft.problem_statement === sqlT.problem_statement.trim() && moved.draft.grader_notes === 'Task: Q1 needs a LEFT JOIN.', JSON.stringify(moved.draft.grader_notes));
 
 }
 
@@ -314,6 +327,27 @@ async function apiChecks(startedAt: Date) {
   check('AI generate (mocked) creates a valid draft', gen.status === 201 && gen.body.ai?.mock === true, JSON.stringify(gen.body).slice(0, 200));
   const genGot = await fa('GET', `/faculty/assignments/${gen.body.id}`);
   check('generated draft adds up to the requested total', genGot.body.problems?.length === 0 && genGot.body.draft.total_marks === 20);
+
+  // Final audit P0: grader hints never reach students.
+  const hinted = await fa('POST', '/faculty/assignments/drafts', { source: 'prompt', prompt: 'SQL on joins, 5 questions [mock:hints]', submission_type: 'sql', total_marks: 10, domain: 'DA' });
+  const hg = await fa('GET', `/faculty/assignments/${hinted.body.id}`);
+  const hd = hg.body.draft;
+  check('hints: an AI draft that leaks the method has it moved to grader notes',
+    hinted.status === 201 && !/LEFT JOIN|integer division/.test(`${hd.problem_statement}\n${hd.type_notes}`) && /LEFT JOIN/.test(hd.grader_notes ?? '') && /integer division/.test(hd.grader_notes ?? ''),
+    JSON.stringify({ ps: hd?.problem_statement, tn: hd?.type_notes, gn: hd?.grader_notes }));
+  hd.rubric[1].description = 'Q3 should use a HAVING clause; full marks when the method is right.';
+  const hs = await fa('PUT', `/faculty/assignments/${hinted.body.id}/draft`, hd);
+  check('hints: a faculty edit with a method hint is warned about (not blocked)',
+    (hs.body.problems ?? []).some((p: string) => p.startsWith('Hint shown to students: [rubric.1.description]')), JSON.stringify(hs.body.problems));
+  await fa('POST', `/faculty/assignments/${hinted.body.id}/check-sql`);
+  const hp = await fa('POST', `/faculty/assignments/${hinted.body.id}/publish`, { cohort_ids: [da.id], deadline: future, late_policy: 'penalty' });
+  check('hints: publish goes ahead with a hint warning', hp.status === 200, hp.body.error);
+  const facultyView = await fa('GET', `/faculty/assignments/${hinted.body.id}`);
+  check('hints: grader notes stored and returned to faculty', /LEFT JOIN/.test(facultyView.body.grader_notes ?? ''), String(facultyView.body.grader_notes));
+  const sv = await st('GET', `/student/assignments/${hinted.body.id}`);
+  const studentJson = JSON.stringify(sv.body);
+  check('hints: student JSON has no grader notes, "LEFT JOIN", "integer division" or "grader_notes"',
+    sv.status === 200 && !/LEFT JOIN|integer division|grader_notes|INNER JOIN drops/.test(studentJson), studentJson.slice(0, 300));
 
   const before = (await pool.query(`select count(*)::int n from public.assignments where created_by = (select id from public.profiles where email = 'faculty.a@parakh.demo')`)).rows[0].n;
   const badTotal = await fa('POST', '/faculty/assignments/drafts', { source: 'prompt', prompt: 'SQL practice [mock:bad-total]', submission_type: 'sql', total_marks: 10, domain: 'DA' });

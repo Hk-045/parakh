@@ -15,6 +15,8 @@ export const aiDraftSchema = z.object({
   problem_statement: z.string(),
   /** Type-specific details: dataset + expected metrics, required features, required sheets/visuals. */
   type_notes: z.string(),
+  /** Faculty and the evaluator only, never students: expected approach, required clauses or functions, edge cases in the data. */
+  grader_notes: z.string(),
   questions: z.array(
     z.object({
       prompt: z.string(),
@@ -58,6 +60,8 @@ export type AiConvert = z.infer<typeof aiConvertSchema>;
 export const draftDocSchema = aiDraftSchema.extend({
   /** The stored dataset (set by the server only, never by autosave). */
   dataset: datasetMetaSchema.optional(),
+  /** Older drafts have none. */
+  grader_notes: z.string().max(8000).optional(),
   title: z.string().max(200),
   domain: z.enum(DOMAINS),
   submission_type: z.enum(SUBMISSION_TYPES),

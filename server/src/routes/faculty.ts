@@ -1,3 +1,4 @@
+import { hintProblems } from '../assignments/hints.js';
 import { categoryFor } from '../lib/categories.js';
 import { hideTest } from '../lib/testData.js';
 import { randomUUID } from 'node:crypto';
@@ -159,6 +160,7 @@ async function loadVisible(req: Request, id: string) {
   const { rows } = await pool.query(
     `select a.id, a.status, a.draft, a.updated_at, a.published_at, a.deadline, a.late_policy,
             a.late_penalty_pct_per_day::float as late_penalty_pct_per_day, a.type_config, (a.created_by = $2) as mine,
+            coalesce(nullif(a.grader_notes, ''), a.draft->>'grader_notes', '') as grader_notes,
             coalesce((select array_agg(ac.cohort_id) from public.assignment_cohorts ac where ac.assignment_id = a.id), '{}') as cohort_ids
        from public.assignments a
       where a.id = $1${hideTest('a')}
@@ -456,9 +458,9 @@ function editorProblems(draft: DraftDoc, sqlCheck: unknown): string[] {
       ? [`${NO_DATASET} the task talks about a dataset, but students have no file to download. Add one under Dataset.`]
       : [];
   try {
-    return [...draftProblems(draft), ...answerLeaks(draft, sqlCheckRows(sqlCheck as never)), ...missing];
+    return [...draftProblems(draft), ...answerLeaks(draft, sqlCheckRows(sqlCheck as never)), ...missing, ...hintProblems(draft)];
   } catch {
-    return [...draftProblems(draft), ...missing];
+    return [...draftProblems(draft), ...missing, ...hintProblems(draft)];
   }
 }
 
@@ -588,6 +590,7 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
           set title = $2, problem_statement = $3, domain = $4, submission_type = $5, total_marks = $6,
               sql_schema = $7, sql_seed = $8, deadline = $9, late_policy = $10, late_penalty_pct_per_day = $11,
               type_config = coalesce(type_config, '{}'::jsonb) || $12::jsonb,
+              grader_notes = $13,
               status = 'published', published_at = now(), updated_at = now()
         where id = $1 and status = 'draft'`,
       [
@@ -610,6 +613,7 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
           // Non-SQL tasks live here; SQL questions go to sql_questions.
           questions: draft.submission_type === 'sql' ? [] : draft.questions.map((q, i) => ({ label: `Q${i + 1}`, prompt: q.prompt })),
         }),
+        (draft.grader_notes ?? '').trim(),
       ],
     );
     if (upd.rowCount === 0) {

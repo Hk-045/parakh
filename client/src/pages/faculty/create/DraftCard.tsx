@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, Loader2, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Loader2, Lock, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { DOMAINS, type Domain } from '@/lib/types'
 import { TYPE_LABEL, hasOuterOrderBy, type DraftDoc, type Question, type ValueCheck, type QuestionCheckState } from '@/lib/assignments'
 import StatusBadge from '@/components/StatusBadge'
@@ -116,6 +116,20 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
           <div className="space-y-1.5">
             <Label htmlFor="d-notes">{NOTES_LABEL[doc.submission_type]}</Label>
             <Textarea id="d-notes" rows={3} value={doc.type_notes} onChange={(e) => onChange({ type_notes: e.target.value })} />
+          </div>
+          <div className="space-y-1.5 rounded-lg border border-dashed bg-muted/40 p-3">
+            <Label htmlFor="d-grader" className="flex items-center gap-1.5">
+              <Lock className="size-3.5 text-muted-foreground" aria-hidden />
+              Grader notes
+              <span className="font-normal text-muted-foreground">· Students never see this</span>
+            </Label>
+            <Textarea
+              id="d-grader"
+              rows={3}
+              value={doc.grader_notes ?? ''}
+              placeholder="Expected approach, edge cases in the data, common mistakes. The AI uses these when it marks."
+              onChange={(e) => onChange({ grader_notes: e.target.value })}
+            />
           </div>
         </div>
 

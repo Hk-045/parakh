@@ -57,6 +57,8 @@ export interface DraftDoc {
   title: string
   problem_statement: string
   type_notes: string
+  /** Faculty and the evaluator only: expected approach and edge cases. Students never see it. */
+  grader_notes?: string
   domain: Domain
   submission_type: SubmissionType
   total_marks: number
@@ -242,4 +244,38 @@ export function hasOuterOrderBy(sql: string): boolean {
     else if (depth === 0) found = true
   }
   return found
+}
+
+/** Must match the server's marker (server/src/assignments/hints.ts HINT_PREFIX). Format: "<prefix> [path] sentence". */
+export const HINT_PREFIX = 'Hint shown to students:'
+
+export function parseHint(problem: string): { path: string; sentence: string } | null {
+  const m = problem.slice(HINT_PREFIX.length).trim().match(/^\[([^\]]+)\]\s+([\s\S]+)$/)
+  return m ? { path: m[1], sentence: m[2] } : null
+}
+
+const hintLabel = (path: string) => {
+  const q = path.match(/^questions\.(\d+)/)
+  if (q) return `Q${Number(q[1]) + 1}`
+  const r = path.match(/^rubric\.(\d+)/)
+  if (r) return `Rubric ${Number(r[1]) + 1}`
+  return path === 'problem_statement' ? 'Task' : 'Tables and details'
+}
+export const hintPlace = (path: string) =>
+  path === 'problem_statement' ? 'the task description' : path === 'type_notes' ? 'the details students read' : /^questions/.test(path) ? hintLabel(path) : `rubric criterion ${hintLabel(path).replace('Rubric ', '')}`
+
+/** "Move to grader notes": takes the sentence out of the student-facing field and adds it to grader_notes (a copy). */
+export function moveHint(doc: DraftDoc, problem: string): DraftDoc {
+  const h = parseHint(problem)
+  if (!h) return doc
+  const d = structuredClone(doc) as DraftDoc
+  const keys = h.path.split('.')
+  const last = keys.pop()!
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const parent: any = keys.reduce((o: any, k) => o?.[k], d)
+  const before: string = parent?.[last] ?? ''
+  if (!before.includes(h.sentence)) return doc
+  parent[last] = before.replace(h.sentence, '').replace(/[ \t]{2,}/g, ' ').replace(/\s+([.,;])/g, '$1').trim()
+  d.grader_notes = [d.grader_notes?.trim(), `${hintLabel(h.path)}: ${h.sentence}`].filter(Boolean).join('\n')
+  return d
 }

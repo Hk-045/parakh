@@ -93,7 +93,9 @@ function assignmentBlock(a: any, rubric: Rubric[], questions: any[]): string {
     `Domain: ${a.domain} · Submission type: ${a.submission_type}`,
     `Problem statement:\n${a.problem_statement}`,
   ];
-  if (a.type_config?.type_notes) parts.push(`Details for the grader:\n${a.type_config.type_notes}`);
+  if (a.type_config?.type_notes) parts.push(`Details given to students:\n${a.type_config.type_notes}`);
+  // Faculty-only notes: the expected approach and edge cases. Students never see them.
+  if (a.grader_notes?.trim()) parts.push(`Grader notes from the faculty (expected approach and edge cases; students never see these, so never quote them as an instruction the student was given):\n${a.grader_notes.trim()}`);
   if (a.submission_type === 'github') {
     parts.push(
       a.type_config?.deployment_required
@@ -228,7 +230,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   }
 
   const [{ rows: [a] }, { rows: rubricRows }, { rows: questions }, { rows: overrides }] = await Promise.all([
-    pool.query(`select id, title, problem_statement, domain, submission_type, sql_schema, sql_seed, type_config, deadline from public.assignments where id = $1`, [s.assignment_id]),
+    pool.query(`select id, title, problem_statement, domain, submission_type, sql_schema, sql_seed, type_config, grader_notes, deadline from public.assignments where id = $1`, [s.assignment_id]),
     pool.query(`select id, name, description, category, max_marks::float as max_marks, levels from public.rubric_criteria where assignment_id = $1 order by position, name`, [s.assignment_id]),
     pool.query(`select label, prompt, reference_query, order_matters, expected_output from public.sql_questions where assignment_id = $1 order by position, label`, [s.assignment_id]),
     pool.query(

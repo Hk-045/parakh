@@ -18,6 +18,10 @@ import {
   type FacultyCohort,
   type SqlCheck,
   questionChecks,
+  HINT_PREFIX,
+  hintPlace,
+  moveHint,
+  parseHint,
 } from '@/lib/assignments'
 import type { Domain } from '@/lib/types'
 import PageHeader from '@/components/PageHeader'
@@ -376,7 +380,7 @@ export default function AssignmentEditorPage() {
   const totalOk = total === doc.total_marks
   const checks = questionChecks(doc, sqlCheck)
   const firstError = checks.findIndex((c) => c.status === 'error')
-  const blocking = problems.filter((p) => !p.startsWith(NO_DATASET))
+  const blocking = problems.filter((p) => !p.startsWith(NO_DATASET) && !p.startsWith(HINT_PREFIX))
   const blockedReason = !totalOk
     ? 'Rubric marks must add up to the total.'
     : firstError !== -1
@@ -425,7 +429,7 @@ export default function AssignmentEditorPage() {
               onUpload={(input) => setConfirm({ kind: 'upload', input })}
               onTemplate={(templateId) => setConfirm({ kind: 'template', templateId })}
             />
-            <ChecksPanel doc={doc} total={total} problems={problems} ai={ai} sqlCheck={sqlCheck} checking={checking} onCheckQueries={checkQueries} />
+            <ChecksPanel doc={doc} total={total} problems={problems} ai={ai} sqlCheck={sqlCheck} checking={checking} onCheckQueries={checkQueries} onMoveHint={readOnly ? undefined : (p) => { change(moveHint(doc, p)); setProblems((all) => all.filter((x) => x !== p)) }} />
           </div>
         )}
 
@@ -605,7 +609,9 @@ function ChecksPanel({
   sqlCheck,
   checking,
   onCheckQueries,
+  onMoveHint,
 }: {
+  onMoveHint?: (problem: string) => void
   doc: DraftDoc
   total: number
   problems: string[]
@@ -670,7 +676,22 @@ function ChecksPanel({
           </li>
         )}
         {others.map((p) =>
-          p.startsWith(LEAK_PREFIX) ? (
+          p.startsWith(HINT_PREFIX) ? (
+            // A method hint in student-facing text (final audit P0): a warning with a one-click fix.
+            <li key={p} className="flex flex-col gap-1.5 rounded-md bg-status-warning-bg px-2 py-1.5 text-[13px] text-status-warning-fg">
+              <span className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  <b className="font-semibold">Hint in {hintPlace(parseHint(p)?.path ?? '')}.</b> Students would read: “{parseHint(p)?.sentence}”
+                </span>
+              </span>
+              {onMoveHint && (
+                <Button type="button" variant="outline" size="sm" className="ml-6 self-start bg-card" onClick={() => onMoveHint(p)}>
+                  Move to grader notes
+                </Button>
+              )}
+            </li>
+          ) : p.startsWith(LEAK_PREFIX) ? (
             // An answer in the task text blocks publishing (audit P0-2): red, with the value picked out.
             <li key={p} className="flex items-start gap-2 rounded-md bg-status-error-bg px-2 py-1.5 text-[13px] text-status-error-fg">
               <CircleX className="mt-0.5 size-4 shrink-0" />

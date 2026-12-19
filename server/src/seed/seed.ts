@@ -19,6 +19,8 @@ export interface ResetSummary {
   usersReused: number;
   extraDemoUsersRemoved: number;
   cohorts: number;
+  /** Demo students (login and non-login) after the reset. */
+  students: number;
   memberships: number;
   assignments: number;
   story: StorySummary;
@@ -221,6 +223,7 @@ export async function resetDemoData(): Promise<ResetSummary> {
     usersReused,
     extraDemoUsersRemoved: extraDemo.length,
     cohorts: Object.keys(COHORTS).length,
+    students: ALL_SEED_USERS.filter((u) => u.role === 'student').length,
     memberships,
     assignments,
     story: story!,

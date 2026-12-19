@@ -67,7 +67,7 @@ const PANELS: Record<Role, RolePanel> = {
     account: account('faculty.a@parakh.demo'),
     screens: [
       { name: 'Today', note: 'Reviews, concerns and late work', badge: 'To do', tone: 'success' },
-      { name: 'Review drawer', note: 'Work beside the AI draft', badge: 'AI draft ready', tone: 'success' },
+      { name: 'Review workspace', note: 'Work beside the AI draft', badge: 'AI draft ready', tone: 'success' },
       { name: 'Cohort progress', note: 'Who is behind and where', badge: 'At risk', tone: 'warning' },
     ],
   },

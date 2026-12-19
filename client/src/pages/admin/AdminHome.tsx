@@ -46,7 +46,7 @@ export default function AdminHome() {
 
   const reset = useApiMutation({
     fn: () => api<ResetSummary>('/admin/reset-demo', { method: 'POST' }),
-    success: (s) => `Demo data reset in ${(s.ms / 1000).toFixed(1)}s`,
+    success: (s) => `Demo data restored: ${s.cohorts} cohorts, ${s.students} students, ${s.story.submissions} submissions.`,
     invalidate: [['admin'], ['me']],
   })
 
@@ -101,6 +101,11 @@ export default function AdminHome() {
           >
             Reset demo data
           </Button>
+          {reset.isSuccess && (
+            <p className="text-sm text-status-success-fg" role="status">
+              Demo data restored: {reset.data.cohorts} cohorts, {reset.data.students} students, {reset.data.story.submissions} submissions.
+            </p>
+          )}
         </section>
       </div>
 
@@ -112,6 +117,7 @@ export default function AdminHome() {
         description="Demo cohorts, demo users and everything they created go back to the starting state. Real users and their data are not touched."
         confirmLabel="Reset demo data"
         destructive
+        busyText="Resetting demo data… this takes about a minute."
         onConfirm={() => reset.mutateAsync(undefined)}
       />
     </>

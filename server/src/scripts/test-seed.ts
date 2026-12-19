@@ -83,6 +83,7 @@ async function main() {
     const diff = Object.keys(c1).filter((k) => (c1 as any)[k] !== (c2 as any)[k]);
     check('seed is idempotent: the same counts after a second reset', diff.length === 0, diff.length ? diff.map((k) => `${k} ${(c1 as any)[k]}→${(c2 as any)[k]}`).join(', ') : JSON.stringify(c2));
     check('reset finishes within 30 seconds', r1.ms < 30_000 && r2.ms < 30_000, `${r1.ms} ms, ${r2.ms} ms`);
+    check('reset summary has the counts the admin sees (cohorts, students, submissions)', r2.cohorts === 4 && r2.students >= 50 && r2.story.submissions === c2.submissions, `${r2.cohorts} cohorts, ${r2.students} students, ${r2.story.submissions} submissions`);
     check('seed volume: 4 cohorts, 8 assignments, 100+ submissions, releases, overrides, 3 concerns',
       c2.cohorts === 4 && c2.assignments === 8 && c2.submissions >= 100 && c2.released >= 60 && c2.overrides >= 20 && c2.concerns === 3, JSON.stringify(c2));
     const overrideShare = (await one(`

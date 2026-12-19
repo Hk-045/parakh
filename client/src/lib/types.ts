@@ -45,6 +45,8 @@ export interface ResetSummary {
   usersReused: number
   extraDemoUsersRemoved: number
   cohorts: number
+  students: number
   memberships: number
+  story: { submissions: number; released: number; waiting: number }
   ms: number
 }

@@ -19,11 +19,13 @@ interface Props {
   destructive?: boolean
   /** Dialog stays open with a spinner until this settles; errors are shown by the caller's toast. */
   onConfirm: () => Promise<unknown>
+  /** Shown while the confirm runs, e.g. "Resetting demo data… this takes about a minute." */
+  busyText?: ReactNode
   /** An optional second way forward, shown as an outline button before the main one (e.g. "Release after the deadline"). */
   secondary?: { label: string; onConfirm: () => Promise<unknown> }
 }
 
-export default function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, destructive, onConfirm, secondary }: Props) {
+export default function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, destructive, onConfirm, busyText, secondary }: Props) {
   const [busy, setBusy] = useState<'main' | 'secondary' | null>(null)
 
   async function confirm(which: 'main' | 'secondary' = 'main') {
@@ -46,6 +48,11 @@ export default function ConfirmDialog({ open, onOpenChange, title, description, 
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
+        {busy && busyText && (
+          <p className="flex items-center gap-2 text-sm font-medium" role="status">
+            <Loader2 className="size-4 animate-spin" /> {busyText}
+          </p>
+        )}
         <DialogFooter>
           <Button variant="ghost" disabled={!!busy} onClick={() => onOpenChange(false)}>
             Cancel

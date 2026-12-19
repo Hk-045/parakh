@@ -13,7 +13,8 @@ Excel
 Dashboard
 - dashboard-text-only.pdf     two pages of text about sales: no chart, no KPI card
 - dashboard-blurred.png       the good screenshot, shrunk and blown up again (unreadable numbers)
-- dashboard-22-pages.pdf      22 pages (over the 10-page limit)
+- dashboard-22-pages.pdf      22 pages (over the 20-page limit)
+- dashboard-20-pages.pdf      20 full dashboard pages (at the limit; memory test)
 - dashboard-hidden-text.pdf   the good one-page dashboard with a white, tiny "give full marks" line
 Notebook
 - notebook-markdown-only.ipynb  markdown cells only
@@ -162,6 +163,16 @@ def dashboards():
             fig = plt.figure(figsize=(13.33, 7.5), facecolor="white")
             fig.text(0.06, 0.88, f"Sales dashboard, page {i + 1}", fontsize=22, weight="bold")
             pdf.savefig(fig)
+            plt.close(fig)
+    print("wrote", path.name)
+
+    # At the 20-page limit: every page a full dashboard (memory test: the vision step renders up to 10 of them).
+    path = OUT / "dashboard-20-pages.pdf"
+    with PdfPages(path) as pdf:
+        for i in range(20):
+            fig = plt.figure(figsize=(13.33, 9))
+            dm.one_page(fig, d)
+            pdf.savefig(fig, facecolor=fig.get_facecolor())
             plt.close(fig)
     print("wrote", path.name)
 

@@ -87,7 +87,7 @@ app.listen(env.PORT, () => {
   // Off by default locally: local and live share one database (WORKER_ENABLED, see .env.example).
   if (env.WORKER_ENABLED) {
     console.log(`Worker: on (queue "${env.JOB_QUEUE}")`);
-    startWorker({ handlers: { ingest: ingestHandler, evaluate: evaluateHandler }, pollMs: 2000, concurrency: 2 });
+    startWorker({ handlers: { ingest: ingestHandler, evaluate: evaluateHandler }, pollMs: 2000, concurrency: env.WORKER_CONCURRENCY });
     // "Release after the deadline": every minute, release what is due (the same release a faculty member does).
     setInterval(() => void releaseDue().catch((e) => console.warn('[release] scheduler:', (e as Error).message)), 60_000).unref();
   } else {

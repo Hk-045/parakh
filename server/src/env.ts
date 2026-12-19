@@ -41,6 +41,8 @@ const schema = z.object({
   DB_POOL_MAX: z.coerce.number().int().min(1).max(10).default(5),
   /** Log memory (rss, heap) every N seconds; 0 = off. Render's free plan has 512 MB. */
   MEMORY_LOG_SECONDS: z.coerce.number().int().min(0).default(0),
+  /** Jobs one worker runs at a time (each evaluation holds the submission's files and page images in memory). */
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
 });
 
 const parsed = schema.safeParse(process.env);

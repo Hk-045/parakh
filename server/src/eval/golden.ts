@@ -9,6 +9,7 @@
 //   npm run eval:golden -w server -- --repeat 3        each case 3 times (consistency)
 //   npm run eval:golden -w server -- --consistency a,b these cases 3 times, the rest once
 //   npm run eval:golden -w server -- --api http://localhost:4013   use a running server (WORKER_ENABLED=false JOB_QUEUE=golden)
+//   … --api URL --server-worker   that server's worker (WORKER_ENABLED=true JOB_QUEUE=golden) does the work
 //
 // Temporary assignments are made in the demo DA cohort (as the demo student Riya) and deleted at the end.
 process.env.JOB_QUEUE = 'golden';
@@ -130,7 +131,10 @@ try {
   }
   console.log(`${cases.length} case(s) × ${repeat}: ${pending.length} submitted, ${runs.length - pending.length} refused at submit. Evaluating…`);
 
-  const worker = startWorker({ handlers: { ingest: ingestHandler, evaluate: evaluateHandler }, queue: 'golden', concurrency: 4, pollMs: 1000, backoffMs: [5000, 5000] });
+  // --server-worker: the --api server's own worker (JOB_QUEUE=golden) does the work, e.g. to measure its memory.
+  const worker = process.argv.includes('--server-worker')
+    ? { stop: async () => {} }
+    : startWorker({ handlers: { ingest: ingestHandler, evaluate: evaluateHandler }, queue: 'golden', concurrency: 4, pollMs: 1000, backoffMs: [5000, 5000] });
   const waiting = new Set(pending.map((p) => p.submission));
   while (waiting.size && Date.now() - t0 < 30 * 60_000) {
     await new Promise((r) => setTimeout(r, 3000));

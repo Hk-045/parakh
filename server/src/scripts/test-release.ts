@@ -62,6 +62,12 @@ function units() {
   check('answer guard: currency formats are caught too', !/4,970|3540/.test(cur) && !BROKEN.test(cur), cur);
   const twice = hideAnswers('Q4 should be 4970. Q4 should be 4,970.00 here.', sec, true);
   check('answer guard: the same clean sentence is never repeated', twice === "Q4's output differs from the expected result; the exact values open after the deadline.", twice);
+  // Round 3 P2-10: duplicates with a different level prefix collapse; a lower-case start after a removal is capitalised.
+  const dupLevel = hideAnswers('Partial: Q4 should be 4970. Q4 should be 3540.', sec, true);
+  check('P2-10: the same clean sentence with and without "Partial:" is said once', dupLevel === "Partial: Q4's output differs from the expected result; the exact values open after the deadline.", dupLevel);
+  const lower = hideAnswers('(it should total 4970) the join is right.', sec, true);
+  check('P2-10: a sentence left starting in lower case gets its capital', lower === 'The join is right.', lower);
+  check('P2-10: an untouched line keeps its own case', hideAnswers('o.customer_id joins customers.', sec, true) === 'o.customer_id joins customers.');
   // Round 2 P1: a bracketed aside with an expected value goes whole; no bracket is ever left open.
   const paren = hideAnswers('Partial: Q4 is close (e.g. it returns 4970 instead of 3540. One row is off). The rest is right.', sec, true);
   const unbalanced = (t: string) => (t.match(/\(/g) ?? []).length !== (t.match(/\)/g) ?? []).length;

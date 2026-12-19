@@ -102,14 +102,18 @@ export function hideAnswers(text: string, s: AnswerSecrets, _sql = false): strin
         bare = /[.!?:;]$/.test(head) ? head : `${head}.`;
       }
       const out: string[] = [];
+      // Round 3 P2-10: the same sentence twice in a row (also with a different level prefix) is said once, and a
+      // sentence a removal left starting in lower case gets its capital back.
+      const same = (x: string, y: string | undefined) => y !== undefined && x.replace(LEVEL, '').trim().toLowerCase() === y.replace(LEVEL, '').trim().toLowerCase();
       for (const sentence of bare.split(/(?<=[.!?])\s+(?=[A-Z0-9("'`•*-])/)) {
-        const next = leaks(sentence, s) ? cleanSentence(sentence) : sentence;
-        if (out[out.length - 1] !== next) out.push(next);
+        let next = leaks(sentence, s) ? cleanSentence(sentence) : sentence;
+        if (bare !== line || next !== sentence) next = next.replace(/^(\s*)([a-z])(?=[a-z]*\b(?![._]))/, (_m, sp: string, ch: string) => sp + ch.toUpperCase());
+        if (!same(next, out[out.length - 1])) out.push(next);
       }
       const joined = out.join(' ');
       // Only text we changed is tidied; a line that names no expected value comes back exactly as written.
       if (bare === line && joined === line) return line;
-      return balanceBrackets(bare === line ? joined : joined.replace(/\s+([.,;:!?])/g, '$1'));
+      return balanceBrackets(bare === line ? joined : joined.replace(/\s+([.,;:!?])/g, '$1').replace(/^\s+/, line.match(/^\s*/)![0]));
     })
     .join('\n');
 }

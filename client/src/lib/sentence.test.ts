@@ -27,6 +27,11 @@ check('lost_because is the headline (level kept), full reason after it', g.head 
 const h = reasonHeadline('Full: All five queries give the right result.', true, 'ignored at full marks')
 check('full marks ignore lost_because', h.head === 'Full: All five queries give the right result.', h.head)
 
+// Round 3 P2-10: a redacted reason equal to its redacted "lost because" shows once.
+const dup = reasonHeadline("Partial: Q4's output differs from the expected result; the exact values open after the deadline.", false, "Q4's output differs from the expected result; the exact values open after the deadline.")
+check('detail equal to the headline is not shown again', dup.rest === '' && dup.head.startsWith("Partial: Q4's output differs"), JSON.stringify(dup))
+const keep = reasonHeadline('Partial: Q4 sums every year. The joins are right.', false, 'Q4 sums every year')
+check('a longer detail stays', keep.rest === 'Q4 sums every year. The joins are right.', JSON.stringify(keep))
 if (failures) {
   console.log(`${failures} check(s) failed`)
   process.exit(1)

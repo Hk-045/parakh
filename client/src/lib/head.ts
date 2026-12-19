@@ -117,7 +117,7 @@ export interface Progress {
   released: number
   at_risk_count: number
   at_risk_rule: string
-  weakest: { category: Category; label: string; pct: number }[]
+  weakest: { category: Category; label: string; pct: number; criteria?: number }[]
 }
 export interface Glance {
   id: string
@@ -128,7 +128,7 @@ export interface Glance {
   released: number
   average: number | null
   at_risk_count: number
-  weakest: { category: Category; label: string; pct: number }[]
+  weakest: { category: Category; label: string; pct: number; criteria?: number }[]
 }
 
 export const DAY_OPTIONS = [7, 30, 90] as const
@@ -139,4 +139,10 @@ export function scoreTone(pct: number): string {
   if (pct < 60) return 'bg-status-warning-bg text-status-warning-fg'
   if (pct < 70) return 'bg-status-neutral-bg text-status-neutral-fg'
   return 'bg-status-success-bg text-status-success-fg'
+}
+
+/** "Edge cases 0% (1 criterion)": a weakest area judged on fewer than 3 criteria says so. */
+export function weakText(w: { label: string; pct: number; criteria?: number }) {
+  const thin = w.criteria != null && w.criteria < 3 ? ` (${w.criteria} ${w.criteria === 1 ? 'criterion' : 'criteria'})` : ''
+  return `${w.label} ${pctText(w.pct)}${thin}`
 }

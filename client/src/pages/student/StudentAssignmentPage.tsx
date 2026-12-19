@@ -491,7 +491,7 @@ function SubmitPanel({
                   Deployed link <span className="font-normal text-muted-foreground">(optional)</span>
                 </Label>
                 <Input id="gh-deployed" inputMode="url" placeholder="https://your-app.example.com" value={deployedUrl} onChange={(e) => setDeployedUrl(e.target.value)} />
-                <p className="text-meta">We check that it responds. Only public http(s) links are opened.</p>
+                <p className="text-meta">Checked after you submit: we confirm it responds. Only public http(s) links are opened.</p>
               </div>
               {genai && <SamplePairs pairs={pairs} onChange={setPairs} disabled={submitting} />}
             </div>

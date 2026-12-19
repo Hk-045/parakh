@@ -1,10 +1,10 @@
-import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Info } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
 import { api } from '@/lib/api'
-import { pctText, scoreTone, type Progress } from '@/lib/head'
+import { pctText, scoreTone, type Progress, weakText } from '@/lib/head'
 import PageHeader from '@/components/PageHeader'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
@@ -27,6 +27,11 @@ export default function CohortProgressPage() {
   const q = useQuery({ queryKey: ['cohort', id, 'progress'], queryFn: () => api<Progress>(`/cohorts/${id}/progress`) })
   const p = q.data
   const students = (p?.students ?? []).filter((s) => !riskOnly || s.at_risk.length)
+  // ?student=<id> (from the at-risk list): scroll to that student's row and mark it.
+  const focus = useSearchParams()[0].get('student')
+  useEffect(() => {
+    if (focus && p) document.getElementById(`student-${focus}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [focus, p])
 
   return (
     <>
@@ -62,7 +67,7 @@ export default function CohortProgressPage() {
             <Fact
               label="Weakest areas"
               value={p!.weakest.length ? p!.weakest.map((w) => w.label).join(', ') : '–'}
-              hint={p!.weakest.length ? p!.weakest.map((w) => `${w.label} ${pctText(w.pct)}`).join(' · ') : 'Appears once results are released'}
+              hint={p!.weakest.length ? p!.weakest.map(weakText).join(' · ') : 'Appears once results are released'}
               small
             />
           </div>
@@ -105,8 +110,8 @@ export default function CohortProgressPage() {
                   </thead>
                   <tbody>
                     {students.map((s) => (
-                      <tr key={s.id} className="border-b last:border-b-0">
-                        <th scope="row" className="sticky left-0 bg-card px-4 py-2 text-left font-medium whitespace-nowrap">
+                      <tr key={s.id} id={`student-${s.id}`} className={cn('border-b last:border-b-0', s.id === focus && 'bg-status-warning-bg/40')}>
+                        <th scope="row" className={cn('sticky left-0 px-4', s.id === focus ? 'bg-status-warning-bg' : 'bg-card', 'py-2 text-left font-medium whitespace-nowrap')}>
                           <span className="flex items-center gap-2">
                             {s.name}
                             {s.at_risk.length > 0 && (

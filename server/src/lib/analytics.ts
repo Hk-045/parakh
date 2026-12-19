@@ -151,6 +151,9 @@ const isScheduled = (r: PairRow) => !!r.release_at && r.status !== 'released';
 const isPending = (r: PairRow) => !!r.status && PENDING_REVIEW.includes(r.status) && !isScheduled(r);
 const isReviewedOnly = (r: PairRow) => r.status === 'reviewed' && !isScheduled(r);
 
+/** A weakest category needs this many released criteria behind it before it is named without a count. */
+export const WEAKEST_MIN_CRITERIA = 3;
+
 /** Released criteria: final marks next to the AI's, with the criterion's category. */
 interface CriterionRow {
   cohort_id: string;
@@ -580,11 +583,13 @@ export async function cohortProgress(cohortId: string, now = new Date()) {
   });
   const released = rows.filter(isReleased);
   const heat = heatmap(crit);
+  // A category judged on fewer than 3 criteria is a thin signal ("Edge cases 0%" from one criterion):
+  // categories with 3+ criteria come first, and a thin one carries its count so the UI can say so.
   const weakest = heat.cells
     .filter((c) => c.category !== 'other')
-    .sort((a, b) => a.pct - b.pct)
+    .sort((a, b) => Number(b.criteria >= WEAKEST_MIN_CRITERIA) - Number(a.criteria >= WEAKEST_MIN_CRITERIA) || a.pct - b.pct)
     .slice(0, 2)
-    .map((c) => ({ category: c.category, label: CATEGORY_LABEL[c.category], pct: c.pct }));
+    .map((c) => ({ category: c.category, label: CATEGORY_LABEL[c.category], pct: c.pct, criteria: c.criteria }));
   return {
     cohort: { id: cohort.id, name: cohort.name, domain: cohort.domain, faculty: cohort.faculty },
     assignments,

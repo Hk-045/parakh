@@ -3,6 +3,8 @@
 // The deadline has passed (no "before the deadline" dialog). Same shape as test-release's fixture.
 // Run from server/: npx tsx src/scripts/e2e-release-fixture.ts create | drop <id>
 process.env.JOB_QUEUE = 'test-inproc';
+// Test rows (is_test): hidden from the live product, and the only rows drop may delete.
+process.env.TEST_DATA = '1';
 
 const { pool } = await import('../lib/db.js');
 const { findTemplate } = await import('../assignments/templates.js');
@@ -16,8 +18,8 @@ async function create() {
   const cohort = (await one(`select id from public.cohorts where is_demo and domain = 'DA' order by start_date limit 1`)).id;
   const a = await one(
     `insert into public.assignments (created_by, title, problem_statement, domain, submission_type, source, draft, total_marks,
-        status, deadline, late_policy, late_penalty_pct_per_day, concern_window_days, type_config, sql_schema, sql_seed, published_at, is_demo)
-     values ($1, '[e2e-release] Sales SQL', $2, 'DA', 'sql', 'template', $3, $4, 'published', now() - interval '1 hour', 'allow', 10, 7, '{}', $5, $6, now() - interval '2 days', true) returning id`,
+        status, deadline, late_policy, late_penalty_pct_per_day, concern_window_days, type_config, sql_schema, sql_seed, published_at, is_demo, is_test)
+     values ($1, '[e2e-release] Sales SQL', $2, 'DA', 'sql', 'template', $3, $4, 'published', now() - interval '1 hour', 'allow', 10, 7, '{}', $5, $6, now() - interval '2 days', true, true) returning id`,
     [fa, t.draft.problem_statement, t.draft, t.draft.total_marks, t.draft.sql_schema ?? '', t.draft.sql_seed ?? ''],
   );
   const rubric: { id: string; name: string; max_marks: number }[] = [];

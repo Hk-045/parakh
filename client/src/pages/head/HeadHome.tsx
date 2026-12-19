@@ -447,7 +447,12 @@ function SummaryCard({ d, pendingTo }: { d: Overview; pendingTo: string }) {
   if (!lines.length) return null
   const go = (l: SummaryLine) => {
     if (l.target === 'pending') return navigate(pendingTo)
-    document.getElementById(l.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const el = document.getElementById(l.target)
+    if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    // Mark where the line pointed for 2 seconds, so the eye lands on the right section.
+    el.classList.add('ring-2', 'ring-link', 'ring-offset-2', 'rounded-xl')
+    window.setTimeout(() => el.classList.remove('ring-2', 'ring-link', 'ring-offset-2'), 2000)
   }
   return (
     <section className="rounded-xl border bg-card px-4 py-3.5" aria-label="Summary">

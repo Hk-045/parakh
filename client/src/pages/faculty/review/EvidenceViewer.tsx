@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import StatusBadge from '@/components/StatusBadge'
 import { cn } from '@/lib/utils'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   CELL_FLAG,
   chipText,
@@ -503,18 +504,17 @@ function PagesViewer({ pages, insights, focus }: { pages: Detail['pages']; insig
 }
 
 /** Round 2 P1: a long text cell (a written note) shows its start; hover shows all of it, a click opens it in place. */
+/** Round 3 P2-12: a long text cell shows 80 characters; a click opens the full text in a popover. */
 function CellText({ text }: { text: string }) {
-  const [open, setOpen] = useState(false)
   if (text.length <= 80) return <>{text}</>
   return (
-    <button
-      type="button"
-      title={text}
-      aria-expanded={open}
-      onClick={() => setOpen((o) => !o)}
-      className={cn('text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', open && 'block max-w-[60ch] whitespace-normal')}
-    >
-      {open ? text : `${text.slice(0, 80)}…`}
-    </button>
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" title="Show the full text" className="text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+          {`${text.slice(0, 80)}…`}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="max-h-72 w-[28rem] overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</PopoverContent>
+    </Popover>
   )
 }

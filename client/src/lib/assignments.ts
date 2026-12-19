@@ -122,6 +122,7 @@ export const UPLOAD_MIME: Record<'pdf' | 'docx', string> = {
 }
 
 export function formatBytes(n: number) {
+  if (n < 1024) return n === 1 ? '1 byte' : `${n} bytes`
   return n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 

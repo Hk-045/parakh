@@ -66,7 +66,17 @@ const columns: Column<AssignmentListItem>[] = [
           </Link>
         </span>
       ) : (
-        <span className="font-semibold text-primary">{a.status === 'draft' && a.mine ? 'Continue' : 'Open'}</span>
+        <Link
+          to={`/faculty/assignments/${a.id}`}
+          onClick={(e) => e.stopPropagation()}
+          className={
+            a.status === 'draft' && a.mine
+              ? 'rounded-md border border-primary px-2.5 py-1 text-[13px] font-semibold text-primary no-underline hover:bg-primary/5'
+              : 'font-semibold text-primary no-underline hover:underline'
+          }
+        >
+          {a.status === 'draft' && a.mine ? 'Continue editing' : 'Open'}
+        </Link>
       ),
   },
 ]

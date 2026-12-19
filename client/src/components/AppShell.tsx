@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { Check, LogOut, Menu } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
+import PersonaChangedBanner from '@/components/PersonaChangedBanner'
 import { NAV } from '@/lib/nav'
 import PersonaSwitcher from '@/components/PersonaSwitcher'
 import NotificationBell from '@/components/NotificationBell'
@@ -147,6 +148,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           <NotificationBell />
           <PersonaSwitcher />
         </header>
+        <PersonaChangedBanner />
         <HeaderSlotContext.Provider value={slot}>
           <main className={fullBleed ? 'lg:flex lg:min-h-0 lg:flex-1 lg:flex-col' : 'max-w-[1360px] px-4 py-6 md:px-6 lg:px-10 lg:py-9'}>{children}</main>
         </HeaderSlotContext.Provider>

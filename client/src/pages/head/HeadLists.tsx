@@ -16,7 +16,11 @@ export function HeadAtRisk() {
   const f = useHeadFilters()
   const q = useQuery({ queryKey: ['head', 'at-risk', f.domain], queryFn: () => api<{ domains: string[]; items: AtRiskStudent[] }>(`/head/at-risk?domain=${encodeURIComponent(f.domain)}`) })
   const columns: Column<AtRiskStudent>[] = [
-    { key: 'name', header: 'Student', sortValue: (r) => r.name, cell: (r) => <span className="font-medium">{r.name}</span> },
+    { key: 'name', header: 'Student', sortValue: (r) => r.name, cell: (r) => (
+        <Link to={`/head/cohorts/${r.cohort_id}?student=${r.student_id}&${f.qs}`} className="font-medium text-link hover:underline">
+          {r.name}
+        </Link>
+      ) },
     { key: 'cohort', header: 'Cohort', sortValue: (r) => r.cohort_name, cell: (r) => <Link to={`/head/cohorts/${r.cohort_id}?${f.qs}`} className="text-link hover:underline">{r.cohort_name}</Link> },
     { key: 'missing', header: 'Missing', align: 'right', sortValue: (r) => r.missing, cell: (r) => <span className="tabular-nums">{r.missing}</span> },
     { key: 'avg', header: 'Last 3 results', align: 'right', sortValue: (r) => r.recent_avg, cell: (r) => <span className="tabular-nums">{pctText(r.recent_avg)}</span> },
@@ -41,6 +45,16 @@ export function HeadAtRisk() {
       )}
     </>
   )
+}
+
+/** Says what one row is, so the list reconciles with the card's number. */
+function countingLine(k: ListKind, rows: ListRow[]) {
+  if (k === 'assignments') {
+    const unique = new Set(rows.map((r) => r.key.split('|')[0])).size
+    return `Counting: one row per assignment × cohort (${rows.length}) · ${unique} unique ${unique === 1 ? 'assignment' : 'assignments'}`
+  }
+  if (k === 'concerns') return `Counting: one row per concern (${rows.length})`
+  return `Counting: one row per student × assignment (${rows.length})`
 }
 
 /** The rows behind a KPI card, with the same filters. */
@@ -73,6 +87,8 @@ export function HeadList() {
       ) : q.isError ? (
         <EmptyState title="Couldn't load this list" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
       ) : (
+        <>
+        <p className="mb-2 text-meta tabular-nums">{countingLine(k, q.data.items)}</p>
         <DataTable
           columns={columns}
           rows={q.data.items}
@@ -81,6 +97,7 @@ export function HeadList() {
           initialSort={{ key: 'when', dir: 'desc' }}
           empty={<EmptyState title="Nothing here" description={`No rows for "${LIST_TITLE[k]}" in the last ${f.days} days. Try a longer date range.`} />}
         />
+        </>
       )}
     </>
   )

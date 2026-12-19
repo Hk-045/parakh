@@ -12,7 +12,7 @@ import AssignmentTable from '@/components/AssignmentTable'
 import { TableSkeleton } from '@/components/LoadingSkeleton'
 import { Button } from '@/components/ui/button'
 import { cohortList, firstName, greeting } from '@/lib/greeting'
-import { pctText, type Glance } from '@/lib/head'
+import { pctText, type Glance, weakText } from '@/lib/head'
 
 // Late card, "Coming up" and "Recent activity" come back with their APIs. No placeholder numbers.
 export default function FacultyHome() {
@@ -180,7 +180,7 @@ function CohortsAtAGlance() {
               </span>
             </span>
             <span className="text-meta">
-              {c.weakest.length ? `Weakest: ${c.weakest.map((w) => `${w.label} ${pctText(w.pct)}`).join(' · ')}` : c.released ? 'All areas look even' : 'No released results yet'}
+              {c.weakest.length ? `Weakest: ${c.weakest.map(weakText).join(' · ')}` : c.released ? 'All areas look even' : 'No released results yet'}
             </span>
             <span className="mt-1 text-sm font-semibold text-primary">Open cohort progress →</span>
           </Link>

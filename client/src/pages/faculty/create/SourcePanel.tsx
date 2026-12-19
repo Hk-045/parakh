@@ -58,6 +58,16 @@ function fileProblem(f: File): string | null {
   return null
 }
 
+/** Example prompt shown in the empty "Describe it" box, one per submission type. */
+const PROMPT_EXAMPLE: Record<SubmissionType, string> = {
+  sql: 'Intermediate SQL assignment on joins and GROUP BY for IOI DA. Use a sales database with orders, customers and regions. 5 questions.',
+  excel: 'Excel workbook on HR attrition: headcount and leavers by department with formulas, one chart and a short insights note.',
+  notebook: 'Notebook on customer churn: EDA, a train/test split, one baseline model and the metrics explained in plain words.',
+  github: 'Full-stack todo app with login, CRUD for tasks, input validation and a README with run steps. Submit a public GitHub repo.',
+  dashboard: 'Power BI sales dashboard: revenue by region and month, top products, clear titles and three written insights.',
+  code: 'Python script that cleans a sales CSV, handles missing values and prints monthly totals. Upload the .py file.',
+}
+
 /** Left panel: "Describe it" (AI), "Upload" (PDF/DOCX) or "Template". */
 export default function SourcePanel({ initial, initialTab = 'prompt', existing, busy, disabled, onGenerate, onUpload, onTemplate }: Props) {
   const [tab, setTab] = useState<SourceTab>(initialTab)
@@ -164,7 +174,7 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
               rows={6}
               value={input.prompt}
               onChange={(e) => setInput({ ...input, prompt: e.target.value })}
-              placeholder="Intermediate SQL assignment on joins and GROUP BY for IOI DA. Use a sales database with orders, customers and regions. 5 questions."
+              placeholder={PROMPT_EXAMPLE[input.submission_type]}
               className="bg-card"
             />
             {!promptOk && input.prompt.length > 0 && <p className="text-meta">Add a little more detail (at least 15 characters).</p>}

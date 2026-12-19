@@ -189,6 +189,11 @@ test('Review workspace: criterion note, note to student, Done well and Improve n
     await expect(page.getByRole('textbox', { name: 'Done well point 1', exact: true })).toHaveValue(t3)
     await expect(page.getByRole('textbox', { name: 'Improve next point 1', exact: true })).toHaveValue(t4)
 
+    // Round 3 P2-13: "Add a point" puts the cursor in the new box.
+    const doneCount = await page.getByRole('textbox', { name: /^Done well point \d+$/ }).count()
+    await page.getByRole('button', { name: 'Add a point' }).first().click()
+    await expect(page.getByRole('textbox', { name: `Done well point ${doneCount + 1}`, exact: true })).toBeFocused()
+
     // Save flow: "Save and next" sends exactly the typed text. The request is stopped in the browser, so the
     // seeded submission is not changed.
     let body: { note_to_student?: string; strengths?: string[]; improvements?: string[]; criteria?: { note: string }[] } | null = null

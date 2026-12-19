@@ -600,6 +600,8 @@ const DraftTextarea = StableTextarea
 /** One list of feedback points for the student: edit, delete or add. The AI's original stays stored beside it. */
 function FeedbackEditor({ label, items, aiItems, disabled, onChange }: { label: string; items: string[]; aiItems: string[]; disabled: boolean; onChange: (fn: (v: string[]) => string[]) => void }) {
   const edited = items.length !== aiItems.length || items.some((x, i) => x !== aiItems[i])
+  // Round 3 P2-13: "Add a point" puts the cursor in the new box (only that click, never on load).
+  const [focusAt, setFocusAt] = useState<number | null>(null)
   return (
     <section className="flex flex-col gap-1.5 text-[13px]">
       <div className="flex items-center justify-between gap-2">
@@ -620,6 +622,7 @@ function FeedbackEditor({ label, items, aiItems, disabled, onChange }: { label: 
               disabled={disabled}
               maxLength={400}
               aria-label={`${label} point ${i + 1}`}
+              autoFocus={i === focusAt}
               onValue={(v) => onChange((cur) => cur.map((y, j) => (j === i ? v : y)))}
               className="min-h-0 font-normal"
             />
@@ -632,7 +635,14 @@ function FeedbackEditor({ label, items, aiItems, disabled, onChange }: { label: 
         ))}
       </ul>
       {!disabled && items.length < 8 && (
-        <button type="button" onClick={() => onChange((cur) => [...cur, ''])} className="inline-flex w-fit items-center gap-1 text-[13px] font-medium text-accent hover:underline">
+        <button
+          type="button"
+          onClick={() => {
+            setFocusAt(items.length)
+            onChange((cur) => [...cur, ''])
+          }}
+          className="inline-flex w-fit items-center gap-1 text-[13px] font-medium text-accent hover:underline"
+        >
           <Plus className="size-3.5" /> Add a point
         </button>
       )}

@@ -2,7 +2,7 @@
  "key": "nb-mid",
  "template": "notebook-churn",
  "label": "Sound but thin: split before scaling, one model, no CV, one line of interpretation",
- "recorded_at": "2026-12-19T08:06:14.375Z",
+ "recorded_at": "2026-12-19T09:52:49.915Z",
  "submission": {
   "type": "notebook",
   "github_url": null,
@@ -122,12 +122,12 @@
    "markdown_cells": 2
   },
   "size_bytes": 2445,
-  "ms": 3744,
+  "ms": 1614,
   "checks": {
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T08:03:40.249Z",
+    "checked_at": "2026-12-19T09:51:45.536Z",
     "texts_scanned": 7,
     "zero_width_removed": 0
    },
@@ -344,7 +344,7 @@
     ],
     "project": "notebook",
     "prompts": [],
-    "checked_at": "2026-12-19T08:03:43.517Z",
+    "checked_at": "2026-12-19T09:51:56.391Z",
     "project_reason": "a Jupyter notebook"
    }
   }
@@ -352,13 +352,7 @@
  "evaluation": {
   "ai_result": {
    "badge": "ai_read",
-   "flags": [
-    {
-     "type": "partial_match",
-     "detail": "Partially matches the task: It attempts the churn task, but only one model is trained, with no cross-validation, little EDA, missing metrics and no churn drivers.",
-     "source": "code"
-    }
-   ],
+   "flags": [],
    "total": 14.5,
    "criteria": [
     {
@@ -366,7 +360,7 @@
      "level": "Partial",
      "marks": 1.5,
      "notes": [],
-     "reason": "Partial: Only the dataset shape and the churn rate (26.4%) are printed. There are no plots of tenure or charges, no churn-by-contract breakdown, and no interpretation, so this falls below the 'plots without interpretation' level.",
+     "reason": "Partial: There are no plots, no tenure or charge distributions and no churn-by-contract breakdown, and nothing is interpreted. The only exploration is the shape and the 26.4% churn rate.",
      "evidence": [
       {
        "file": "cell 2",
@@ -386,7 +380,7 @@
      "level": "Full",
      "marks": 6,
      "notes": [],
-     "reason": "Full: Categoricals are one-hot encoded with get_dummies, and the split is stratified with a fixed random_state. The median imputer and scaler are fitted on the training data only and then applied to the test set, so there is no leakage. Running get_dummies before the split fits no statistics, so it does not leak.",
+     "reason": "Full: Categoricals are one-hot encoded and the split is stratified with a fixed seed. The median imputer and scaler are fitted on the training data only and then applied to the test set, so there is no leakage.",
      "evidence": [
       {
        "file": "cell 3",
@@ -409,7 +403,7 @@
      "level": "Partial",
      "marks": 3,
      "notes": [],
-     "reason": "Partial: Only a logistic regression is trained, on a single split. There is no tree-based model and no 5-fold cross-validation, so both requirements of this criterion are missing, which puts it at the low end of Partial.",
+     "reason": "Partial: Only logistic regression is trained, with no tree-based model and no 5-fold cross-validation, so there is no model comparison. The single model is fitted correctly on the scaled training data.",
      "evidence": [
       {
        "file": "cell 4",
@@ -429,18 +423,18 @@
      "level": "Partial",
      "marks": 3,
      "notes": [],
-     "reason": "Partial: ROC-AUC (0.812) and recall (0.411) are reported on the test set, but precision and the confusion matrix are missing. The reading in cell 5 calls the model usable without noting that a recall of 0.411 means about 59% of churners are missed at the 0.5 threshold.",
+     "reason": "Partial: Precision and the confusion matrix are missing, and recall of 0.411 is not read correctly: the model misses about 59% of churners, yet cell 5 calls it fit to find churners. ROC-AUC (0.812) and recall are computed on the test set.",
      "evidence": [
       {
        "file": "cell 4",
-       "quote": "roc_auc 0.812 ... recall 0.411"
-      },
-      {
-       "file": "cell 5",
-       "quote": "The model is decent (ROC-AUC above 0.8)"
+       "line_end": 6,
+       "line_start": 4
       },
       {
        "check": "Printed metrics"
+      },
+      {
+       "file": "cell 5"
       }
      ],
      "max_marks": 6,
@@ -452,10 +446,11 @@
      "level": "Partial",
      "marks": 1,
      "notes": [],
-     "reason": "Partial: The single sentence gives no model comparison or reasoned choice, and it names no churn drivers, although these could come from the logistic regression coefficients. This is vaguer than the Partial anchor.",
+     "reason": "Partial: The conclusion names no churn drivers and does not justify a model choice, since nothing was compared. It is one vague line that cites ROC-AUC above 0.8.",
      "evidence": [
       {
-       "file": "cell 5"
+       "file": "cell 5",
+       "quote": "The model is decent (ROC-AUC above 0.8)"
       }
      ],
      "max_marks": 4,
@@ -465,19 +460,20 @@
    ],
    "relevant": true,
    "max_total": 30,
-   "relevance": "partial",
+   "relevance": "relevant",
    "strengths": [
-    "The imputer and scaler are fitted only on the training split, so the pipeline is leak-free (cell 3).",
-    "The split is stratified with a fixed random_state, which suits the 26% churn rate.",
-    "ROC-AUC of 0.812 meets the expected ~0.80 benchmark, and recall for the churn class is reported."
+    "Stratified train/test split with a fixed random_state (cell 3).",
+    "Imputer and scaler are fitted on training data only, so preprocessing is leak-free.",
+    "ROC-AUC of 0.812 on the test set meets the expected ~0.80 level.",
+    "All cells ran top to bottom with saved outputs."
    ],
-   "confidence": "medium",
+   "confidence": "high",
    "penalty_pct": 0,
    "improvements": [
-    "Add EDA: histograms of tenure and monthly_charges by churn and a churn-rate-by-contract bar chart, each with a one-line interpretation.",
-    "Train a tree-based model (e.g. RandomForest) and compare it with logistic regression using cross_val_score(cv=StratifiedKFold(5), scoring='roc_auc') on the training data.",
-    "Report precision and the confusion matrix (e.g. classification_report), and discuss the low recall or tune the threshold.",
-    "Write a conclusion that names the chosen model with its CV scores and the top 3 churn drivers from coefficients or feature importances."
+    "Add EDA plots: histograms of tenure and monthly_charges, and churn rate by contract type, each with a sentence of interpretation.",
+    "Train a tree-based model (e.g. RandomForest) next to logistic regression and compare both with 5-fold StratifiedKFold cross_val_score on ROC-AUC.",
+    "Report precision and the confusion matrix for the churn class, and discuss the low recall (0.411), for example by tuning the decision threshold.",
+    "Write a conclusion that picks a model using the CV results and names the top 3 churn drivers, taken from the coefficients or feature importances."
    ],
    "requirements": [
     {
@@ -485,7 +481,7 @@
      "evidence": [
       {
        "file": "cell 2",
-       "quote": "No 0.736 / Yes 0.264",
+       "quote": "df['churn'].value_counts(normalize=True)",
        "line_end": 10,
        "line_start": 10
       }
@@ -494,12 +490,8 @@
     },
     {
      "status": "missing",
-     "evidence": [
-      {
-       "check": "EDA"
-      }
-     ],
-     "requirement": "EDA: distributions of tenure and monthly charges"
+     "evidence": [],
+     "requirement": "EDA: distributions of tenure and charges"
     },
     {
      "status": "missing",
@@ -511,7 +503,7 @@
      "evidence": [
       {
        "file": "cell 3",
-       "line_end": 7,
+       "line_end": 4,
        "line_start": 2
       }
      ],
@@ -554,17 +546,18 @@
        "check": "Cross-validation"
       }
      ],
-     "requirement": "5-fold cross-validation comparing models"
+     "requirement": "5-fold cross-validation"
     },
     {
      "status": "found",
      "evidence": [
       {
        "file": "cell 4",
-       "quote": "roc_auc 0.812, recall 0.411"
+       "line_end": 6,
+       "line_start": 5
       }
      ],
-     "requirement": "Test ROC-AUC and recall for the churn class"
+     "requirement": "Test-set ROC-AUC and recall"
     },
     {
      "status": "missing",
@@ -586,25 +579,17 @@
     "total": 10,
     "passed": 8
    },
-   "relevance_note": "It attempts the churn task, but only one model is trained, with no cross-validation, little EDA, missing metrics and no churn drivers.",
-   "auto_release_ok": false,
+   "relevance_note": "It builds a churn classifier on telco_churn.csv, which is this task, though several required parts (EDA plots, second model, CV, conclusion) are missing.",
+   "auto_release_ok": true,
    "penalty_applied": 0,
    "ai_total_reported": 14.5,
-   "confidence_reasons": [
-    "the work only partly matches the task"
-   ],
+   "confidence_reasons": [],
    "total_after_penalty": 14.5
   },
   "total_ai": 14.5,
-  "confidence": "medium",
+  "confidence": "high",
   "badge": "ai_read",
-  "flags": [
-   {
-    "type": "partial_match",
-    "detail": "Partially matches the task: It attempts the churn task, but only one model is trained, with no cross-validation, little EDA, missing metrics and no churn drivers.",
-    "source": "code"
-   }
-  ],
+  "flags": [],
   "ingestion_report": {
    "dropped": [],
    "cut_ratio": 0,
@@ -616,140 +601,140 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 1247,
-  "output_tokens": 2603,
-  "cache_read_tokens": 0,
-  "cache_write_tokens": 5613,
-  "cost_usd": 0.0851,
-  "seconds": 24.44,
+  "output_tokens": 2412,
+  "cache_read_tokens": 4681,
+  "cache_write_tokens": 1074,
+  "cost_usd": 0.0595,
+  "seconds": 28.65,
   "fallback_used": false,
-  "offset_ms": 54984
+  "offset_ms": 61129
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 1447
+   "offset_ms": 1585
   },
   {
    "stage": "validated",
    "message": "Checks passed: Notebook opens fine: 3 code cells, 2 markdown cells; Outputs saved in 2 of 3 code cells",
    "level": "success",
-   "offset_ms": 1555
+   "offset_ms": 1614
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 24552
+   "offset_ms": 23335
   },
   {
    "stage": "ingest_detail",
    "message": "3 code cells, 2 markdown cells",
    "level": "info",
-   "offset_ms": 29008
+   "offset_ms": 27859
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 29149
+   "offset_ms": 28124
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 29224
+   "offset_ms": 28378
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 29348
+   "offset_ms": 29002
   },
   {
    "stage": "static_started",
    "message": "Reading your notebook (nothing is run)",
    "level": "info",
-   "offset_ms": 31019
+   "offset_ms": 35124
   },
   {
    "stage": "static_detail",
    "message": "Notebook run ✓ every code cell has run",
    "level": "success",
-   "offset_ms": 31069
+   "offset_ms": 37013
   },
   {
    "stage": "static_detail",
    "message": "Execution order ✓ cells ran top to bottom",
    "level": "success",
-   "offset_ms": 31092
+   "offset_ms": 37208
   },
   {
    "stage": "static_detail",
    "message": "Errors in outputs ✓ no tracebacks in the saved outputs",
    "level": "success",
-   "offset_ms": 31116
+   "offset_ms": 37889
   },
   {
    "stage": "static_detail",
    "message": "Train/test split ✓ train_test_split at Cell 3",
    "level": "success",
-   "offset_ms": 31142
+   "offset_ms": 38368
   },
   {
    "stage": "static_detail",
    "message": "Data leakage ✓ no leakage pattern: preprocessing and models are fitted after the split, on training data",
    "level": "success",
-   "offset_ms": 31169
+   "offset_ms": 38832
   },
   {
    "stage": "static_detail",
    "message": "Cross-validation ⚠ no cross-validation found (one split only)",
    "level": "warning",
-   "offset_ms": 31192
+   "offset_ms": 39051
   },
   {
    "stage": "static_detail",
    "message": "random_state ✓ fixed at Cell 3",
    "level": "success",
-   "offset_ms": 31215
+   "offset_ms": 39253
   },
   {
    "stage": "static_detail",
    "message": "EDA ⚠ little or no exploration (describe, value_counts, plots)",
    "level": "warning",
-   "offset_ms": 31237
+   "offset_ms": 39499
   },
   {
    "stage": "static_detail",
    "message": "Printed metrics ✓ accuracy 0.772 (cell 4), roc_auc 0.812 (cell 4), recall 0.411 (cell 4)",
    "level": "success",
-   "offset_ms": 31261
+   "offset_ms": 39755
   },
   {
    "stage": "static_detail",
    "message": "Metrics explained ✓ a written interpretation follows the metrics (cell 5)",
    "level": "success",
-   "offset_ms": 31376
+   "offset_ms": 39972
   },
   {
    "stage": "static_done",
-   "message": "Checked with code · 10 static checks",
+   "message": "Read with code · 10 checks (nothing was run)",
    "level": "success",
-   "offset_ms": 31429
+   "offset_ms": 40218
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 5 criteria",
    "level": "info",
-   "offset_ms": 31454
+   "offset_ms": 40432
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 55055
+   "offset_ms": 61214
   }
  ],
  "files": [

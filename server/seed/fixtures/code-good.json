@@ -2,7 +2,7 @@
  "key": "code-good",
  "template": "code-llm-summariser",
  "label": "Key from env, prompt in its own file, retries",
- "recorded_at": "2026-12-19T08:06:16.774Z",
+ "recorded_at": "2026-12-19T09:52:52.531Z",
  "submission": {
   "type": "code",
   "github_url": null,
@@ -124,12 +124,12 @@
    "env_secrets": []
   },
   "size_bytes": 3769,
-  "ms": 4384,
+  "ms": 5288,
   "checks": {
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T08:03:40.889Z",
+    "checked_at": "2026-12-19T09:51:49.210Z",
     "texts_scanned": 7,
     "zero_width_removed": 0
    },
@@ -392,7 +392,7 @@
       "line_start": 1
      }
     ],
-    "checked_at": "2026-12-19T08:04:09.788Z",
+    "checked_at": "2026-12-19T09:51:56.463Z",
     "project_reason": "process.argv at summarise.js:9"
    }
   }
@@ -408,7 +408,7 @@
      "level": "Full",
      "marks": 8,
      "notes": [],
-     "reason": "Full: the tool reads the file from argv, slices it to 20,000 characters, sends it to the API with the system prompt and prints the text blocks of the reply. Every step the criterion lists is present.",
+     "reason": "Full: the tool reads the file named on the command line, trims it to 20,000 characters, sends it to the API with the system prompt and prints the text blocks of the reply. A usage message also covers the case where no argument is given.",
      "evidence": [
       {
        "file": "summarise.js",
@@ -430,7 +430,7 @@
      "level": "Full",
      "marks": 6,
      "notes": [],
-     "reason": "Full: the system prompt lives in prompt.js. It sets a role and an exact output format (three bullets under 25 words), restricts answers to the document, and says the <document> content is data, not instructions. It also has a fallback for empty input, and the code wraps the text in matching <document> tags.",
+     "reason": "Full: the system prompt lives in prompt.js and sets a role, an exact format (three bullets under 25 words each) and a fallback reply. It treats the document as data: the input is wrapped in <document> tags and the prompt says it is not instructions.",
      "evidence": [
       {
        "file": "prompt.js",
@@ -441,9 +441,6 @@
        "file": "summarise.js",
        "line_end": 27,
        "line_start": 27
-      },
-      {
-       "check": "Guardrails"
       }
      ],
      "max_marks": 6,
@@ -455,17 +452,22 @@
      "level": "Full",
      "marks": 6,
      "notes": [],
-     "reason": "Full: a missing argument and an unreadable file both print a message and exit 1. API failures are caught and reported. The client sets maxRetries: 2 (which covers rate limits) and a 60s timeout, and max_tokens is 400.",
+     "reason": "Full: a missing file is caught with a clear message and exit code 1, and API failures are caught in their own try/catch. The client sets maxRetries: 2 (the SDK retries rate-limit and server errors), a 60-second timeout and max_tokens: 400.",
      "evidence": [
       {
        "file": "summarise.js",
        "line_end": 20,
-       "line_start": 10
+       "line_start": 15
+      },
+      {
+       "file": "summarise.js",
+       "line_end": 21,
+       "line_start": 21
       },
       {
        "file": "summarise.js",
        "line_end": 25,
-       "line_start": 21
+       "line_start": 25
       },
       {
        "file": "summarise.js",
@@ -485,7 +487,7 @@
      "level": "Full",
      "marks": 5,
      "notes": [],
-     "reason": "Full: the key is read only from process.env, and the tool exits with a clear message when it is missing. Only .env.example is committed, and .env is listed in .gitignore.",
+     "reason": "Full: the API key is read from the environment through dotenv, and the tool stops with a helpful message if the key is absent. Only .env.example is committed, and .env is listed in .gitignore.",
      "evidence": [
       {
        "file": "config.js",
@@ -493,13 +495,13 @@
        "line_start": 3
       },
       {
-       "file": ".env.example",
-       "line_end": 2,
-       "line_start": 1
-      },
-      {
        "file": ".gitignore",
        "line_end": 2,
+       "line_start": 2
+      },
+      {
+       "file": ".env.example",
+       "line_end": 1,
        "line_start": 1
       },
       {
@@ -515,15 +517,12 @@
      "level": "Full",
      "marks": 5,
      "notes": [],
-     "reason": "Full: the README gives install, env setup and run commands. It also explains the input cap, the error behaviour and the retries.",
+     "reason": "Full: the README gives the setup and run steps (npm install, copy .env.example and add the key, node summarise.js notes.txt). It also explains the input cap, error behaviour and retries.",
      "evidence": [
       {
        "file": "README.md",
        "line_end": 15,
        "line_start": 5
-      },
-      {
-       "check": "README run steps"
       }
      ],
      "max_marks": 5,
@@ -535,18 +534,17 @@
    "max_total": 30,
    "relevance": "relevant",
    "strengths": [
-    "The prompt sits in its own file and has explicit injection defence: the document is wrapped in <document> tags and declared to be data.",
-    "The API call is hardened with max_tokens, maxRetries and a timeout set on the client.",
-    "Config is validated at startup with a helpful message when ANTHROPIC_API_KEY is missing.",
-    "The README documents the run steps plus the input cap and error behaviour."
+    "The prompt is separated into prompt.js, and the document is wrapped in <document> tags with an explicit 'data, not instructions' line to defend against prompt injection.",
+    "The API call sets max_tokens, maxRetries and a timeout, and failures exit with code 1 and a readable message.",
+    "config.js fails fast with a helpful message when ANTHROPIC_API_KEY is missing; the model is configurable through the environment.",
+    "The README is short and complete: run steps plus a clear explanation of the length cap and error behaviour."
    ],
    "confidence": "high",
    "penalty_pct": 0,
    "improvements": [
-    "Give a specific message for rate-limit errors (e.g. check err.status === 429) so users know to wait, rather than echoing err.message.",
-    "Tell the user when the input was truncated at 20,000 characters.",
-    "Strip or escape any literal </document> in the input so a file cannot break out of the delimiter.",
-    "Add a Node version requirement (engines field) and an npm start script to package.json."
+    "Warn the user when the input is truncated at 20,000 characters, so they know the summary covers only part of the file.",
+    "Print distinct messages for rate-limit (429) and authentication errors by checking err.status, rather than one generic failure message.",
+    "Add the required Node version (an 'engines' field) and a sample notes.txt so the README run command works out of the box."
    ],
    "requirements": [
     {
@@ -554,7 +552,8 @@
      "evidence": [
       {
        "file": "summarise.js",
-       "line_end": 16,
+       "quote": "const path = process.argv[2];",
+       "line_end": 13,
        "line_start": 9
       }
      ],
@@ -565,12 +564,12 @@
      "evidence": [
       {
        "file": "summarise.js",
-       "quote": "const MAX_CHARS = 20000;",
        "line_end": 6,
        "line_start": 6
       },
       {
        "file": "summarise.js",
+       "quote": ".slice(0, MAX_CHARS)",
        "line_end": 16,
        "line_start": 16
       }
@@ -587,6 +586,22 @@
       }
      ],
      "requirement": "Prompt kept in its own file"
+    },
+    {
+     "status": "found",
+     "evidence": [
+      {
+       "file": "summarise.js",
+       "line_end": 29,
+       "line_start": 23
+      },
+      {
+       "file": "prompt.js",
+       "line_end": 2,
+       "line_start": 2
+      }
+     ],
+     "requirement": "Call the LLM and print three bullets"
     },
     {
      "status": "found",
@@ -609,28 +624,12 @@
      "status": "found",
      "evidence": [
       {
-       "file": "prompt.js",
-       "line_end": 2,
-       "line_start": 2
-      },
-      {
-       "file": "summarise.js",
-       "line_end": 29,
-       "line_start": 29
-      }
-     ],
-     "requirement": "Print a three-bullet summary"
-    },
-    {
-     "status": "found",
-     "evidence": [
-      {
        "file": "summarise.js",
        "line_end": 20,
        "line_start": 15
       }
      ],
-     "requirement": "Handle missing file"
+     "requirement": "Handle a missing file"
     },
     {
      "status": "found",
@@ -647,7 +646,7 @@
        "line_start": 30
       }
      ],
-     "requirement": "Handle API errors and rate limits (retries/timeout)"
+     "requirement": "Handle API errors and rate limits (retries or timeout)"
     },
     {
      "status": "found",
@@ -679,14 +678,14 @@
        "line_start": 2
       }
      ],
-     "requirement": "API key from environment variable, .env.example only, .env in .gitignore"
+     "requirement": "API key from an environment variable, never committed"
     },
     {
      "status": "found",
      "evidence": [
       {
        "file": "README.md",
-       "line_end": 10,
+       "line_end": 15,
        "line_start": 5
       }
      ],
@@ -698,7 +697,7 @@
     "total": 9,
     "passed": 7
    },
-   "relevance_note": "A Node.js CLI that reads a text file, caps it, and prints a three-bullet summary from the Anthropic API, exactly as the task asks.",
+   "relevance_note": "A Node.js CLI that reads a text file and prints a three-bullet summary via the Anthropic API, which is exactly the task.",
    "auto_release_ok": true,
    "penalty_applied": 0,
    "ai_total_reported": 30,
@@ -720,158 +719,158 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 2070,
-  "output_tokens": 2449,
-  "cache_read_tokens": 4541,
-  "cache_write_tokens": 1016,
-  "cost_usd": 0.0632,
-  "seconds": 21.76,
+  "output_tokens": 2337,
+  "cache_read_tokens": 4681,
+  "cache_write_tokens": 1019,
+  "cost_usd": 0.0611,
+  "seconds": 27.03,
   "fallback_used": false,
-  "offset_ms": 59159
+  "offset_ms": 41676
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 1674
+   "offset_ms": 1693
   },
   {
    "stage": "validated",
    "message": "Checks passed: 3 code files found",
    "level": "success",
-   "offset_ms": 1694
+   "offset_ms": 1719
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 5235
+   "offset_ms": 5637
   },
   {
    "stage": "ingest_detail",
    "message": "7 of 7 files read",
    "level": "info",
-   "offset_ms": 9630
+   "offset_ms": 10336
   },
   {
    "stage": "ingest_detail",
    "message": "GenAI libraries: anthropic",
    "level": "info",
-   "offset_ms": 9720
+   "offset_ms": 10656
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 9811
+   "offset_ms": 11265
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 9933
+   "offset_ms": 11620
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 10210
+   "offset_ms": 11973
   },
   {
    "stage": "static_started",
    "message": "Reading your code (nothing is run)",
    "level": "info",
-   "offset_ms": 37781
+   "offset_ms": 17340
   },
   {
    "stage": "static_detail",
    "message": "Structure: command-line tool (process.argv at summarise.js:9)",
    "level": "info",
-   "offset_ms": 37835
+   "offset_ms": 19208
   },
   {
    "stage": "static_detail",
    "message": "Routes: not applicable: this is a command-line tool",
    "level": "warning",
-   "offset_ms": 37866
+   "offset_ms": 19392
   },
   {
    "stage": "static_detail",
    "message": "CRUD: not applicable: this is a command-line tool",
    "level": "warning",
-   "offset_ms": 37920
+   "offset_ms": 20102
   },
   {
    "stage": "static_detail",
    "message": "Auth: not applicable: this is a command-line tool",
    "level": "warning",
-   "offset_ms": 37949
+   "offset_ms": 20578
   },
   {
    "stage": "static_detail",
    "message": "Input validation ✓ input checked in 6 places (config.js:3, config.js:5, summarise.js:10, summarise.js:12)",
    "level": "success",
-   "offset_ms": 38121
+   "offset_ms": 21020
   },
   {
    "stage": "static_detail",
    "message": "Error handling ✓ 2 try/catch blocks",
    "level": "success",
-   "offset_ms": 38145
+   "offset_ms": 21233
   },
   {
    "stage": "static_detail",
    "message": "README run steps ✓ run steps found: npm install, node summarise.js (README.md:7-9)",
    "level": "success",
-   "offset_ms": 38179
+   "offset_ms": 21445
   },
   {
    "stage": "static_detail",
    "message": ".env committed ✓ no .env file committed; .env.example present",
    "level": "success",
-   "offset_ms": 38201
+   "offset_ms": 21683
   },
   {
    "stage": "static_detail",
    "message": "Prompts ✓ 1 prompt found (prompt.js:1-4)",
    "level": "success",
-   "offset_ms": 38223
+   "offset_ms": 21940
   },
   {
    "stage": "static_detail",
    "message": "LLM call handling ✓ 1 LLM call (summarise.js:23): error handling ✓, retries ✓, timeout ✓, max_tokens ✓",
    "level": "success",
-   "offset_ms": 38253
+   "offset_ms": 22158
   },
   {
    "stage": "static_detail",
    "message": "RAG pieces: no RAG pieces found (chunking, embeddings, vector store, retrieval)",
    "level": "info",
-   "offset_ms": 38278
+   "offset_ms": 22398
   },
   {
    "stage": "static_detail",
    "message": "Guardrails ✓ injection defense, input limits (prompt.js:3, summarise.js:16)",
    "level": "success",
-   "offset_ms": 38299
+   "offset_ms": 22617
   },
   {
    "stage": "static_done",
-   "message": "Checked with code · 9 static checks",
+   "message": "Read with code · 9 checks (nothing was run)",
    "level": "success",
-   "offset_ms": 38322
+   "offset_ms": 22823
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 5 criteria",
    "level": "info",
-   "offset_ms": 38346
+   "offset_ms": 22986
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 59229
+   "offset_ms": 41775
   }
  ],
  "files": [

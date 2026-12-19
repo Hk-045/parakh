@@ -159,7 +159,8 @@ async function evidenceChecks() {
         if (r.type === 'sql' && ev.quote && ev.question) {
           const q = ((r.sql_answers ?? []) as { label: string; query: string }[]).find((a) => a.label === ev.question)?.query ?? '';
           const result = JSON.stringify(((r.checks?.sql?.results ?? []) as { label: string }[]).find((x) => x.label === ev.question) ?? {});
-          const norm = (x: string) => x.replace(/\\n/g, ' ').replace(/[\s"'()\[\],]+/g, ' ').trim().toLowerCase();
+          // JSON escapes (\n, \") go too: the runner's own error text ('column "x" does not exist') is quoted from JSON.
+          const norm = (x: string) => x.replace(/\\n/g, ' ').replace(/[\s"'()\[\],\\]+/g, ' ').trim().toLowerCase();
           const quote = norm(String(ev.quote).replace(/(\.\.\.|…)\s*$/, ''));
           // An elided quote ("FROM orders o JOIN customers c ... GROUP BY") counts when every piece is in the query, in order.
           const pieces = String(ev.quote).split(/\.\.\.|…/).map(norm).filter(Boolean);

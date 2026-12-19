@@ -2,7 +2,7 @@
  "key": "sql-no2024",
  "template": "sql-joins-groupby",
  "label": "Q4 misses the 2024 filter; Q2 hard to read",
- "recorded_at": "2026-12-19T08:06:06.937Z",
+ "recorded_at": "2026-12-19T09:52:43.014Z",
  "submission": {
   "type": "sql",
   "github_url": null,
@@ -113,7 +113,7 @@
    "summary": "5 of 5 queries parsed"
   },
   "size_bytes": 1969,
-  "ms": 809,
+  "ms": 1461,
   "checks": {
    "sql": {
     "total": 5,
@@ -412,12 +412,12 @@
       }
      }
     ],
-    "checked_at": "2026-12-19T08:03:48.426Z"
+    "checked_at": "2026-12-19T09:52:07.074Z"
    },
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T08:03:37.314Z",
+    "checked_at": "2026-12-19T09:51:45.383Z",
     "texts_scanned": 5,
     "zero_width_removed": 0
    }
@@ -434,7 +434,7 @@
      "level": "Partial",
      "marks": 2,
      "notes": [],
-     "reason": "Partial: Q1, Q2, Q3 and Q5 match the expected output, so 4 of 5 are correct. Q4 differs: East shows 6780 instead of 4970. The likely cause is a missing 2024 date filter, so orders from other years are included.",
+     "reason": "Partial: Q4's output is wrong (East shows 6780 instead of 4970) because it sums orders from all years, not just 2024. Q1, Q2, Q3 and Q5 all match the expected output, so 4 of 5 are correct.",
      "evidence": [
       {
        "quote": "expected ('East', 4970), got ('East', 6780)",
@@ -442,6 +442,12 @@
       },
       {
        "question": "Q1"
+      },
+      {
+       "question": "Q2"
+      },
+      {
+       "question": "Q3"
       },
       {
        "question": "Q5"
@@ -456,10 +462,9 @@
      "level": "Partial",
      "marks": 1,
      "notes": [],
-     "reason": "Partial: All join keys are correct, and Q3 filters 2024 correctly. Q4 has no WHERE o.order_date BETWEEN '2024-01-01' AND '2024-12-31' filter, even though the question asks for 2024 only. This is the same root cause as Query correctness, deducted here because this criterion explicitly covers date filters.",
+     "reason": "Partial: Q4 has no WHERE order_date BETWEEN '2024-01-01' AND '2024-12-31' filter, which this criterion explicitly covers (same root cause as Query correctness). All joins use the correct keys (customer_id, region_id), and Q3's 2024 date filter is right.",
      "evidence": [
       {
-       "quote": "JOIN regions r ON r.region_id = c.region_id GROUP BY r.region_name",
        "question": "Q4"
       },
       {
@@ -476,7 +481,7 @@
      "level": "Full",
      "marks": 2,
      "notes": [],
-     "reason": "Full: The GROUP BY and aggregates are right throughout. Q1 and Q4 use SUM per region, Q2 uses COUNT with HAVING > 3, Q3 uses ROUND(AVG) per month and Q5 uses SUM per customer.",
+     "reason": "Full: Every aggregation is right: SUM per region/customer, COUNT(*) with HAVING > 3 grouped by customer_id, ROUND(AVG(amount), 2) per strftime month. Q5 groups by customer_id and name so customers sharing a name stay separate.",
      "evidence": [
       {
        "quote": "group by c.customer_id having count(*) > 3",
@@ -498,7 +503,7 @@
      "level": "Partial",
      "marks": 1.5,
      "notes": [],
-     "reason": "Partial: Most queries use clear table aliases, uppercase keywords and one clause per line. Q2 is written on a single lowercase line, which breaks that layout, and no query has comments.",
+     "reason": "Partial: Q2 is crammed onto one lowercase line with an unqualified customer_name, unlike the other queries, and there are no comments. Q1, Q3, Q4 and Q5 use clear table aliases (o, c, r), uppercase keywords and one clause per line.",
      "evidence": [
       {
        "quote": "select customer_name, count(*) as order_count from orders o join customers c ...",
@@ -506,6 +511,9 @@
       },
       {
        "question": "Q1"
+      },
+      {
+       "question": "Q5"
       }
      ],
      "max_marks": 2,
@@ -517,17 +525,17 @@
    "max_total": 10,
    "relevance": "relevant",
    "strengths": [
-    "Consistent join pattern orders → customers → regions on the correct keys (Q1, Q4, Q5).",
-    "Q3 correctly uses strftime('%Y-%m') with a 2024 BETWEEN filter and ROUND(AVG(amount), 2).",
-    "Q5 groups by customer_id as well as customer_name, so customers with the same name stay separate, and it uses ORDER BY with LIMIT 3."
+    "Q1, Q3 and Q5 use correct join keys and produce the expected output.",
+    "Q3 correctly uses strftime('%Y-%m', ...) with ROUND(AVG(amount), 2) and a 2024 date range.",
+    "Q2 and Q5 group by customer_id, so customers with the same name are not merged.",
+    "Most queries use short, consistent aliases and a clause-per-line layout."
    ],
    "confidence": "high",
    "penalty_pct": 0,
    "improvements": [
     "Add WHERE o.order_date BETWEEN '2024-01-01' AND '2024-12-31' to Q4 so only 2024 revenue is summed.",
-    "Re-read each question for its time scope before submitting; Q4's 'for 2024 only' was missed.",
-    "Format Q2 like the other queries: uppercase keywords and one clause per line.",
-    "Add a short comment above each query explaining its logic."
+    "Reformat Q2 to match the others: uppercase keywords, one clause per line, and c.customer_name qualified.",
+    "Add a short comment above each query stating what it computes, especially any date filter."
    ],
    "requirements": [
     {
@@ -558,10 +566,10 @@
      "requirement": "Q3: average order value per month in 2024, rounded to 2 decimals"
     },
     {
-     "status": "found",
+     "status": "missing",
      "evidence": [
       {
-       "quote": "GROUP BY r.region_name ORDER BY revenue_2024 DESC",
+       "quote": "GROUP BY r.region_name ORDER BY revenue_2024 DESC; (no 2024 WHERE filter)",
        "question": "Q4"
       }
      ],
@@ -578,7 +586,7 @@
     }
    ],
    "ai_confidence": "high",
-   "relevance_note": "All five queries answer the distributor revenue questions against the given regions, customers and orders tables.",
+   "relevance_note": "All five queries answer the distributor revenue questions on the given regions/customers/orders schema.",
    "auto_release_ok": true,
    "penalty_applied": 0,
    "ai_total_reported": 6.5,
@@ -600,110 +608,110 @@
   },
   "model": "claude-opus-5-5",
   "input_tokens": 920,
-  "output_tokens": 2200,
-  "cache_read_tokens": 4541,
-  "cache_write_tokens": 1850,
-  "cost_usd": 0.0578,
-  "seconds": 23.9,
+  "output_tokens": 1997,
+  "cache_read_tokens": 4681,
+  "cache_write_tokens": 1849,
+  "cost_usd": 0.0538,
+  "seconds": 29.18,
   "fallback_used": false,
-  "offset_ms": 72428
+  "offset_ms": 97586
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 1827
+   "offset_ms": 3102
   },
   {
    "stage": "validated",
    "message": "Checks passed: All 5 queries ran on sample data. Correctness is checked after submission.",
    "level": "success",
-   "offset_ms": 1851
+   "offset_ms": 3125
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 42587
+   "offset_ms": 59229
   },
   {
    "stage": "ingest_detail",
    "message": "5 of 5 queries parsed",
    "level": "success",
-   "offset_ms": 42781
+   "offset_ms": 63738
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 42823
+   "offset_ms": 64098
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 42850
+   "offset_ms": 64368
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 42967
+   "offset_ms": 65000
   },
   {
    "stage": "verify_started",
    "message": "Running your queries on the sample database",
    "level": "info",
-   "offset_ms": 48923
+   "offset_ms": 71048
   },
   {
    "stage": "verify_detail",
    "message": "Q1 ✓",
    "level": "success",
-   "offset_ms": 53880
+   "offset_ms": 81324
   },
   {
    "stage": "verify_detail",
    "message": "Q2 ✓",
    "level": "success",
-   "offset_ms": 53902
+   "offset_ms": 81348
   },
   {
    "stage": "verify_detail",
    "message": "Q3 ✓",
    "level": "success",
-   "offset_ms": 53923
+   "offset_ms": 81374
   },
   {
    "stage": "verify_detail",
    "message": "Q4 × revenue_2024 differs",
    "level": "warning",
-   "offset_ms": 53946
+   "offset_ms": 81401
   },
   {
    "stage": "verify_detail",
    "message": "Q5 ✓",
    "level": "success",
-   "offset_ms": 53967
+   "offset_ms": 81426
   },
   {
    "stage": "verify_done",
    "message": "Verified with code · 5 queries checked",
    "level": "success",
-   "offset_ms": 54021
+   "offset_ms": 81452
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 4 criteria",
    "level": "info",
-   "offset_ms": 54088
+   "offset_ms": 81485
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 72492
+   "offset_ms": 97679
   }
  ],
  "files": []

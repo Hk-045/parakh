@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { Loader2, Paperclip } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import StableTextarea from '@/components/StableTextarea'
 import { ShieldAlert } from 'lucide-react'
 import StatusBadge from '@/components/StatusBadge'
 import CheckBadge from '@/components/CheckBadge'
@@ -351,7 +351,8 @@ function ConcernForm({ submissionId, criterionId, name, r, onDone }: { submissio
       <label htmlFor={id} className="text-[13px] text-[#34403A]">
         What do you think was missed?
       </label>
-      <Textarea id={id} rows={3} value={message} maxLength={2000} onChange={(e) => setMessage(e.target.value)} className="bg-card" />
+      {/* Round 2 P0: uncontrolled box; the live count reads it, React never writes it back. */}
+      <StableTextarea id={id} rows={3} value="" maxLength={2000} onLive={setMessage} onValue={setMessage} className="bg-card" />
       <span className="text-meta">{short ? `At least ${r.concern_min_chars} characters (${message.trim().length} so far). Point to the line, cell or query you mean.` : 'Your faculty sees your work and the original reason next to this.'}</span>
       {extra && (
         <div className="flex flex-col gap-2 text-[13px]">

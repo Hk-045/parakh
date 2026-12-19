@@ -71,10 +71,9 @@ function rowBadge(r: QueueItem): { label: string; tone: 'success' | 'warning' | 
 type StatusFilter = 'to_review' | 'reviewed' | 'all'
 type ConfFilter = 'all' | 'flagged' | 'low' | 'medium' | 'high'
 
-const isTyping = (t: EventTarget | null) => {
-  const el = t as HTMLElement | null
-  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
-}
+const isField = (el: HTMLElement | null) => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+/** Round 2 P3: shortcuts never fire while focus is in a field, whatever element the key event names as its target. */
+const isTyping = (t: EventTarget | null) => isField(t as HTMLElement | null) || isField(document.activeElement as HTMLElement | null)
 
 /** Faculty review workspace (design/Review): queue · the student's work · AI draft and marking. */
 export default function ReviewWorkspace() {

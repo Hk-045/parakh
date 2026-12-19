@@ -1,4 +1,3 @@
-import type * as React from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, Info, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -8,7 +7,7 @@ import StatusBadge from '@/components/StatusBadge'
 import { AI_READ_TIP, VERIFIED_TIP } from '@/components/CheckBadge'
 import { reasonHeadline } from '@/lib/sentence'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import StableTextarea from '@/components/StableTextarea'
 import { cn } from '@/lib/utils'
 import ManualReviewTools, { OriginalWorkLinks } from './ManualReviewTools'
 import { FLAG_LABEL, evidenceLabel, flagReason, fmt, type Detail, type Evidence } from '../SubmissionPanel'
@@ -474,6 +473,8 @@ function CriterionRow({
   const shown = v !== null && !Number.isNaN(v) ? clampMarks(v, r.max_marks) : null
   const edited = !!ai && shown !== null && shown !== ai.marks
   const [noteOpen, setNoteOpen] = useState(!!note)
+  // Round 2 P3: a click on "Add a note" puts the cursor in the box; a note that is already there does not take focus on load.
+  const openedByClick = useRef(false)
   const wasEdited = useRef(edited)
   useEffect(() => {
     // The "why" box opens the first time the marks move away from the AI's.
@@ -537,13 +538,14 @@ function CriterionRow({
           disabled={disabled}
           maxLength={1000}
           aria-label={`Why, for ${r.name}`}
+          autoFocus={openedByClick.current}
           placeholder={edited ? 'Why did you change it? (optional, helps the AI learn)' : 'Note on this criterion (optional)'}
           onValue={onNote}
           className="text-[13px]"
         />
       ) : (
         !disabled && (
-          <button type="button" className="self-start text-[12px] text-primary hover:underline" onClick={() => setNoteOpen(true)}>
+          <button type="button" className="self-start text-[12px] text-primary hover:underline" onClick={() => { openedByClick.current = true; setNoteOpen(true) }}>
             Add a note
           </button>
         )
@@ -552,33 +554,8 @@ function CriterionRow({
   )
 }
 
-/**
- * A textarea whose own state is the source of truth while the faculty types (audit P0-2). Every keystroke goes up
- * to the parent, but a value coming back down (a refetch, an autosave answer) never replaces what is on screen
- * while the box has focus.
- */
-function DraftTextarea({ value, onValue, ...rest }: Omit<React.ComponentProps<typeof Textarea>, 'value' | 'onChange'> & { value: string; onValue: (v: string) => void }) {
-  const [local, setLocal] = useState(value)
-  const focused = useRef(false)
-  useEffect(() => {
-    if (!focused.current) setLocal(value)
-  }, [value])
-  return (
-    <Textarea
-      {...rest}
-      value={local}
-      onFocus={() => (focused.current = true)}
-      onBlur={(e) => {
-        focused.current = false
-        if (e.target.value !== value) onValue(e.target.value)
-      }}
-      onChange={(e) => {
-        setLocal(e.target.value)
-        onValue(e.target.value)
-      }}
-    />
-  )
-}
+/** Round 2 P0: the shared uncontrolled box; React never writes it while the faculty types. */
+const DraftTextarea = StableTextarea
 
 /** One list of feedback points for the student: edit, delete or add. The AI's original stays stored beside it. */
 function FeedbackEditor({ label, items, aiItems, disabled, onChange }: { label: string; items: string[]; aiItems: string[]; disabled: boolean; onChange: (fn: (v: string[]) => string[]) => void }) {

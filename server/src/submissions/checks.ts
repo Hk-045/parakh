@@ -2,7 +2,7 @@ import { VISION_MAX_PAGES, imageStats } from '../engines/vision/prepare.js';
 import JSZip from 'jszip';
 import { PDFParse, PasswordException } from 'pdf-parse';
 import { guardQuery } from '../engines/sql/guard.js';
-import { runSql } from '../engines/sql/runner.js';
+import { runSqlMany } from '../engines/sql/runner.js';
 import { deployedUrlProblem } from '../ingest/deployed.js';
 import { checkRepo, parseRepoUrl } from './github.js';
 
@@ -393,13 +393,17 @@ async function sqlChecks(a: AssignmentForCheck, answers: string[]): Promise<{ ch
   let runs = 0;
   const notRun: QuickCheck[] = [];
   const hints: QuickCheck[] = [];
+  const runnable = list.filter((q) => guardQuery(q.query).ok);
+  // Round 2 P2: every runnable answer in one worker on one loaded sample database.
+  const results = await runSqlMany({ schema: a.sql_schema ?? '', seed: a.sql_seed ?? '', queries: runnable.map((q) => q.query) });
+  const resultOf = new Map(runnable.map((q, i) => [q.label, results[i]]));
   for (const q of list) {
     const g = guardQuery(q.query);
     if (!g.ok) {
       out.push({ level: 'error', text: q.query ? `${q.label}: ${g.error}` : `${q.label} has no answer. Write a query for it.` });
       continue;
     }
-    const r = await runSql({ schema: a.sql_schema ?? '', seed: a.sql_seed ?? '', query: q.query });
+    const r = resultOf.get(q.label)!;
     if (r.ok) runs++;
     else notRun.push({ level: 'warning', text: `${q.label} doesn't run on the sample data: ${r.error} You can still submit, but it will likely lose marks.` });
     // Only the student's own output: an empty result may be right, so this is a question, not a warning.

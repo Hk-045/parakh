@@ -123,8 +123,9 @@ function useSqlDraft(id: string, n: number): [string[], (i: number, v: string) =
       return Array(n).fill('')
     }
   })
+  // Round 2 P0: the ref is written by set() itself, never from a render (a render can run before a pending
+  // update and would put an older list back).
   const latest = useRef(answers)
-  latest.current = answers
   const save = useCallback(() => {
     try {
       localStorage.setItem(key, JSON.stringify(latest.current))
@@ -144,7 +145,10 @@ function useSqlDraft(id: string, n: number): [string[], (i: number, v: string) =
       save()
     }
   }, [save])
-  const set = useCallback((i: number, v: string) => setAnswers((prev) => prev.map((x, j) => (j === i ? v : x))), [])
+  const set = useCallback((i: number, v: string) => {
+    latest.current = latest.current.map((x, j) => (j === i ? v : x))
+    setAnswers(latest.current)
+  }, [])
   return [answers, set]
 }
 
@@ -334,16 +338,19 @@ function SubmitPanel({
     }
     setChecking(true)
     try {
-      const r = await api<{ ok: boolean; checks: QuickCheck[] }>(`/student/assignments/${a.id}/check`, { method: 'POST', body: buildForm() })
+      // Round 2 P2: a check that hangs never keeps the button locked: after 20 s it counts as "couldn't run".
+      const r = await Promise.race([
+        api<{ ok: boolean; checks: QuickCheck[] }>(`/student/assignments/${a.id}/check`, { method: 'POST', body: buildForm() }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 20_000)),
+      ])
       if (seq === checkSeq.current) setChecks(r.checks)
       return r.checks
     } catch (e) {
       // Keep a visible state: an error the server explains (e.g. 413 too big) blocks like any other.
       const failed: QuickCheck[] | null = e instanceof ApiError && e.status >= 400 && e.status < 500 ? [{ level: 'error', text: e.message }] : null
-      if (seq === checkSeq.current) {
-        setChecks(failed)
-        if (!failed) toast.error((e as Error).message)
-      }
+      // Our failure (network, 5xx, timeout) is a warning, never a block: the student can still submit.
+      const couldNot: QuickCheck[] = [{ level: 'warning', text: "Quick checks couldn't run right now. You can still submit; your work is checked in full after submission." }]
+      if (seq === checkSeq.current) setChecks(failed ?? couldNot)
       return failed
     } finally {
       if (seq === checkSeq.current) setChecking(false)
@@ -534,9 +541,10 @@ function SubmitPanel({
                 <QuickChecks checks={shown} checking={checking && !submitting} />
               </div>
             )}
-            <Button type="button" size="lg" className="h-11 w-full text-[15px] font-semibold" onClick={submit} disabled={!hasInput || blocked || submitting}>
-              {submitting && <Loader2 className="size-4 animate-spin" />}
-              {submitting ? 'Submitting…' : latest ? 'Submit again' : 'Submit for evaluation'}
+            {/* Round 2 P2: no submit while the quick checks are still running; if they fail or time out, a warning shows and submit opens. */}
+            <Button type="button" size="lg" className="h-11 w-full text-[15px] font-semibold" onClick={submit} disabled={!hasInput || blocked || submitting || checking}>
+              {(submitting || checking) && <Loader2 className="size-4 animate-spin" />}
+              {submitting ? 'Submitting…' : checking ? 'Checking your work…' : latest ? 'Submit again' : 'Submit for evaluation'}
             </Button>
           </div>
           <p className="text-meta leading-relaxed">

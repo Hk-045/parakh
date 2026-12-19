@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Loader2, Play } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import StableTextarea from '@/components/StableTextarea'
 
 type RunResult =
   | { ok: true; columns: string[]; rows: unknown[][]; row_count: number; ms: number }
@@ -37,8 +37,8 @@ export default function SqlAnswers({ assignmentId, questions, answers, onChange,
 }
 
 function SqlQuestion({ assignmentId, label, prompt, value: initial, onChange, disabled }: { assignmentId: string; label: string; prompt: string; value: string; onChange: (v: string) => void; disabled?: boolean }) {
-  // The box's own state is the source of truth while typing: nothing coming back from the parent
-  // (a re-render, a slow save) can overwrite what was typed. Only the first value is read.
+  // Round 2 P0: the box is uncontrolled (StableTextarea); React never writes it while the student types.
+  // `value` here only mirrors it, for Run and "edited since this run". The parent gets it debounced.
   const [value, setValue] = useState(initial)
   const [result, setResult] = useState<RunResult | null>(null)
   const [ran, setRan] = useState<string | null>(null)
@@ -62,14 +62,12 @@ function SqlQuestion({ assignmentId, label, prompt, value: initial, onChange, di
         <span className="w-7 shrink-0 font-semibold tabular-nums">{label}</span>
         <p className="leading-relaxed">{prompt}</p>
       </div>
-      <Textarea
+      <StableTextarea
         aria-label={`Your query for ${label}`}
         rows={Math.min(10, Math.max(4, value.split('\n').length + 1))}
-        value={value}
-        onChange={(e) => {
-          setValue(e.target.value)
-          onChange(e.target.value)
-        }}
+        value={initial}
+        onLive={setValue}
+        onValue={onChange}
         onKeyDown={(e) => {
           if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && value.trim() && !running) {
             e.preventDefault()

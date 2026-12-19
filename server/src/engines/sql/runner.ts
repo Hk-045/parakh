@@ -203,3 +203,119 @@ export async function runSql(input: SqlRunInput): Promise<SqlRunResult> {
     release();
   }
 }
+
+// Round 2 P2: quick checks run every answer in ONE worker on ONE loaded sample database (was one worker and one
+// database load per answer: 10-17 s for four answers on Render). Queries are guarded read-only (SELECT/WITH, one
+// statement), so they cannot change the database for the next one.
+const MANY_WORKER_CODE = `
+(async () => {
+  const { parentPort, workerData } = await import('node:worker_threads');
+  const { createRequire } = await import('node:module');
+  const { sqlJsPath, schema, seed, queries, maxRows, maxBytes } = workerData;
+  const post = (i, result) => parentPort.postMessage({ type: 'result', i, result });
+  let SQL;
+  try { SQL = await createRequire(sqlJsPath)(sqlJsPath)(); } catch (e) { return parentPort.postMessage({ type: 'fatal', result: { ok: false, kind: 'internal', error: 'The SQL engine failed to start.' } }); }
+  const db = new SQL.Database();
+  try {
+    if (schema) db.exec(schema);
+    if (seed) db.exec(seed);
+  } catch (e) {
+    db.close();
+    return parentPort.postMessage({ type: 'fatal', result: { ok: false, kind: 'setup', raw: String(e && e.message || e) } });
+  }
+  let tables = [];
+  try { tables = (db.exec("select name from sqlite_master where type in ('table','view') order by name")[0] || { values: [] }).values.map((v) => v[0]); } catch (e) {}
+  for (let i = 0; i < queries.length; i++) {
+    parentPort.postMessage({ type: 'start', i });
+    const t0 = performance.now();
+    let stmt;
+    try {
+      stmt = db.prepare(queries[i]);
+      const columns = stmt.getColumnNames();
+      const rows = [];
+      let bytes = 0, bad = null;
+      while (stmt.step()) {
+        if (rows.length >= maxRows) { bad = 'too_many_rows'; break; }
+        const row = stmt.get().map((v) => (v instanceof Uint8Array ? '[blob ' + v.length + ' bytes]' : v));
+        bytes += JSON.stringify(row).length;
+        if (bytes > maxBytes) { bad = 'too_large'; break; }
+        rows.push(row);
+      }
+      post(i, bad ? { ok: false, kind: bad } : { ok: true, columns, rows, rowCount: rows.length, ms: Math.round((performance.now() - t0) * 10) / 10 });
+    } catch (e) {
+      post(i, { ok: false, kind: 'sql', raw: String(e && e.message || e), tables });
+    } finally {
+      try { stmt && stmt.free(); } catch (e) {}
+    }
+  }
+  try { db.close(); } catch (e) {}
+  parentPort.postMessage({ type: 'done' });
+})();
+`;
+
+/** Runs several guarded queries on one sample database. Same results and messages as runSql, one per query. */
+export async function runSqlMany(input: Omit<SqlRunInput, 'query'> & { queries: string[] }): Promise<SqlRunResult[]> {
+  const timeoutMs = input.timeoutMs ?? 2000;
+  const maxRows = input.maxRows ?? 1000;
+  const out: (SqlRunResult | undefined)[] = input.queries.map((q) => {
+    const g = guardQuery(q);
+    return g.ok ? undefined : { ok: false, kind: 'rejected', error: g.error, line: g.line };
+  });
+  const todo = input.queries.map((q, i) => ({ q, i })).filter((x) => !out[x.i]);
+  if (!todo.length) return out as SqlRunResult[];
+  const shape = (r: any, query: string): SqlRunResult => {
+    if (r.ok) return r;
+    if (r.kind === 'setup') return { ok: false, kind: 'setup', error: `The sample database failed to load: ${friendlyError(r.raw, '').error}` };
+    if (r.kind === 'sql') return { ok: false, kind: 'sql', ...friendlyError(r.raw, query, r.tables) };
+    if (r.kind === 'too_many_rows') return { ok: false, kind: 'too_many_rows', error: `The query returns more than ${maxRows} rows. Add a filter, a GROUP BY or a LIMIT.` };
+    if (r.kind === 'too_large') return { ok: false, kind: 'too_large', error: 'The result is too large to show. Select fewer or shorter columns.' };
+    return { ok: false, kind: 'internal', error: r.error ?? 'The SQL engine failed.' };
+  };
+  await acquire();
+  try {
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      let timer: NodeJS.Timeout | undefined;
+      const worker = new Worker(MANY_WORKER_CODE, {
+        eval: true,
+        workerData: { sqlJsPath, schema: input.schema, seed: input.seed, queries: todo.map((x) => x.q), maxRows, maxBytes: input.maxBytes ?? 1_000_000 },
+        resourceLimits: { maxOldGenerationSizeMb: 256 },
+      });
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        void worker.terminate();
+        resolve();
+      };
+      const fill = (r: SqlRunResult) => todo.forEach((x) => (out[x.i] ??= r));
+      timer = setTimeout(() => (fill({ ok: false, kind: 'internal', error: 'The sample database took too long to load.' }), finish()), SETUP_TIMEOUT_MS);
+      worker.on('message', (m: any) => {
+        if (m.type === 'start') {
+          clearTimeout(timer);
+          const x = todo[m.i];
+          timer = setTimeout(() => {
+            out[x.i] = { ok: false, kind: 'timeout', error: `The query took longer than ${timeoutMs / 1000} seconds and was stopped. Check for a missing join condition or a recursive query that never ends.` };
+            finish(); // the rest run one by one below
+          }, timeoutMs);
+        } else if (m.type === 'result') {
+          const x = todo[m.i];
+          out[x.i] = shape(m.result, x.q);
+        } else if (m.type === 'fatal') {
+          fill(shape(m.result, ''));
+          finish();
+        } else if (m.type === 'done') finish();
+      });
+      worker.on('error', (e) => {
+        console.error('[sql] worker error', e);
+        finish();
+      });
+      worker.on('exit', () => finish());
+    });
+  } finally {
+    release();
+  }
+  // Anything a timeout or a crash left without a result runs on its own, exactly as before.
+  for (const x of todo) if (!out[x.i]) out[x.i] = await runSql({ ...input, query: x.q });
+  return out as SqlRunResult[];
+}

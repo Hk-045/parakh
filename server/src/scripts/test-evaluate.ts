@@ -213,8 +213,19 @@ CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER, order_da
     check('advice is not a claim: "Q2 should join regions" passes', ungroundedSqlClaims('Q2 should join the regions table to show region names.', [q2], tables, cols).length === 0);
     check('a true claim passes: "Q2 joins orders and customers and filters on order_date"', ungroundedSqlClaims('Q2 joins orders and customers and filters on order_date.', [q2], tables, cols).length === 0);
     // Golden sql-no2024 false alarm: the columns belong to "All joins", not to the question named later in the sentence.
+    const q1 = sqlAnswerFacts('Q1', 'SELECT r.region_name, SUM(o.amount) FROM orders o JOIN customers c ON c.customer_id = o.customer_id JOIN regions r ON r.region_id = c.region_id GROUP BY r.region_name', tables);
     check('a general clause is not pinned on the question named after it',
-      ungroundedSqlClaims('Partial: no 2024 filter. All joins use the correct keys (customer_id, region_id), and Q2\'s grouping is correct.', [q2], tables, cols).length === 0);
+      ungroundedSqlClaims('Partial: no 2024 filter. All joins use the correct keys (customer_id, region_id), and Q2\'s grouping is correct.', [q1, q2], tables, cols).length === 0);
+    // Round 3 P1-6: the seeded false alarms (Nikhil Reddy, Shreya Kulkarni).
+    const q3 = sqlAnswerFacts('Q3', "SELECT strftime('%m', order_date) AS m, ROUND(AVG(amount), 2) FROM orders WHERE order_date BETWEEN '2024-01-01' AND '2024-12-31' GROUP BY m", tables);
+    check('P1-6 Nikhil: join keys in a clause that names no query are grounded by any query; Q3 named later is not blamed',
+      ungroundedSqlClaims('Partial: Q4 has no WHERE clause restricting order_date to 2024. All join keys are right (o.customer_id = c.customer_id, c.region_id = r.region_id), and Q3 filters 2024 correctly with BETWEEN.', [q1, q2, q3], tables, cols).length === 0);
+    const sq1 = sqlAnswerFacts('Q1', 'SELECT r.region_name, SUM(o.amount) FROM orders o JOIN customers c ON c.customer_id = o.customer_id JOIN regions r ON r.region_id = c.customer_id GROUP BY r.region_name', tables);
+    const sq4 = sqlAnswerFacts('Q4', "SELECT r.region_name, SUM(o.amount) FROM orders o JOIN regions r ON r.region_id = o.customer_id WHERE o.order_date >= '2024-01-01' GROUP BY r.region_name", tables);
+    check('P1-6 Shreya: "Q1 joins … and Q4 skips customers" checks against the queries the sentence names',
+      ungroundedSqlClaims('Partial: two joins are wrong. Q1 joins regions on c.customer_id instead of c.region_id, and Q4 skips customers and joins regions on o.customer_id.', [sq1, sq4], tables, cols).length === 0);
+    check('P1-6: a clause naming no query that claims a column no query uses is still caught',
+      ungroundedSqlClaims('Every query joins the regions table.', [q2, q3], tables, cols).length === 1);
     check('…but a wrong claim in the clause that names the question still counts',
       ungroundedSqlClaims('All joins look fine, but Q2 joins the regions table on region_id.', [q2], tables, cols).length > 0);
     const sqlRubric = [{ id: 'q', name: 'Query correctness', max_marks: 4 }];

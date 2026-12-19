@@ -88,24 +88,42 @@ const CLAIM = /\b(join(?:s|ed|ing)?|uses?|used|reads?|selects?|quer(?:y|ies)|fil
 export function ungroundedSqlClaims(reason: string, facts: SqlAnswerFacts[], schemaTables: string[], schemaColumns: string[]): string[] {
   const out: string[] = [];
   const byLabel = new Map(facts.map((f) => [f.label.toLowerCase(), f]));
-  // Clauses, not whole sentences: in "All joins use customer_id, and Q3's filter is right" the columns belong to
-  // "All joins", not to Q3, so only the clause that names the question is checked.
-  const clauses = reason.split(/(?<=[.!?;])\s+/).flatMap((x) => x.split(/,\s*(?:and|but|while|whereas)\s+|;\s*|\s+(?:and|but)\s+(?=Q\d+\b)/i));
-  for (const sentence of clauses) {
-    const labels = [...new Set((sentence.match(/\bQ\d+\b/gi) ?? []).map((l) => l.toLowerCase()))];
-    if (labels.length !== 1) continue;
-    const f = byLabel.get(labels[0]);
-    if (!f || !f.words.size) continue;
-    if (!CLAIM.test(sentence) || NOT_A_CLAIM.test(sentence)) continue;
-    const low = sentence.toLowerCase();
-    const missingTables = schemaTables.filter((t) => new RegExp(`\\b${t}\\b`).test(low) && !f.words.has(t));
-    const missingCols = schemaColumns
-      .filter((c) => c.includes('_'))
-      .filter((c) => new RegExp(`\\b${c}\\b`).test(low) && !f.words.has(c));
-    for (const name of [...missingTables, ...missingCols]) out.push(`${f.label} does not use "${name}" (it reads ${f.tables.join(', ') || 'no assignment table'})`);
+  const answered = facts.filter((f) => f.words.size);
+  if (!answered.length) return out;
+  const labelsIn = (t: string) => [...new Set((t.match(/\bQ\d+\b/gi) ?? []).map((l) => l.toLowerCase()))];
+  // Round 3 P1-6: a name is checked against the queries the same sentence names (any of them: "Q1 joins regions
+  // on customer_id, and Q4 skips customers" may mention Q1's tables in Q4's clause). A clause that names no query
+  // is grounded when any query uses the name. Claims are still read per clause: in "All joins use customer_id,
+  // and Q3's filter is right" the columns belong to "All joins", not to Q3.
+  for (const sentence of reason.split(/(?<=[.!?;])\s+/)) {
+    const sentFacts = labelsIn(sentence).map((l) => byLabel.get(l)).filter((f): f is SqlAnswerFacts => !!f && f.words.size > 0);
+    const clauses = sentence.split(/,\s*(?:and|but|while|whereas)\s+|;\s*|\s+(?:and|but)\s+(?=Q\d+\b)/i);
+    for (const clause of clauses) {
+      if (!CLAIM.test(clause) || NOT_A_CLAIM.test(clause)) continue;
+      const named = labelsIn(clause).length > 0;
+      if (named && !sentFacts.length) continue; // a question with no answer, or not one of this assignment's
+      if (!named && REFERENCE_TALK.test(clause)) continue;
+      const pool = named ? sentFacts : answered;
+      const used = (name: string) => pool.some((f) => f.words.has(name));
+      const low = clause.toLowerCase();
+      const missing = [
+        ...schemaTables.filter((t) => new RegExp(`\\b${t}\\b`).test(low) && !used(t)),
+        ...schemaColumns.filter((c) => c.includes('_')).filter((c) => new RegExp(`\\b${c}\\b`).test(low) && !used(c)),
+      ];
+      for (const name of missing) {
+        out.push(
+          named
+            ? `${pool.map((f) => f.label).join('/')} does not use "${name}" (it reads ${[...new Set(pool.flatMap((f) => f.tables))].join(', ') || 'no assignment table'})`
+            : `no query uses "${name}"`,
+        );
+      }
+    }
   }
   return [...new Set(out)];
 }
+
+/** A clause about the reference solution or the right approach, not about the student's queries. */
+const REFERENCE_TALK = /\b(?:correct|right|reference|ideal|better|intended)\s+(?:approach|query|queries|answer|solution|way|join)\b/i;
 
 /** Column names from CREATE TABLE statements (lower case). */
 export function schemaColumns(schema: string): string[] {

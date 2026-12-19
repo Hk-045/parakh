@@ -16,7 +16,7 @@ export const submissionLiveRouter = Router();
 const isUuid = (v: string) => z.string().uuid().safeParse(v).success;
 
 async function loadAccessible(req: Request, id: string) {
-  if (!isUuid(id)) throw new HttpError(404, 'Submission not found.');
+  if (!isUuid(id)) throw new HttpError(404, "This submission isn't available, or you don't have access.");
   const user = req.user!;
   const { rows } = await pool.query(
     `select s.id, s.student_id, s.status, s.is_latest, s.manual_review_reason,
@@ -29,7 +29,7 @@ async function loadAccessible(req: Request, id: string) {
   );
   const s = rows[0];
   const allowed = s && ((user.role === 'student' && s.student_id === user.id) || (user.role === 'faculty' && s.teaches));
-  if (!allowed) throw new HttpError(404, 'Submission not found.');
+  if (!allowed) throw new HttpError(404, "This submission isn't available, or you don't have access.");
   return s as { id: string; status: string; is_latest: boolean; manual_review_reason: string | null; deadline: string };
 }
 

@@ -49,7 +49,7 @@ export function queueRank(r: { status: string; confidence: string | null; flags:
 
 /** An assignment the caller teaches (published, given to one of their cohorts). Returns my cohorts on it. */
 async function assignmentForReview(req: Request, id: string) {
-  if (!isUuid(id)) throw new HttpError(404, 'Assignment not found.');
+  if (!isUuid(id)) throw new HttpError(404, "This assignment isn't available, or you don't have access.");
   const mine = await getVisibleCohortIds(req.user!);
   const { rows } = await pool.query(
     `select a.id, a.title, a.submission_type, a.total_marks::float as total_marks, a.deadline, a.late_policy,
@@ -62,7 +62,7 @@ async function assignmentForReview(req: Request, id: string) {
         and exists (select 1 from public.assignment_cohorts ac where ac.assignment_id = a.id and ac.cohort_id = any($2))`,
     [id, mine],
   );
-  if (!rows.length) throw new HttpError(404, 'Assignment not found. It may have been removed by a demo reset.');
+  if (!rows.length) throw new HttpError(404, "This assignment isn't available, or you don't have access.");
   return { a: rows[0], cohortIds: (rows[0].cohorts as { id: string }[]).map((c) => c.id) };
 }
 
@@ -79,7 +79,7 @@ const SUB_FOR_REVIEW = `select s.id, s.assignment_id, s.student_id, s.cohort_id,
       where s.id = $1`;
 
 async function submissionForReview(req: Request, id: string) {
-  if (!isUuid(id)) throw new HttpError(404, 'Submission not found.');
+  if (!isUuid(id)) throw new HttpError(404, "This submission isn't available, or you don't have access.");
   const mine = await getVisibleCohortIds(req.user!);
   const { rows } = await pool.query(
     `${SUB_FOR_REVIEW}
@@ -87,7 +87,7 @@ async function submissionForReview(req: Request, id: string) {
              or (s.cohort_id is null and exists (select 1 from public.assignment_cohorts ac where ac.assignment_id = s.assignment_id and ac.cohort_id = any($2))))`,
     [id, mine],
   );
-  if (!rows.length) throw new HttpError(404, 'Submission not found.');
+  if (!rows.length) throw new HttpError(404, "This submission isn't available, or you don't have access.");
   return rows[0];
 }
 

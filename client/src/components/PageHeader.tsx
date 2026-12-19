@@ -11,7 +11,7 @@ export default function PageHeader({ title, subtitle, actions }: { title: string
   const content = (
     <>
       <div className="min-w-0">
-        <h1 className="truncate text-[22px] leading-7 font-semibold tracking-tight">{title}</h1>
+        <h1 className="line-clamp-2 text-[22px] leading-7 font-semibold tracking-tight break-words" title={title}>{title}</h1>
         {subtitle && <p className="text-meta mt-0.5 truncate">{subtitle}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div>}

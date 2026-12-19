@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink, Loader2, TriangleAlert } from 'lucide-react'
-import { api } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
 import { TYPE_LABEL, formatBytes } from '@/lib/assignments'
 import { MANUAL_REVIEW_TEXT, formatWhen, type Receipt } from '@/lib/student'
 import { buildPipeline, clock, elapsed, useSubmissionEvents, type Pipeline } from '@/lib/pipeline'
@@ -42,7 +42,15 @@ export default function SubmissionReceiptPage() {
       <>
         <PageHeader title="Submission" />
         {back}
-        <EmptyState title="Couldn't load this submission" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
+        {q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 403) ? (
+          <EmptyState
+            title="Not available"
+            description="This submission isn't available, or you don't have access."
+            action={<Button asChild variant="outline"><Link to="/student">My assignments</Link></Button>}
+          />
+        ) : (
+          <EmptyState title="Couldn't load this submission" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
+        )}
       </>
     )
   }

@@ -111,9 +111,9 @@ const isUuid = (id: string) => z.string().uuid().safeParse(id).success;
 
 /** The caller's own assignment (any status). Co-faculty can read but not change. */
 async function loadOwn(req: Request, id: string) {
-  if (!isUuid(id)) throw new HttpError(404, 'Assignment not found.');
+  if (!isUuid(id)) throw new HttpError(404, "This assignment isn't available, or you don't have access.");
   const { rows } = await pool.query(`select * from public.assignments where id = $1 and created_by = $2`, [id, req.user!.id]);
-  if (rows.length === 0) throw new HttpError(404, 'Assignment not found. It may have been removed by a demo reset.');
+  if (rows.length === 0) throw new HttpError(404, "This assignment isn't available, or you don't have access.");
   return rows[0];
 }
 
@@ -154,7 +154,7 @@ async function insertDraft(
 
 /** An assignment the caller may read: their own, or a published one in a cohort they teach. */
 async function loadVisible(req: Request, id: string) {
-  if (!isUuid(id)) throw new HttpError(404, 'Assignment not found.');
+  if (!isUuid(id)) throw new HttpError(404, "This assignment isn't available, or you don't have access.");
   const cohortIds = await getVisibleCohortIds(req.user!);
   const { rows } = await pool.query(
     `select a.id, a.status, a.draft, a.updated_at, a.published_at, a.deadline, a.late_policy,
@@ -166,7 +166,7 @@ async function loadVisible(req: Request, id: string) {
               select 1 from public.assignment_cohorts ac where ac.assignment_id = a.id and ac.cohort_id = any($3))))`,
     [id, req.user!.id, cohortIds],
   );
-  if (rows.length === 0) throw new HttpError(404, 'Assignment not found. It may have been removed by a demo reset.');
+  if (rows.length === 0) throw new HttpError(404, "This assignment isn't available, or you don't have access.");
   return rows[0];
 }
 

@@ -115,11 +115,18 @@ export default function StudentHome() {
     .filter((a) =>
       show === "due" ? isDue(a) : show === "waiting" ? isWaiting(a) : true,
     );
-  // Open work first (by deadline), then everything past its deadline (most recent first).
-  const open = rows.filter((a) => new Date(a.deadline).getTime() >= now);
-  const past = rows
-    .filter((a) => new Date(a.deadline).getTime() < now)
-    .reverse();
+  // Audit P2-15: three plain sections. To do (by deadline, missed ones last), with faculty, results (newest first).
+  const byDeadline = (x: StudentListItem, y: StudentListItem) => x.deadline.localeCompare(y.deadline);
+  const results = rows.filter((a) => !!a.result).sort((x, y) => (y.result?.released_at ?? '').localeCompare(x.result?.released_at ?? ''));
+  const withFaculty = rows.filter((a) => !a.result && isWaiting(a)).sort(byDeadline);
+  const todo = rows.filter((a) => !a.result && !isWaiting(a));
+  const todoOpen = todo.filter((a) => !a.closed).sort(byDeadline);
+  const todoMissed = todo.filter((a) => a.closed).sort(byDeadline).reverse();
+  const sections = [
+    { key: 'todo', title: 'To do', items: [...todoOpen, ...todoMissed], empty: 'Nothing to submit right now.' },
+    { key: 'faculty', title: 'With faculty', items: withFaculty, empty: 'Nothing waiting for review.' },
+    { key: 'results', title: 'Results', items: results, empty: 'No results released yet.' },
+  ].filter((x) => (show === 'due' ? x.key === 'todo' : show === 'waiting' ? x.key === 'faculty' : true));
   // The newest submission still moving through the pipeline gets the live card (design/Student).
   const live = assignments
     .filter((a) => a.latest && LIVE.includes(a.latest.status))
@@ -143,7 +150,7 @@ export default function StudentHome() {
       <div className="flex flex-col gap-6">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
           <StatCard
-            label="Due this week"
+            label="Due in next 7 days"
             value={stats.due_this_week}
             to="?show=due"
           />
@@ -173,10 +180,10 @@ export default function StudentHome() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
               <h2 id="due-next" className="text-[15px] font-semibold">
                 {show === "due"
-                  ? "Due this week"
+                  ? "Due in next 7 days"
                   : show === "waiting"
                     ? "Waiting for review"
-                    : "Due next"}
+                    : "My assignments"}
               </h2>
               <div
                 className="flex flex-wrap items-center gap-1.5"
@@ -209,18 +216,27 @@ export default function StudentHome() {
                 )}
               </div>
             </div>
-            {rows.length === 0 ? (
+            {assignments.length === 0 ? (
               <p className="text-meta px-5 py-8 text-center">
-                {assignments.length === 0
-                  ? "No assignments yet. Your faculty will publish them here, and you will get a notification."
-                  : "Nothing here right now."}
+                No assignments yet. Your faculty will publish them here, and you will get a notification.
               </p>
             ) : (
-              <ul className="divide-y">
-                {[...open, ...past].map((a) => (
-                  <Row key={a.id} a={a} now={now} />
-                ))}
-              </ul>
+              sections.map((sec) => (
+                <div key={sec.key} aria-labelledby={`sec-${sec.key}`} className="[&:last-child>*:last-child]:border-b-0">
+                  <h3 id={`sec-${sec.key}`} className="border-b bg-muted/50 px-4 py-2 text-[13px] font-semibold text-[#34403A] sm:px-5">
+                    {sec.title} <span className="font-normal text-muted-foreground tabular-nums">· {sec.items.length}</span>
+                  </h3>
+                  {sec.items.length === 0 ? (
+                    <p className="text-meta border-b px-4 py-3 sm:px-5">{sec.empty}</p>
+                  ) : (
+                    <ul className="divide-y border-b">
+                      {sec.items.map((a) => (
+                        <Row key={a.id} a={a} now={now} />
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))
             )}
           </section>
           {live && <LiveCard a={live} />}
@@ -280,8 +296,8 @@ function Row({ a, now }: { a: StudentListItem; now: number }) {
         to={to}
         className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5 text-foreground no-underline"
       >
-        <span className="flex items-center gap-2 font-semibold">
-          <span className="truncate">{a.title}</span>
+        <span className="flex items-start gap-2 font-semibold">
+          <span className="line-clamp-2 break-words" title={a.title}>{a.title}</span>
           {isNew && <StatusBadge label="New" tone="success" />}
         </span>
         <span className="text-meta">{meta.join(" · ")}</span>
@@ -330,7 +346,7 @@ function LiveCard({ a }: { a: StudentListItem }) {
       aria-labelledby="live-card"
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 id="live-card" className="truncate text-[15px] font-semibold">
+        <h2 id="live-card" className="line-clamp-2 text-[15px] font-semibold" title={a.title}>
           {a.title}
         </h2>
         <span className="text-meta shrink-0">

@@ -53,7 +53,7 @@ interface StudentAssignment {
  * (another cohort's assignment, a draft), or 404 if it doesn't exist at all.
  */
 async function loadForStudent(req: Request, id: string): Promise<StudentAssignment> {
-  if (!isUuid(id)) throw new HttpError(404, 'Assignment not found.');
+  if (!isUuid(id)) throw new HttpError(404, "This assignment isn't available, or you don't have access.");
   const mine = await getVisibleCohortIds(req.user!);
   const { rows } = await pool.query(
     `select a.id, a.title, a.problem_statement, a.domain, a.submission_type, a.total_marks::float as total_marks, a.deadline,
@@ -64,7 +64,7 @@ async function loadForStudent(req: Request, id: string): Promise<StudentAssignme
        from public.assignments a where a.id = $1${hideTest('a')}`,
     [id, mine],
   );
-  if (rows.length === 0) throw new HttpError(404, 'Assignment not found. It may have been removed by a demo reset.');
+  if (rows.length === 0) throw new HttpError(404, "This assignment isn't available, or you don't have access.");
   const a = rows[0];
   if (a.status !== 'published' || a.my_cohort_ids.length === 0) {
     throw new HttpError(403, "This assignment isn't open to you. It is not published for any of your cohorts.");
@@ -418,7 +418,7 @@ studentRouter.post('/student/assignments/:id/submissions', async (req, res) => {
 
 /** Receipt: one of my submissions (latest or history), with the result once it is released. */
 studentRouter.get('/student/submissions/:id', async (req, res) => {
-  if (!isUuid(req.params.id)) throw new HttpError(404, 'Submission not found.');
+  if (!isUuid(req.params.id)) throw new HttpError(404, "This submission isn't available, or you don't have access.");
   const { rows } = await pool.query(
     `select s.id, s.receipt_code, s.submitted_at, s.is_late, s.late_penalty_pct::float as late_penalty_pct, s.status, s.is_latest,
             s.type, s.github_url, s.deployed_url, s.commit_sha, s.file_paths, s.sql_answers, s.insights_text, s.text_answer, s.checks,
@@ -432,7 +432,7 @@ studentRouter.get('/student/submissions/:id', async (req, res) => {
       where s.id = $1 and s.student_id = $2${hideTest('a')}`,
     [req.params.id, req.user!.id],
   );
-  if (rows.length === 0) throw new HttpError(404, 'Submission not found. It may have been removed by a demo reset.');
+  if (rows.length === 0) throw new HttpError(404, "This submission isn't available, or you don't have access.");
   const s = rows[0];
   const { file_paths, cohort_id, ...rest } = s;
   res.json({

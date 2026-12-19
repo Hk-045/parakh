@@ -57,7 +57,7 @@ export default function CohortProgressPage() {
         <div className="flex flex-col gap-5">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Fact label="Cohort average" value={pctText(p!.average)} hint={p!.released ? `${p!.released} released results` : 'No released results yet'} />
-            <Fact label="At risk" value={String(p!.at_risk_count)} hint={p!.at_risk_rule} />
+            <Fact label="At risk" value={String(p!.at_risk_count)} hint="Missing work or low scores" info={p!.at_risk_rule} />
             <Fact label="Assignments" value={String(p!.assignments.length)} hint="Published to this cohort" />
             <Fact
               label="Weakest areas"
@@ -88,8 +88,16 @@ export default function CohortProgressPage() {
                       <th className="sticky left-0 bg-card px-4 py-2 font-medium">Student</th>
                       <th className="px-3 py-2 text-right font-medium">Average</th>
                       {p!.assignments.map((a) => (
-                        <th key={a.id} className="min-w-[120px] px-3 py-2 font-medium">
-                          <span className="line-clamp-2">{a.title}</span>
+                        <th key={a.id} className="w-[160px] min-w-[140px] px-3 py-2 align-bottom font-medium">
+                          {/* Audit P2-19: wraps to 3 lines (similar titles stay apart); the full name and deadline on hover. */}
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span tabIndex={0} className="line-clamp-3 break-words leading-snug">{a.title}</span>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {a.title} · due {day(a.deadline)}
+                            </TooltipContent>
+                          </Tooltip>
                           <span className="block text-[12px] font-normal">due {day(a.deadline)}</span>
                         </th>
                       ))}
@@ -155,10 +163,22 @@ function Cell({ c, max }: { c: Progress['students'][number]['cells'][string] | u
   )
 }
 
-function Fact({ label, value, hint, small }: { label: string; value: string; hint: string; small?: boolean }) {
+function Fact({ label, value, hint, small, info }: { label: string; value: string; hint: string; small?: boolean; info?: string }) {
   return (
     <div className="flex flex-col gap-1 rounded-xl border bg-card px-[18px] py-4">
-      <span className="text-meta">{label}</span>
+      <span className="text-meta flex items-center gap-1">
+        {label}
+        {info && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button type="button" aria-label={`How "${label}" is worked out`} className="rounded-full text-muted-foreground hover:text-foreground">
+                <Info className="size-3.5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-72">{info}</TooltipContent>
+          </Tooltip>
+        )}
+      </span>
       <span className={cn('font-semibold tabular-nums', small ? 'text-base leading-8' : 'text-[26px] leading-8')}>{value}</span>
       <span className="text-meta">{hint}</span>
     </div>

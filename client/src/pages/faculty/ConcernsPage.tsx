@@ -121,7 +121,7 @@ export default function ConcernsPage() {
                     <span className="truncate font-semibold">{c.student_name}</span>
                     <span className="shrink-0 text-[12px] text-muted-foreground">{c.status === 'resolved' ? `resolved ${day(c.resolved_at!)}` : age(c.created_at)}</span>
                   </span>
-                  <span className="truncate text-[13px] text-muted-foreground">
+                  <span className="line-clamp-2 text-[13px] text-muted-foreground" title={`${c.assignment_title} · ${c.criterion_name ?? 'Overall'}`}>
                     {c.assignment_title} · {c.criterion_name ?? 'Overall'}
                   </span>
                   <span className="flex flex-wrap gap-1">

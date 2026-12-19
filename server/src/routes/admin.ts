@@ -30,7 +30,7 @@ function parse<T extends z.ZodType>(schema: T, data: unknown): z.infer<T> {
 async function loadCohort(req: Request, id: string) {
   if (!z.string().uuid().safeParse(id).success) throw new HttpError(404, 'Cohort not found.');
   const { rows } = await pool.query(`select * from public.cohorts c where c.id = $1${demoOnly(req, 'c')}`, [id]);
-  if (rows.length === 0) throw new HttpError(404, 'Cohort not found. It may have been removed by a demo reset.');
+  if (rows.length === 0) throw new HttpError(404, "This cohort isn't available, or you don't have access.");
   return rows[0];
 }
 

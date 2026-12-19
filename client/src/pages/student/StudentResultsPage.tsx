@@ -42,7 +42,7 @@ export default function StudentResultsPage() {
                 className="flex items-center gap-3 px-4 py-3.5 text-foreground no-underline hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset sm:px-5"
               >
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className="truncate font-semibold">{r.title}</span>
+                  <span className="line-clamp-2 break-words font-semibold" title={r.title}>{r.title}</span>
                   <span className="flex flex-wrap items-center gap-1.5 text-meta">
                     {r.cohort_name && <StatusBadge label={r.cohort_name} tone="neutral" />}
                     <span>{TYPE_LABEL[r.submission_type]}</span>

@@ -10,6 +10,7 @@ import { TYPE_LABEL, type SubmissionType } from '@/lib/assignments'
 import PageHeader from '@/components/PageHeader'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
+import { StillLoading } from '@/components/LoadingSkeleton'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -159,6 +160,7 @@ export default function ReviewWorkspace() {
             <Skeleton className="h-96" />
             <Skeleton className="h-96" />
             <Skeleton className="h-96" />
+            <StillLoading className="col-span-full" />
           </div>
         ) : queue.isError ? (
           <div className="p-6">

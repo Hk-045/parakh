@@ -169,8 +169,9 @@ export default function Landing() {
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="text-[32px] leading-tight font-semibold tracking-tight md:text-[36px]">Every mark has a reason.</h1>
           <p className="text-[17px] leading-normal font-medium text-link">AI evaluates. Evidence verifies. Faculty decides.</p>
-          <p className="max-w-[720px] text-[15px] leading-normal text-muted-foreground">
-            Pick a role to explore. Every account has demo cohorts and people, and evaluations run for real.
+          <p className="max-w-[860px] text-[15px] leading-normal text-muted-foreground">
+            <span className="font-medium text-foreground">What is Parakh:</span> AI checks every submission, shows the evidence, and faculty decide the marks.
+            Pick a role to try it.
           </p>
         </div>
 

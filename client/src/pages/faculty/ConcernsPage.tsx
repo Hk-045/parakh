@@ -7,6 +7,7 @@ import { api } from '@/lib/api'
 import PageHeader from '@/components/PageHeader'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
+import { StillLoading } from '@/components/LoadingSkeleton'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -92,6 +93,7 @@ export default function ConcernsPage() {
         <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
           <Skeleton className="h-80" />
           <Skeleton className="h-80" />
+          <StillLoading className="col-span-full" />
         </div>
       ) : list.isError ? (
         <EmptyState title="Couldn't load concerns" description={list.error.message} action={<Button variant="outline" onClick={() => list.refetch()}>Try again</Button>} />
@@ -160,7 +162,13 @@ function Detail({ id }: { id: string }) {
     if (d) setCriterion(d.criterion_id ?? d.criteria[0]?.criterion_id ?? '')
   }, [d])
 
-  if (q.isPending) return <Skeleton className="h-96" />
+  if (q.isPending)
+    return (
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-96" />
+        <StillLoading />
+      </div>
+    )
   if (q.isError) return <EmptyState title="Couldn't load this concern" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
   const c = d!
   const shown = c.criterion_id ? c.criteria.filter((x) => x.criterion_id === c.criterion_id) : c.criteria

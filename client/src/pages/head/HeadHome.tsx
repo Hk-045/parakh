@@ -9,6 +9,7 @@ import StatCard from '@/components/StatCard'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
 import DataTable, { type Column } from '@/components/DataTable'
+import { StillLoading } from '@/components/LoadingSkeleton'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -105,6 +106,7 @@ export default function HeadHome() {
             ))}
           </div>
           <Skeleton className="h-64" />
+          <StillLoading />
         </div>
       ) : q.isError ? (
         <EmptyState title="Couldn't load the command center" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />

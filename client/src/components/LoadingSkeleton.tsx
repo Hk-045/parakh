@@ -1,18 +1,37 @@
+import { useEffect, useState } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
 
-export function TableSkeleton({ rows = 6, cols = 4 }: { rows?: number; cols?: number }) {
+/** "Still loading…" appears after 3 s, so a slow answer never looks like a frozen page. */
+export function StillLoading({ after = 3000, className = '' }: { after?: number; className?: string }) {
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setShow(true), after)
+    return () => clearTimeout(t)
+  }, [after])
+  if (!show) return null
   return (
-    <div className="overflow-hidden rounded-xl border bg-card">
-      <div className="border-b px-4 py-2.5">
-        <Skeleton className="h-4 w-40" />
-      </div>
-      {Array.from({ length: rows }).map((_, r) => (
-        <div key={r} className="flex gap-4 border-b px-4 py-3 last:border-0">
-          {Array.from({ length: cols }).map((_, c) => (
-            <Skeleton key={c} className="h-4 flex-1" />
-          ))}
+    <p className={`text-meta ${className}`} role="status">
+      Still loading…
+    </p>
+  )
+}
+
+export function TableSkeleton({ rows = 6, cols = 4, hint = true }: { rows?: number; cols?: number; hint?: boolean }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="overflow-hidden rounded-xl border bg-card">
+        <div className="border-b px-4 py-2.5">
+          <Skeleton className="h-4 w-40" />
         </div>
-      ))}
+        {Array.from({ length: rows }).map((_, r) => (
+          <div key={r} className="flex gap-4 border-b px-4 py-3 last:border-0">
+            {Array.from({ length: cols }).map((_, c) => (
+              <Skeleton key={c} className="h-4 flex-1" />
+            ))}
+          </div>
+        ))}
+      </div>
+      {hint && <StillLoading />}
     </div>
   )
 }
@@ -38,7 +57,8 @@ export function PageSkeleton() {
         <Skeleton className="mt-2 h-4 w-80" />
       </div>
       <StatsSkeleton />
-      <TableSkeleton />
+      <TableSkeleton hint={false} />
+      <StillLoading />
     </div>
   )
 }

@@ -24,7 +24,7 @@ import PageHeader from '@/components/PageHeader'
 import SubmissionsCard from '../SubmissionsCard'
 import EmptyState from '@/components/EmptyState'
 import ConfirmDialog from '@/components/ConfirmDialog'
-import { PageSkeleton } from '@/components/LoadingSkeleton'
+import { PageSkeleton, StillLoading } from '@/components/LoadingSkeleton'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import SourcePanel, { type PromptInput, type SourceTab, type UploadInput } from './SourcePanel'
@@ -529,6 +529,7 @@ function DraftingPlaceholder({ mode }: { mode: PlaceholderMode }) {
       <Skeleton className="h-20 w-full" />
       <Skeleton className="h-28 w-full" />
       <Skeleton className="h-36 w-full" />
+      <StillLoading />
     </section>
   )
 }

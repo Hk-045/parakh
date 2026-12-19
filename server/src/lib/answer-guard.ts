@@ -1,8 +1,9 @@
 /**
  * Before the deadline, a released result must not hand out answers to students who have not submitted yet
  * (audit P0-3a). The expected rows and KPI values are already hidden; this also hides them inside the words:
- * criterion reasons and feedback that quote an expected value ("shows 5350 instead of 3540") or spell out the
- * exact SQL fix. After the deadline the full text is shown. Pure functions, unit-tested in test:release.
+ * a sentence that quotes an expected value ("shows 5350 instead of 3540", "misses the 'Machine Learning Basics' row")
+ * is replaced whole with a clean sentence (final audit P1). The approach and SQL keywords are not touched.
+ * After the deadline the full text is shown. Pure functions, unit-tested in test:release.
  */
 
 export interface AnswerSecrets {
@@ -12,8 +13,6 @@ export interface AnswerSecrets {
   failing?: string[];
 }
 
-const HIDDEN = 'the expected value';
-const HIDDEN_FIX = 'the right clause (shown after the deadline)';
 
 const isNumeric = (v: unknown) => typeof v === 'number' || (typeof v === 'string' && /^\s*-?[\d,]+(\.\d+)?\s*$/.test(v));
 const toNumber = (v: unknown) => Number(String(v).replace(/,/g, ''));
@@ -49,51 +48,58 @@ export function answerSecrets(checks: any, crossCheck: any): AnswerSecrets {
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const SQL_FIX =
-  /\b(?:WHERE|(?:LEFT |RIGHT |INNER |FULL )?(?:OUTER )?JOIN|GROUP BY|ORDER BY|HAVING|BETWEEN)\b(?:\s*(?:[A-Z]{2,}\b|\w+\.\w+|'[^']*'|\d[\d.]*|[=<>!]+|,|[A-Za-z_]*\([^)]*\)|\w+_\w+|\*))+/g;
+/** A number token, not part of a word or label ("Q4", "sk-2", "v1.2"): "3540", "3,540", "₹1,15,85,000", "54389.67". */
+const NUMBER = /(?:(?:₹|\$|Rs\.?|INR)\s?)?(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?![\w])/g;
 
-/** Hides the secrets in one piece of text. `sql`: also hide spelled-out SQL clauses (the exact fix). */
-export function hideAnswers(text: string, s: AnswerSecrets, sql = false): string {
-  if (!text) return text;
-  let out = text;
-  if (sql && s.failing?.length) {
-    // Only in sentences about a question the student got wrong: "Q3 uses HAVING COUNT(...) = 0" on a right answer stays.
-    const wrong = new RegExp(`\\b(?:${s.failing.map(escape).join('|')})\\b`);
-    out = out
-      .split(/(?<=[.!?])\s+/)
-      .map((sentence) =>
-        wrong.test(sentence)
-          ? sentence.replace(SQL_FIX, HIDDEN_FIX).replace(/`[^`]*\b(?:SELECT|WHERE|JOIN|GROUP BY|HAVING|ORDER BY)\b[^`]*`/gi, HIDDEN_FIX)
-          : sentence,
-      )
-      .join(' ');
-  }
+/** True when the sentence names an expected value the student must not see yet. */
+function leaks(sentence: string, s: AnswerSecrets): boolean {
   if (s.numbers.length) {
-    // A number token, not part of a word or label ("Q4", "sk-2", "v1.2"): "3540", "3,540", "₹1,15,85,000", "54389.67".
-    // A currency sign or unit in front goes with the number, so the text never reads "₹the expected value".
-    out = out.replace(/(?:(?:₹|\$|Rs\.?|INR)\s?)?(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?![\w])/g, (m) => {
-      const num = m.replace(/^(?:₹|\$|Rs\.?|INR)\s?/, '');
-      const trail = num.match(/,+$/)?.[0] ?? '';
-      const core = trail ? num.slice(0, -trail.length) : num;
-      const n = toNumber(core);
-      return s.numbers.some((x) => Math.abs(x - n) < 0.005) ? HIDDEN + trail : m;
-    });
+    for (const m of sentence.matchAll(NUMBER)) {
+      const n = toNumber(m[0].replace(/^(?:₹|\$|Rs\.?|INR)\s?/, '').replace(/,+$/, ''));
+      if (s.numbers.some((x) => Math.abs(x - n) < 0.005)) return true;
+    }
   }
-  for (const w of s.words) out = out.replace(new RegExp(`(?<![\\w])${escape(w)}(?![\\w])`, 'gi'), HIDDEN);
-  return tidy(out);
+  return s.words.some((w) => new RegExp(`(?<![\\w])${escape(w)}(?![\\w])`, 'i').test(sentence));
 }
 
-/** One plain phrase, never a stutter: "the expected value (the expected value)" or "the expected value and the expected value". */
-function tidy(t: string): string {
-  if (!t.includes(HIDDEN)) return t;
-  const h = escape(HIDDEN);
-  return t
-    .replace(new RegExp(`${h}\\s*\\(\\s*${h}\\s*\\)`, 'g'), HIDDEN)
-    .replace(new RegExp(`${h}(?:\\s*(?:,|/|and|or|-|–)\\s*${h})+`, 'g'), 'the expected values')
-    .replace(/the expected values?\s*%/g, (m) => m.replace(/\s*%$/, ''))
-    // "expected 4970" → not "expected the expected value"
-    .replace(/\b(e)xpected:?\s+(?=the expected value)/gi, (_m, e: string) => (e === 'E' ? '\u0000' : ''))
-    .replace(/\u0000the/g, 'The');
+const LEVEL = /^((?:[-•*]\s+)?(?:(?:Full|Partial|Missing|Partly met|Met|Not met)\s*[:.]\s*)?)/i;
+const list = (xs: string[]) => (xs.length < 2 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+/**
+ * One clean sentence in place of a sentence that names an expected value (final audit P1): never a patched sentence
+ * like "instead of a the right clause" or "misses the 'the expected value' row".
+ */
+function cleanSentence(sentence: string): string {
+  const prefix = sentence.match(LEVEL)?.[1] ?? '';
+  const qs = [...new Set([...sentence.matchAll(/\bQ\d+\b/g)].map((m) => m[0]))];
+  const who = qs.length ? list(qs) : '';
+  if (/\b(miss(?:es|ing)?|drops?|dropped|omits?|omitted|lacks?|leaves? out|left out|excluded?|excludes)\b/i.test(sentence)) {
+    return `${prefix}${who || 'Your answer'} ${qs.length > 1 ? 'miss' : 'misses'} one or more expected rows; the exact rows open after the deadline.`;
+  }
+  if (/\b(instead of|should (?:be|return|show|give)|expected|differs?|different|wrong|incorrect|does(?:n't| not) match|mismatch|off by|rather than)\b/i.test(sentence)) {
+    return `${prefix}${who ? `${who}${qs.length > 1 ? "'" : "'s"} output` : 'One value'} ${qs.length > 1 ? 'differ' : 'differs'} from the expected result; the exact values open after the deadline.`;
+  }
+  return `${prefix}${who ? `${who}: the` : 'The'} exact expected values open after the deadline.`;
+}
+
+/**
+ * Hides expected values in one piece of text, sentence by sentence: a sentence that names one is replaced whole
+ * by a clean sentence; every other sentence (SQL keywords, the approach, the student's own numbers) stays as written.
+ * `_sql` is kept for callers; SQL text is no longer rewritten.
+ */
+export function hideAnswers(text: string, s: AnswerSecrets, _sql = false): string {
+  if (!text || (!s.numbers.length && !s.words.length)) return text;
+  return text
+    .split(/\n/)
+    .map((line) => {
+      const out: string[] = [];
+      for (const sentence of line.split(/(?<=[.!?])\s+(?=[A-Z0-9("'`•*-])/)) {
+        const next = leaks(sentence, s) ? cleanSentence(sentence) : sentence;
+        if (out[out.length - 1] !== next) out.push(next);
+      }
+      return out.join(' ');
+    })
+    .join('\n');
 }
 
 /** Keys that hold an expected answer: before the deadline they never reach a student, whatever object they sit in. */

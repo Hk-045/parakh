@@ -49,14 +49,18 @@ function units() {
     JSON.stringify(sec));
   const reason = 'Q2 shows 5350 instead of 3540 (3,540.00 in the reference), and Q4 should return North with 4970. Q1 is right at 111000.';
   const hidden = hideAnswers(reason, sec, true);
-  check('answer guard: "instead of 3540" → "instead of the expected value", in every number format',
-    !/3540|3,540|4970|North/.test(hidden) && hidden.includes('instead of the expected value') && hidden.includes('5350') && hidden.includes('111000') && hidden.includes('Q2') && hidden.includes('Q4'), hidden);
-  const fix = hideAnswers("Add WHERE o.order_date BETWEEN '2024-01-01' AND '2024-12-31' to Q2. Q1 uses GROUP BY r.region_name correctly.", sec, true);
-  check('answer guard: the exact SQL fix for a wrong question is hidden; a right one stays',
-    !fix.includes("BETWEEN '2024-01-01'") && fix.includes('the right clause (shown after the deadline) to Q2') && fix.includes('GROUP BY r.region_name'), fix);
-  check('answer guard: a currency sign goes with the hidden number ("₹4,970" → "the expected value")',
-    hideAnswers('Q4 shows ₹4,970 and Rs. 3540.', sec, true) === 'Q4 shows the expected value and the expected value.'.replace('the expected value and the expected value', 'the expected values'), hideAnswers('Q4 shows ₹4,970 and Rs. 3540.', sec, true));
-  check('answer guard: one phrase, never a stutter', hideAnswers('Expected 4970 (4,970.00).', sec, true) === 'The expected value.', hideAnswers('Expected 4970 (4,970.00).', sec, true));
+  const BROKEN = /\ba the\b|\bthe the\b|'the expected value'|the expected value|\ban? an?\b|\(shown after the deadline\)/i;
+  check('answer guard: a sentence naming an expected value is replaced whole; the rest stays as written',
+    !/3540|3,540|4970|North/.test(hidden) && hidden.includes("Q2 and Q4' output differ from the expected result; the exact values open after the deadline.") && hidden.endsWith('Q1 is right at 111000.') && !BROKEN.test(hidden), hidden);
+  const fixText = "Add WHERE o.order_date BETWEEN '2024-01-01' AND '2024-12-31' to Q2. Q1 uses GROUP BY r.region_name correctly.";
+  check('answer guard: approach and SQL keywords are never touched (no value in them)', hideAnswers(fixText, sec, true) === fixText, hideAnswers(fixText, sec, true));
+  const missRow = hideAnswers("Partial: Q4 misses the 'North' row because an INNER JOIN drops it. Use a LEFT JOIN.", sec, true);
+  check('answer guard: a missing row name → "misses one or more expected rows", level kept, approach sentence kept',
+    missRow === 'Partial: Q4 misses one or more expected rows; the exact rows open after the deadline. Use a LEFT JOIN.' && !BROKEN.test(missRow), missRow);
+  const cur = hideAnswers('Q4 shows ₹4,970 and Rs. 3540.', sec, true);
+  check('answer guard: currency formats are caught too', !/4,970|3540/.test(cur) && !BROKEN.test(cur), cur);
+  const twice = hideAnswers('Q4 should be 4970. Q4 should be 4,970.00 here.', sec, true);
+  check('answer guard: the same clean sentence is never repeated', twice === "Q4's output differs from the expected result; the exact values open after the deadline.", twice);
   check('answer guard: question numbers, years and small counts are never touched', hideAnswers('Q4 in 2024: 3 of 5 rows.', sec, true) === 'Q4 in 2024: 3 of 5 rows.');
 }
 
@@ -192,16 +196,16 @@ async function api() {
   const res = r1.json?.result;
   check('after release: the student gets the result', r1.status === 200 && !!res && res.criteria.length === rubric.length && res.total_after_penalty === ev.total_final);
   check('result: badge "Verified · 2 queries run", released by Prof. Neha Rao, not marked as reviewed', res?.badge_label === 'Verified · 2 queries run' && res.released_by_name === 'Prof. Neha Rao' && res.reviewed === false, `${res?.badge_label} ${res?.released_by_name}`);
-  check('result: Done well and Improve next come through', res?.strengths?.[0]?.startsWith('Clean joins') && res.improvements.length === 1 && res.improvements[0].includes('the expected value'));
+  check('result: Done well and Improve next come through', res?.strengths?.[0]?.startsWith('Clean joins') && res.improvements.length === 1 && res.improvements[0].includes('after the deadline'));
   check('result: Q1 ✓ / Q2 ✗ chips and the student\'s own output', res?.sql?.results?.[0]?.status === 'match' && res.sql.results[1].status === 'mismatch' && res.sql.results[1].got_preview?.rows?.[0]?.[0] === 'wrong');
-  check('before the deadline: the expected rows are hidden everywhere in the response (rows, reasons, feedback)', res?.sql?.expected_visible === false && res.sql.results[1].expected_preview === null && !r1.text.includes(SECRET) && res.criteria[0].reason.includes('the expected value'));
+  check('before the deadline: the expected rows are hidden everywhere in the response (rows, reasons, feedback)', res?.sql?.expected_visible === false && res.sql.results[1].expected_preview === null && !r1.text.includes(SECRET) && res.criteria[0].reason.includes('after the deadline'));
   // Audit P0-3: the WHOLE student JSON (evidence tooltips, chips, events included), not only the reasons.
   const ev1 = await call(st1, 'GET', `/submissions/${ids.harish}/events`);
   const all = r1.text + ev1.text;
   check('before the deadline: no expected value anywhere in the student JSON (result + events)',
-    !all.includes(SECRET) && !/4970|4,970/.test(all) && res.criteria[0].evidence[0].quote.includes('the expected value'), all.match(/.{40}(?:4970|4,970|SECRET).{20}/)?.[0] ?? '');
+    !all.includes(SECRET) && !/4970|4,970/.test(all) && res.criteria[0].evidence[0].quote.includes('after the deadline'), all.match(/.{40}(?:4970|4,970|SECRET).{20}/)?.[0] ?? '');
   check('redaction reads cleanly: no "₹the expected value", no doubled phrase',
-    !/₹\s?the expected|the expected value\s*\(the expected value|the expected value (?:and|,) the expected value/.test(all), res.criteria[0].evidence[0].quote);
+    !/₹\s?the expected|the expected value|\ba the\b|\bthe the\b|\(shown after the deadline\)/.test(all), res.criteria[0].evidence[0].quote);
   check('cohort average hidden with fewer than 5 released results', res?.cohort_average === null);
   check('no confidence or internal AI fields reach the student', !/"confidence"|ai_result|confidence_reasons|"flags"/.test(r1.text));
 

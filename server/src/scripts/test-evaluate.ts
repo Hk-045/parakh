@@ -218,6 +218,10 @@ CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER, order_da
   check('badge: verified only if a code engine ran', pp(ai()).badge === 'ai_read' && pp(ai(), { engineRan: true }).badge === 'verified');
   const dis = pp(ai({ criteria: [{ ...ai().criteria[0], marks: 4, evidence: [{ question: 'Q2' }] }, ai().criteria[1]] }), { questionStatus: { Q1: 'match', Q2: 'mismatch' } });
   check('full marks citing a mismatched question → low + "AI and code check disagree"', dis.criteria[0].confidence === 'low' && dis.flags.some((f) => f.type === 'ai_code_disagree') && !dis.auto_release_ok);
+  // Final audit P1: readability / structure / documentation are not results, so no false "disagree" there.
+  const readable = pp(ai({ criteria: [{ ...ai().criteria[0], marks: 2, evidence: [{ question: 'Q1' }] }, { ...ai().criteria[1], marks: 2, evidence: [{ question: 'Q2' }] }] }), { questionStatus: { Q1: 'mismatch', Q2: 'mismatch' } });
+  check('full marks on Readability citing a wrong query → no "AI and code check disagree", confidence not low',
+    !readable.flags.some((f) => f.type === 'ai_code_disagree') && readable.criteria[1].confidence !== 'low', JSON.stringify(readable.flags));
   const fine = pp(ai({ criteria: [{ ...ai().criteria[0], marks: 3, evidence: [{ question: 'Q2' }] }, ai().criteria[1]] }), { questionStatus: { Q2: 'mismatch' } });
   check('partial marks on a mismatched question → no disagreement', !fine.flags.length && fine.criteria[0].confidence === 'high');
   const depFlag = ai({ flags: [{ type: 'incomplete', detail: 'No deployed URL was supplied.' }] });

@@ -190,6 +190,14 @@ export const CHECK_FAMILIES: Record<string, { words: RegExp; categories: Categor
 };
 
 /** The check ids a criterion is about (name first, description only when the name names no check topic). */
+/** A criterion that judges results (output, values, formulas, charts, logic), not how the work reads: readability,
+ *  structure and documentation may rightly get full marks for a query whose output is wrong (final audit P1). */
+export function judgesResults(r: { name: string; description?: string; category?: string | null }): boolean {
+  if (/readab|structure|document|comment|naming|style|README/i.test(r.name)) return false;
+  const cat = categoryFor(r.name, r.description ?? '', r.category);
+  return cat !== 'documentation' && cat !== 'code_quality';
+}
+
 export function criterionFamilies(r: { name: string; description?: string; category?: string | null }): string[] {
   const cat = categoryFor(r.name, r.description ?? '', r.category);
   const fits = (text: string) =>
@@ -437,8 +445,9 @@ export function postprocess(input: PostprocessInput): StoredResult {
       notes.push('no valid evidence');
       confidence = 'low';
     }
-    // Full marks while citing a question the code check found wrong: the AI and the code disagree.
-    const wrong = kept.flatMap((e) => failedFor(e, qs, input.failedRefs ?? {}));
+    // Full marks while citing a question the code check found wrong: the AI and the code disagree. Only for criteria that
+    // judge results (final audit P1): readability, structure or documentation may rightly get full marks for a wrong query.
+    const wrong = judgesResults(r) ? kept.flatMap((e) => failedFor(e, qs, input.failedRefs ?? {})) : [];
     if (marks === r.max_marks && wrong.length) {
       const list = [...new Set(wrong.map((w) => w.ref))].join(', ');
       notes.push(`full marks, but the code check found ${list} wrong`);

@@ -94,6 +94,8 @@ interface PairRow {
   student_id: string;
   student_name: string;
   submission_id: string | null;
+  /** The cohort the submission was made in (one student can reach one assignment through two cohorts) */
+  sub_cohort_id: string | null;
   status: string | null;
   is_late: boolean | null;
   submitted_at: string | null;
@@ -108,7 +110,7 @@ async function pairRows(cohortIds: string[], range: Range | null): Promise<PairR
   const { rows } = await pool.query<PairRow>(
     `select a.id as assignment_id, a.title, a.total_marks::float as total_marks, a.deadline, a.published_at, ac.cohort_id,
             cs.student_id, p.name as student_name,
-            s.id as submission_id, s.status, s.is_late, s.submitted_at,
+            s.id as submission_id, s.cohort_id as sub_cohort_id, s.status, s.is_late, s.submitted_at,
             case when s.status = 'released' then e.total_final::float end as total_final,
             case when s.status = 'released' then e.released_at end as released_at,
             case when s.status <> 'released' then e.release_at end as release_at
@@ -123,6 +125,21 @@ async function pairRows(cohortIds: string[], range: Range | null): Promise<PairR
     [cohortIds, range?.from ?? null, range?.to ?? null],
   );
   return rows;
+}
+
+/**
+ * One row per student's piece of work. An assignment given to two cohorts a student is in yields two
+ * pair rows for the same submission; org-level counts, averages and lists count it once (the row of the
+ * cohort it was submitted in). Per-cohort views filter by cohort first, so they keep their own row.
+ */
+export function uniqueWork<T extends { assignment_id: string; student_id: string; cohort_id: string; sub_cohort_id: string | null }>(rows: T[]): T[] {
+  const by = new Map<string, T>();
+  for (const r of rows) {
+    const k = `${r.assignment_id}|${r.student_id}`;
+    const had = by.get(k);
+    if (!had || (r.sub_cohort_id && r.cohort_id === r.sub_cohort_id && had.cohort_id !== had.sub_cohort_id)) by.set(k, r);
+  }
+  return [...by.values()];
 }
 
 const isDue = (r: PairRow, now: Date) => new Date(r.deadline) < now;
@@ -219,7 +236,8 @@ export interface Kpis {
   concerns_changed: number;
 }
 
-function kpisFrom(rows: PairRow[], concerns: ConcernRow[], now: Date): Kpis {
+function kpisFrom(all: PairRow[], concerns: ConcernRow[], now: Date): Kpis {
+  const rows = uniqueWork(all);
   const due = rows.filter((r) => isDue(r, now));
   const released = rows.filter(isReleased);
   const late = rows.filter((r) => r.submission_id && r.is_late).length;
@@ -350,7 +368,7 @@ export const BUCKETS = [
   { label: '85–100', min: 85, max: 100.0001 },
 ];
 export function distribution(rows: PairRow[]) {
-  const scores = rows.filter(isReleased).map(scorePct);
+  const scores = uniqueWork(rows).filter(isReleased).map(scorePct);
   return { total: scores.length, buckets: BUCKETS.map((b) => ({ label: b.label, count: scores.filter((s) => s >= b.min && s < b.max).length })) };
 }
 
@@ -520,7 +538,7 @@ export async function headList(cohortIds: string[], days: number, kind: ListKind
     late_missing: (r) => (!!r.submission_id && !!r.is_late) || isMissing(r, now),
     released: isReleased,
   };
-  return rows.filter(pick[kind]).map((r) => ({
+  return uniqueWork(rows).filter(pick[kind]).map((r) => ({
     key: `${r.assignment_id}|${r.student_id}`,
     student: r.student_name,
     cohort: cname.get(r.cohort_id) ?? '',

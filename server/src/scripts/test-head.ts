@@ -41,6 +41,15 @@ function rules() {
   check('status rule: only an average (no deadline passed yet) still rates', A.cohortStatus(65, null) === 'watch');
   check('status rule text says the numbers', /60%/.test(A.STATUS_RULE_TEXT) && /75%/.test(A.STATUS_RULE_TEXT));
 
+  {
+    // P0-2: one submission reached through two cohorts (FSD + GenAI) counts once at org level.
+    const base = { assignment_id: 'a1', student_id: 's1', title: 'RAG', total_marks: 10, deadline: '2020-01-01', published_at: '2020-01-01', student_name: 'Arman', submission_id: 'sub1', status: 'released', is_late: false, submitted_at: null, total_final: 9.3, released_at: null, release_at: null };
+    const rows = [{ ...base, cohort_id: 'fsd', sub_cohort_id: 'genai' }, { ...base, cohort_id: 'genai', sub_cohort_id: 'genai' }, { ...base, student_id: 's2', submission_id: 'sub2', cohort_id: 'fsd', sub_cohort_id: 'fsd', total_final: 7 }];
+    const u = A.uniqueWork(rows);
+    check('org dedupe: a two-cohort submission counts once, in the cohort it was submitted in', u.length === 2 && u.find((r) => r.student_id === 's1')?.cohort_id === 'genai', JSON.stringify(u.map((r) => r.cohort_id)));
+    const d = A.distribution(rows as never);
+    check('org dedupe: distribution counts 2 results, not 3', d.total === 2, String(d.total));
+  }
   check('at-risk: 2 missing → "2 missing"', JSON.stringify(A.atRiskReasons(2, [])) === '["2 missing"]');
   check('at-risk: 1 missing → not at risk', A.atRiskReasons(1, [90]).length === 0);
   check('at-risk: last 3 results 35/40/50 → "Avg 42%"', JSON.stringify(A.atRiskReasons(0, [35, 40, 50, 95])) === '["Avg 42%"]');

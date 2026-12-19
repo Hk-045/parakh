@@ -23,8 +23,10 @@ export default function FacultyHome() {
 
   // Active = drafts and published assignments that are still open, nearest deadline first.
   const active = (list.data ?? []).filter((a) => a.status === 'draft' || !a.deadline || new Date(a.deadline).getTime() > Date.now()).slice(0, 6)
+  const waitingCount = (list.data ?? []).filter((a) => a.status === 'published').reduce((n, a) => n + (a.to_review ?? 0), 0)
+  // One primary action per page: "Start reviewing" when work is waiting, otherwise "Create assignment".
   const create = (
-    <Button onClick={() => navigate('/faculty/assignments/new')}>
+    <Button variant={waitingCount ? 'outline' : 'default'} onClick={() => navigate('/faculty/assignments/new')}>
       <Plus className="size-4" /> Create assignment
     </Button>
   )
@@ -79,13 +81,22 @@ function ToReview({ rows }: { rows: AssignmentListItem[] }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <StatCard
-          label="To review"
-          value={count}
-          hint={count ? `${attention} flagged, low confidence or manual · ${waiting.length} ${waiting.length === 1 ? 'assignment' : 'assignments'}` : 'Nothing is waiting for you'}
-          to={first ? `/faculty/review/${first.id}` : undefined}
-          action={first ? 'Start reviewing' : undefined}
-        />
+        <section className="flex flex-col justify-between gap-4 rounded-xl border bg-card px-[18px] py-4 sm:col-span-2 sm:flex-row sm:items-center">
+          <div className="flex flex-col gap-1">
+            <span className="text-[13px] font-medium text-muted-foreground">To review</span>
+            <span className="text-[26px] leading-8 font-semibold tabular-nums">{count}</span>
+            <span className="text-meta">
+              {count
+                ? `${attention ? `${attention} need a closer look · ` : ''}${waiting.length} ${waiting.length === 1 ? 'assignment' : 'assignments'}`
+                : 'Nothing is waiting for you'}
+            </span>
+          </div>
+          {first && (
+            <Button asChild size="lg" className="h-11 px-6 text-[15px]">
+              <Link to={`/faculty/review/${first.id}`}>Start reviewing ({count})</Link>
+            </Button>
+          )}
+        </section>
         <Concerns />
       </div>
       {waiting.length > 0 && (

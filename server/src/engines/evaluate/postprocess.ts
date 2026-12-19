@@ -190,6 +190,14 @@ export const CHECK_FAMILIES: Record<string, { words: RegExp; categories: Categor
 };
 
 /** The check ids a criterion is about (name first, description only when the name names no check topic). */
+/** The AI's note without the label it sometimes repeats ("Partially matches the task: Partially matches ..."). */
+export const unprefixed = (note: string, label: string) => {
+  let n = (note ?? '').trim();
+  const re = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[:.\\-–]\\s*`, 'i');
+  while (re.test(n)) n = n.replace(re, '');
+  return n;
+};
+
 /** A criterion that judges results (output, values, formulas, charts, logic), not how the work reads: readability,
  *  structure and documentation may rightly get full marks for a query whose output is wrong (final audit P1). */
 export function judgesResults(r: { name: string; description?: string; category?: string | null }): boolean {
@@ -529,9 +537,9 @@ export function postprocess(input: PostprocessInput): StoredResult {
   if (offTopic) {
     confidence = 'low';
     confidenceReasons.push("the work doesn't match the assignment");
-    flags.push({ type: 'off_topic', detail: `Off-topic submission: ${note || "the work doesn't match the assignment"}`, source: 'code' });
+    flags.push({ type: 'off_topic', detail: `Off-topic submission: ${unprefixed(note, 'Off-topic submission') || "the work doesn't match the assignment"}`, source: 'code' });
   } else if (ai.relevance === 'partial') {
-    flags.push({ type: 'partial_match', detail: `Partially matches the task: ${note || 'parts of the work belong to a different task'}`, source: 'code' });
+    flags.push({ type: 'partial_match', detail: `Partially matches the task: ${unprefixed(note, 'Partially matches the task') || 'parts of the work belong to a different task'}`, source: 'code' });
   }
   if (input.fallbackUsed) {
     confidence = 'low';

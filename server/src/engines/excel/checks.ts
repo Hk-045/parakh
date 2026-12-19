@@ -205,14 +205,18 @@ export async function checkWorkbook(buf: Buffer, valueChecks: ValueCheckInput[])
         .map((c) => ({ c, score: cover([c]) }))
         .filter((x) => x.score >= minScore)
         .sort((a, b) => b.score - a.score);
-      for (const { c: label } of labelled) {
-        const row = rowOf(label.ref);
-        const col = colOf(label.ref);
-        const next = answerCells
+      // A row label (answer to its right) beats a column header (answer below it): "Average tenure (all employees) | 1.4"
+      // is the answer, the first cell under an "Avg tenure" column header is one department's value.
+      const near = (label: Cell, right: boolean) =>
+        answerCells
           .filter((c) => c !== label && c.sheet === label.sheet && answerable(c) && cover([c]) < 0.6 &&
-            ((rowOf(c.ref) === row && colOf(c.ref) > col && colOf(c.ref) <= col + 3) || (colOf(c.ref) === col && rowOf(c.ref) === row + 1)))
-          .sort((a, b) => rowOf(a.ref) - rowOf(b.ref) || colOf(a.ref) - colOf(b.ref))[0];
-        if (next) return { cell: next, why: `next to "${label.value}"` };
+            (right ? rowOf(c.ref) === rowOf(label.ref) && colOf(c.ref) > colOf(label.ref) && colOf(c.ref) <= colOf(label.ref) + 3 : colOf(c.ref) === colOf(label.ref) && rowOf(c.ref) === rowOf(label.ref) + 1))
+          .sort((a, b) => colOf(a.ref) - colOf(b.ref))[0];
+      for (const right of [true, false]) {
+        for (const { c: label } of labelled) {
+          const next = near(label, right);
+          if (next) return { cell: next, why: `next to "${label.value}"` };
+        }
       }
       return null;
     };

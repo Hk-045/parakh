@@ -37,6 +37,8 @@ export interface Template {
   samples?: { good: SampleAnswer; mistakes: SampleAnswer; screenshot?: SampleAnswer };
   /** File in samples/ that students download as the assignment's data */
   dataset?: string;
+  /** Used by the golden evaluation suite only; not offered in the editor's template picker. */
+  hidden?: boolean;
 }
 
 const lv = (full: number, partial: number, fullText: string, partialText: string) => [
@@ -495,6 +497,90 @@ export const TEMPLATES: Template[] = [
     samples: {
       good: { file: 'code/llm-summariser-good.zip' },
       mistakes: { file: 'code/llm-summariser-with-secrets.zip' },
+    },
+  },
+  // --- Golden-only templates (final audit): not offered in the picker.
+  {
+    id: 'sql-course-platform',
+    name: 'SQL: course platform (golden)',
+    summary: 'DA · 5 queries · verified · 10 marks',
+    hidden: true,
+    draft: {
+      title: 'Course platform enrollments',
+      domain: 'DA',
+      submission_type: 'sql',
+      total_marks: 10,
+      problem_statement:
+        'You are an analyst at an online course platform. The database has three tables: courses, students and enrollments. ' +
+        'Write one query for each question. Each query must run on its own and return exactly the columns asked for. Write queries in SQLite syntax.',
+      type_notes:
+        'Tables: courses(course_id INTEGER, title TEXT, category TEXT, price INTEGER) with 6 rows; students(student_id INTEGER, name TEXT, city TEXT, joined_on TEXT) with 10 rows; ' +
+        'enrollments(enrollment_id INTEGER, student_id INTEGER, course_id INTEGER, enrolled_on TEXT, completed INTEGER 0 or 1) with 21 rows. Dates are ISO text (YYYY-MM-DD).',
+      grader_notes:
+        'Q1: LEFT JOIN so Machine Learning Basics (no enrollments) stays with 0; count e.enrollment_id, not *.\n' +
+        'Q2: 100.0 * SUM(completed) / COUNT(*), ROUND(..., 1); integer division gives 66 instead of 66.7.\n' +
+        'Q4: strftime(\'%Y-%m\', enrolled_on) for the month, 2025 only.\n' +
+        'Q5: LEFT JOIN + HAVING COUNT(e.enrollment_id) < 3 keeps the course with 0 enrollments.',
+      questions: [
+        { prompt: 'List every course in the catalogue with its number of enrollments (title, enrollment_count).', reference_query: "SELECT c.title, COUNT(e.enrollment_id) AS enrollment_count\nFROM courses c\nLEFT JOIN enrollments e ON e.course_id = c.course_id\nGROUP BY c.course_id, c.title;", order_matters: false },
+        { prompt: 'For each course that has enrollments, show the completion rate as a percentage with 1 decimal place (title, completion_pct).', reference_query: "SELECT c.title, ROUND(100.0 * SUM(e.completed) / COUNT(*), 1) AS completion_pct\nFROM courses c\nJOIN enrollments e ON e.course_id = c.course_id\nGROUP BY c.course_id, c.title;", order_matters: false },
+        { prompt: 'Show how many students joined from each city (city, student_count), most first; ties in city order.', reference_query: "SELECT city, COUNT(*) AS student_count\nFROM students\nGROUP BY city\nORDER BY student_count DESC, city;", order_matters: true },
+        { prompt: 'Count enrollments per month in 2025 (month as YYYY-MM, enrollments), in month order.', reference_query: "SELECT strftime('%Y-%m', enrolled_on) AS month, COUNT(*) AS enrollments\nFROM enrollments\nWHERE enrolled_on >= '2025-01-01' AND enrolled_on < '2026-01-01'\nGROUP BY month\nORDER BY month;", order_matters: true },
+        { prompt: 'List the courses in the catalogue with fewer than 3 enrollments (title, enrollment_count).', reference_query: "SELECT c.title, COUNT(e.enrollment_id) AS enrollment_count\nFROM courses c\nLEFT JOIN enrollments e ON e.course_id = c.course_id\nGROUP BY c.course_id, c.title\nHAVING COUNT(e.enrollment_id) < 3;", order_matters: false },
+      ],
+      rubric: [
+        { name: 'Correct results', category: 'correctness', description: 'Output only: how many of your answers give the right result (we run them to check), 1 mark each.', max_marks: 5,
+          levels: [{ label: 'Full', description: 'All 5 answers give the right result.', marks: 5 }, { label: 'Partial', description: 'Some answers give the right result.', marks: 2.5 }, { label: 'Missing', description: 'No answer gives the right result.', marks: 0 }] },
+        { name: 'Joins and filters', category: 'correctness', description: 'Method only: joins keep every row the question asks about, and filters pick the right rows and dates.', max_marks: 2, levels: lv(2, 1, 'Every join and filter is right.', 'One join or filter is wrong.') },
+        { name: 'Aggregation', category: 'correctness', description: 'Method only: counts, sums and percentages are computed the right way and rounded as asked.', max_marks: 2, levels: lv(2, 1, 'Every aggregate is right.', 'One aggregate is wrong.') },
+        { name: 'Readability', category: 'code_quality', description: 'Clear aliases, one clause per line, a short comment per query.', max_marks: 1, levels: lv(1, 0.5, 'Easy to read.', 'Hard to follow in places.') },
+      ],
+      sql_schema: "CREATE TABLE courses (\n  course_id INTEGER PRIMARY KEY,\n  title TEXT NOT NULL,\n  category TEXT NOT NULL,\n  price INTEGER NOT NULL\n);\n\nCREATE TABLE students (\n  student_id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL,\n  city TEXT NOT NULL,\n  joined_on TEXT NOT NULL\n);\n\nCREATE TABLE enrollments (\n  enrollment_id INTEGER PRIMARY KEY,\n  student_id INTEGER NOT NULL REFERENCES students(student_id),\n  course_id INTEGER NOT NULL REFERENCES courses(course_id),\n  enrolled_on TEXT NOT NULL,\n  completed INTEGER NOT NULL\n);",
+      sql_seed: "INSERT INTO courses VALUES\n  (1, 'SQL Foundations', 'Data', 1999),\n  (2, 'Excel for Analysts', 'Data', 1499),\n  (3, 'Python Basics', 'Programming', 2499),\n  (4, 'Power BI Dashboards', 'Data', 2999),\n  (5, 'Statistics Primer', 'Maths', 1799),\n  (6, 'Machine Learning Basics', 'AI', 3999);\n\nINSERT INTO students VALUES\n  (1, 'Aditi Rao', 'Pune', '2024-07-02'),\n  (2, 'Rahul Verma', 'Delhi', '2024-08-15'),\n  (3, 'Sana Khan', 'Mumbai', '2024-09-01'),\n  (4, 'Vikram Iyer', 'Chennai', '2024-09-20'),\n  (5, 'Neha Joshi', 'Pune', '2024-10-05'),\n  (6, 'Arjun Mehta', 'Delhi', '2024-11-11'),\n  (7, 'Pooja Nair', 'Kochi', '2024-12-01'),\n  (8, 'Karan Singh', 'Delhi', '2025-01-08'),\n  (9, 'Meera Das', 'Kolkata', '2025-01-19'),\n  (10, 'Rohit Patil', 'Pune', '2025-02-03');\n\nINSERT INTO enrollments VALUES\n  (1, 1, 1, '2024-11-04', 1),\n  (2, 2, 1, '2024-11-20', 1),\n  (3, 3, 1, '2025-01-10', 0),\n  (4, 4, 1, '2025-02-02', 1),\n  (5, 5, 1, '2025-03-14', 0),\n  (6, 6, 1, '2025-03-28', 1),\n  (7, 1, 2, '2024-12-02', 1),\n  (8, 7, 2, '2025-01-15', 0),\n  (9, 8, 2, '2025-02-11', 1),\n  (10, 2, 3, '2024-12-18', 1),\n  (11, 3, 3, '2025-01-22', 1),\n  (12, 9, 3, '2025-02-05', 0),\n  (13, 10, 3, '2025-03-02', 1),\n  (14, 5, 3, '2025-03-19', 0),\n  (15, 6, 3, '2025-04-07', 1),\n  (16, 4, 3, '2025-04-21', 1),\n  (17, 7, 4, '2025-02-14', 1),\n  (18, 8, 4, '2025-03-09', 0),\n  (19, 9, 5, '2025-01-27', 1),\n  (20, 10, 5, '2025-03-30', 0),\n  (21, 1, 5, '2025-04-12', 0);",
+    },
+    samples: {
+      good: { sql_answers: ["SELECT c.title, COUNT(e.enrollment_id) AS enrollment_count\nFROM courses c\nLEFT JOIN enrollments e ON e.course_id = c.course_id\nGROUP BY c.course_id, c.title;", "SELECT c.title, ROUND(100.0 * SUM(e.completed) / COUNT(*), 1) AS completion_pct\nFROM courses c\nJOIN enrollments e ON e.course_id = c.course_id\nGROUP BY c.course_id, c.title;", "SELECT city, COUNT(*) AS student_count\nFROM students\nGROUP BY city\nORDER BY student_count DESC, city;", "SELECT strftime('%Y-%m', enrolled_on) AS month, COUNT(*) AS enrollments\nFROM enrollments\nWHERE enrolled_on >= '2025-01-01' AND enrolled_on < '2026-01-01'\nGROUP BY month\nORDER BY month;", "SELECT c.title, COUNT(e.enrollment_id) AS enrollment_count\nFROM courses c\nLEFT JOIN enrollments e ON e.course_id = c.course_id\nGROUP BY c.course_id, c.title\nHAVING COUNT(e.enrollment_id) < 3;"] },
+      mistakes: { sql_answers: ["-- Q1: enrollments per course\nSELECT c.title, COUNT(*) AS enrollment_count\nFROM courses c\nJOIN enrollments e ON e.course_id = c.course_id\nGROUP BY c.course_id, c.title;", "-- Q2: completion rate per course\nSELECT c.title, SUM(e.completed) * 100 / COUNT(*) AS completion_pct\nFROM courses c\nJOIN enrollments e ON e.course_id = c.course_id\nGROUP BY c.course_id, c.title;", "-- Q3: students per city\nSELECT city, COUNT(*) AS student_count\nFROM students\nGROUP BY city\nORDER BY student_count DESC, city;", "-- Q4: enrollments per month in 2025\nSELECT strftime('%Y-%m', enrolled_on) AS month, COUNT(*) AS enrollments\nFROM enrollments\nWHERE strftime('%Y', enrolled_on) = '2025'\nGROUP BY month\nORDER BY month;", "-- Q5: courses with fewer than 3 enrollments\nSELECT c.title, COUNT(*) AS enrollment_count\nFROM courses c\nJOIN enrollments e ON e.course_id = c.course_id\nGROUP BY c.course_id, c.title\nHAVING COUNT(*) < 3;"] },
+    },
+  },
+  {
+    id: 'excel-hr-attrition',
+    name: 'Excel: HR attrition (golden)',
+    summary: 'DA · .xlsx · verified · 10 marks',
+    hidden: true,
+    draft: {
+      title: 'HR attrition summary in Excel',
+      domain: 'DA',
+      submission_type: 'excel',
+      total_marks: 10,
+      problem_statement:
+        'Download hr_attrition.xlsx (30 employees of a software services firm) and build a Summary sheet with formulas that point at the Data sheet. ' +
+        'Answer the questions below on the Summary sheet and upload the workbook.',
+      type_notes: 'Data sheet columns: employee_id, department (Sales, IT, HR, Ops), tenure_years, left_company (Yes/No), monthly_salary. Put every answer on a sheet named Summary, next to a clear label.',
+      grader_notes: 'Per-department average tenure needs AVERAGEIFS with the department as a criterion; a formula without it shows the overall average (1.4) for every department. Attrition per department = leavers / headcount.',
+      questions: [
+        { prompt: 'Count the employees (headcount) and the leavers in each department.', reference_query: '', order_matters: false },
+        { prompt: 'What is the average tenure of all employees in years, rounded to 1 decimal place?', reference_query: '', order_matters: false },
+        { prompt: 'Find the average tenure of each department in years, rounded to 1 decimal place.', reference_query: '', order_matters: false },
+        { prompt: 'Write one insight about attrition on the Summary sheet, with the number that supports it.', reference_query: '', order_matters: false },
+      ],
+      rubric: [
+        { name: 'Headcount and leavers', category: 'correctness', description: 'Headcount and leavers per department are right and use formulas.', max_marks: 3, levels: lv(3, 1.5, 'All counts right.', 'Some counts wrong or typed.') },
+        { name: 'Average tenure', category: 'correctness', description: 'The overall and per-department average tenure are right and rounded to 1 decimal.', max_marks: 3, levels: lv(3, 1.5, 'Overall and per-department averages right.', 'Some averages wrong.') },
+        { name: 'Formulas', category: 'correctness', description: 'Every answer is a formula that points at the data; no typed numbers.', max_marks: 2, levels: lv(2, 1, 'Every answer is a formula.', 'Some answers typed in.') },
+        { name: 'Insight', category: 'insights', description: 'One clear insight about attrition, backed by a number that matches the data.', max_marks: 2, levels: lv(2, 1, 'Clear insight with the right number.', 'Vague, or the number is wrong.') },
+      ],
+      sql_schema: '',
+      sql_seed: '',
+      value_checks: [
+        { label: 'IT headcount', expected: '10', tolerance: 0, question: 'Q1' },
+        { label: 'Average tenure', expected: '1.4', tolerance: 0.05, question: 'Q2' },
+      ],
+    },
+    dataset: 'hr_attrition.xlsx',
+    samples: {
+      good: { file: 'excel-hr-attrition-mistakes.xlsx' },
+      mistakes: { file: 'excel-hr-attrition-mistakes.xlsx' },
     },
   },
 ];

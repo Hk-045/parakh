@@ -210,7 +210,7 @@ const NO_DATASET = 'No dataset attached:';
 // ---------------------------------------------------------------------------
 facultyRouter.get('/faculty/templates', (_req, res) => {
   res.json(
-    TEMPLATES.map((t) => ({
+    TEMPLATES.filter((t) => !t.hidden).map((t) => ({
       id: t.id,
       name: t.name,
       summary: t.summary,
@@ -277,7 +277,7 @@ facultyRouter.post('/faculty/assignments/drafts', async (req, res) => {
   const body = parse(createInput, req.body);
   if (body.source === 'template') {
     const t = findTemplate(body.template_id);
-    if (!t) throw new HttpError(400, 'That template does not exist.');
+    if (!t || t.hidden) throw new HttpError(400, 'That template does not exist.');
     const draft: DraftDoc = { ...structuredClone(t.draft), origin: { source: 'template', template_id: t.id } };
     if (t.dataset) draft.dataset = await templateDataset(t.dataset);
     const { id } = await insertDraft(req, draft, 'template');

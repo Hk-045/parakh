@@ -141,6 +141,9 @@ function unitChecks() {
     { criterion_id: 'c2', marks: 2, max_marks: 2, reason: 'README is clear.', evidence: [{ file: 'src/app.js', line_start: 1, line_end: 5 }], confidence: 'high' },
   ] }));
   check('off_topic with marks on generic criteria → total 0 (not 4)', generic.total === 0 && generic.ai_total_reported === 5, String(generic.total));
+  const twicePrefix = pp(ai({ relevance: 'partial' as const, relevance_note: 'Partially matches the task: Notes app; only some todo features.' }));
+  const pd = twicePrefix.flags.find((f) => f.type === 'partial_match')?.detail ?? '';
+  check('flag prefix shown once even when the AI repeats it', pd === 'Partially matches the task: Notes app; only some todo features.', pd);
   const part = pp(ai({ relevance: 'partial' as const, relevance_note: 'Notes app; only some todo features.' }));
   check('partial → normal marks, "Partially matches the task" flag, confidence medium (not low), no auto-release',
     part.total === 5 && part.flags.some((f) => f.type === 'partial_match' && /^Partially matches the task/.test(f.detail)) && part.confidence === 'medium' && !part.auto_release_ok, part.confidence);

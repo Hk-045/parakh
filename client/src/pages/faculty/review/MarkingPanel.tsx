@@ -287,7 +287,17 @@ export default function MarkingPanel({
         <ul className="flex flex-col gap-1 rounded-lg bg-status-warning-bg px-3 py-2.5 text-[13px] text-status-warning-fg">
           {otherFlags.map((f, i) => (
             <li key={i}>
-              <span className="font-semibold">{FLAG_LABEL[f.type] ?? f.type}:</span> {f.detail}
+              {/* The detail often starts with the label already: show it once. */}
+              {f.detail.toLowerCase().startsWith((FLAG_LABEL[f.type] ?? f.type).toLowerCase()) ? (
+                <>
+                  <span className="font-semibold">{f.detail.slice(0, (FLAG_LABEL[f.type] ?? f.type).length)}</span>
+                  {f.detail.slice((FLAG_LABEL[f.type] ?? f.type).length)}
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold">{FLAG_LABEL[f.type] ?? f.type}:</span> {f.detail}
+                </>
+              )}
             </li>
           ))}
         </ul>

@@ -162,7 +162,51 @@ export function findRoutes(files: SrcFile[]): Route[] {
       }
     });
   }
-  return out;
+  return withMounts(files, out);
+}
+
+/** Path of a module relative to the importing file ("server/index.js" + "./routes/todos" -> "server/routes/todos"). */
+function resolveModule(from: string, spec: string): string | null {
+  if (!spec.startsWith('.')) return null;
+  const parts = from.split('/').slice(0, -1);
+  for (const seg of spec.split('/')) {
+    if (seg === '.' || seg === '') continue;
+    if (seg === '..') parts.pop();
+    else parts.push(seg);
+  }
+  return parts.join('/').replace(/\.(?:[cm]?[jt]s)$/, '').replace(/\/index$/, '');
+}
+const stemOf = (path: string) => path.replace(/\.(?:[cm]?[jt]s)$/, '').replace(/\/index$/, '');
+
+/**
+ * Express routers mounted with app.use('/api/todos', todosRouter): their routes get the mount prefix, so the list
+ * reads "GET /api/todos" and "PATCH /api/todos/:id", not "GET /" and "PATCH /:id" (final audit P3). One level deep.
+ */
+function withMounts(files: SrcFile[], routes: Route[]): Route[] {
+  const mounts = new Map<string, string>(); // module stem -> prefix
+  for (const f of files.filter(isServer)) {
+    const vars = new Map<string, string>();
+    for (const t of f.lines) {
+      const imp = t.match(/(?:const|let|var)\s+(\w+)\s*=\s*require\(\s*['"]([^'"]+)['"]\s*\)/) ?? t.match(/^\s*import\s+(\w+)\s+from\s+['"]([^'"]+)['"]/);
+      if (imp) {
+        const m = resolveModule(f.path, imp[2]);
+        if (m) vars.set(imp[1], m);
+      }
+    }
+    for (const t of f.lines) {
+      const use = t.match(/\b\w+\.use\(\s*['"`](\/[^'"`]*)['"`]\s*,\s*(?:[\w.]+\s*,\s*)*(?:require\(\s*['"]([^'"]+)['"]\s*\)|(\w+))\s*\)/);
+      if (!use) continue;
+      const mod = use[2] ? resolveModule(f.path, use[2]) : vars.get(use[3]);
+      if (mod) mounts.set(mod, use[1].replace(/\/+$/, ''));
+    }
+  }
+  if (!mounts.size) return routes;
+  return routes.map((r) => {
+    const prefix = mounts.get(stemOf(r.file));
+    if (prefix === undefined) return r;
+    const path = r.path === '/' || r.path === '' ? prefix || '/' : `${prefix}${r.path.startsWith('/') ? '' : '/'}${r.path}`;
+    return { ...r, path };
+  });
 }
 
 const NOT_CRUD = /^(login|logout|register|signup|signin|sign-up|sign-in|auth|me|refresh|token|health|healthz|ping|status|chat|ask|query|upload|ingest|search|stats|metrics|webhook|callback|docs|openapi\.json|index)$/i;
@@ -664,13 +708,16 @@ export function checkRepo(input: {
   const sklearnFiles = files.filter((f) => /\.py$/.test(f.path) && f.lines.some((l) => /\bsklearn\b|train_test_split/.test(l)));
   const ds = input.domain === 'DS' || sklearnFiles.length > 0;
   const fsd = input.domain === 'FSD' || genai || routes.length > 0 || !ds;
+  // Final audit P2: a GenAI project is judged as a GenAI app: no client/server, CRUD or login checks
+  // (an FSD assignment that uses an LLM still gets them).
+  const genaiOnly = genai && input.domain !== 'FSD';
   const project = detectProject(files, routes, input.clientServerSplit);
   const isApp = project.kind === 'web';
   const checks: StaticCheck[] = [];
   const domains: StaticReport['domains'] = [];
   if (fsd) {
-    domains.push('fsd');
-    checks.push({
+    if (!genaiOnly) domains.push('fsd');
+    if (!genaiOnly) checks.push({
       id: 'structure',
       group: 'structure',
       label: 'Structure',
@@ -702,7 +749,9 @@ export function checkRepo(input: {
         : { id: 'routes', group: 'api', label: 'Routes', status: 'warn', detail: 'no Express, FastAPI or Flask routes found', refs: [], missing: true, topics: ['route', 'api', 'endpoint', 'rest', 'backend'] },
     );
     void lines;
-    if (isApp) {
+    if (genaiOnly) {
+      // Routes stay (they show how the app is called); CRUD and Auth are not part of a GenAI task.
+    } else if (isApp) {
       checks.push(crudCheck(routes));
       checks.push(...authChecks(files, routes, input.domain === 'FSD'));
     } else {

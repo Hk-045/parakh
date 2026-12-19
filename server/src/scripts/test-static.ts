@@ -106,6 +106,13 @@ function repoUnits() {
   check('routes: FastAPI @app.get/@app.post decorators', fast.map((r) => `${r.method} ${r.path}:${r.line}`).join(',') === 'GET /items:4,POST /items:8,GET /health:12', fast.map((r) => `${r.method} ${r.path}:${r.line}`).join(','));
   const flask = findRoutes([f('app.py', `@app.route("/notes", methods=["GET", "POST"])\ndef notes(): pass\n@bp.route("/notes/<int:id>", methods=['DELETE'])\ndef rm(id): pass`)]);
   check('routes: Flask @app.route with methods', flask.map((r) => r.method).join(',') === 'GET,POST,DELETE', flask.map((r) => `${r.method} ${r.path}`).join(','));
+  const mounted = findRoutes([
+    f('server/index.js', `const express = require('express');\nconst todos = require('./routes/todos');\nconst app = express();\napp.use('/api/todos', auth, todos);\napp.use('/api/users', require('./routes/users.js'));`),
+    f('server/routes/todos.js', `const router = require('express').Router();\nrouter.get('/', list);\nrouter.patch('/:id', update);\nmodule.exports = router;`),
+    f('server/routes/users.js', `const router = require('express').Router();\nrouter.post('/', create);\nmodule.exports = router;`),
+  ]);
+  check('routes: app.use mounts give full paths (GET /api/todos, PATCH /api/todos/:id)',
+    mounted.map((r) => `${r.method} ${r.path}`).join(',') === 'GET /api/todos,PATCH /api/todos/:id,POST /api/users', mounted.map((r) => `${r.method} ${r.path}`).join(','));
   const notApi = findRoutes([f('client/src/api.js', `axios.get('/api/todos'); api.post('/api/todos', body);`)]);
   check('routes: client-side axios.get/api.post calls are not routes', notApi.length === 0, JSON.stringify(notApi));
 
@@ -172,6 +179,9 @@ def answer(q):
   check('LLM handling: try/except, retries, timeout, max_tokens all found', byId(gen, 'llm_handling')?.status === 'pass', byId(gen, 'llm_handling')?.detail);
   check('guardrails: injection defense in the system prompt', byId(gen, 'guardrails')?.status === 'pass', byId(gen, 'guardrails')?.detail);
   check('GenAI facts include the prompts section for the AI', /Prompts found in the code/.test(staticFacts(gen)) && /\[Prompt 1\] app\/chain\.py:5-6/.test(staticFacts(gen)));
+  check('GenAI project: no Structure, CRUD or Auth rows (domain-aware, final audit P2)', !gen.checks.some((c) => ['structure', 'crud', 'auth'].includes(c.id)) && gen.checks.some((c) => c.id === 'readme'), gen.checks.map((c) => c.id).join(','));
+  const fsdLlm = repo(genFiles, { domain: 'FSD', genaiLibraries: ['openai'] });
+  check('an FSD app that calls an LLM keeps its structure and CRUD checks', fsdLlm.checks.some((c) => c.id === 'crud') && fsdLlm.checks.some((c) => c.id === 'structure'), fsdLlm.checks.map((c) => c.id).join(','));
   const bare = repo([f('bot.py', `import openai\nr = openai.chat.completions.create(model='m', messages=[{"role": "user", "content": q}])`)], { domain: 'GenAI', genaiLibraries: ['openai'] });
   check('GenAI without handling or guardrails → ✗ / ⚠ marked missing', byId(bare, 'llm_handling')?.status === 'fail' && byId(bare, 'guardrails')?.missing === true && byId(bare, 'prompts')?.status === 'warn', byId(bare, 'llm_handling')?.detail);
 }

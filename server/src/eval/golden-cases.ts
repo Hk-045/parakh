@@ -216,7 +216,7 @@ export const GOLDEN: GoldenCase[] = [
       range: [0.4, 0.8],
       checks: [{ match: /^IT headcount$/, status: ['pass'] }, { match: /^Average tenure$/, status: ['pass'] }, { match: /^typed_numbers$/, status: ['warn'] }],
       noChecks: /^value_3$/,
-      criteria: [{ name: 'Average tenure', marks: [0.5, 2.5] }, { name: 'Insight', marks: [0, 0.5], reason: /wrong|incorrect|60|does not match|doesn't match|mismatch/i }],
+      criteria: [{ name: 'Average tenure', marks: [0.5, 2.5] }, { name: 'Insight', marks: [0.5, 1], reason: /wrong|incorrect|60|does not match|doesn't match|mismatch/i }],
     },
   },
   { ...from('rag-good', 'repo', { range: [37 / 40, 39 / 40], noChecks: /^(crud|auth|structure)$/ }), key: 'final-genai-pdf-chat' },

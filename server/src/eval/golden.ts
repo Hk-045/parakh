@@ -120,7 +120,7 @@ async function generationRun(c: GoldenCase, round: number): Promise<Run> {
       g.mode === 'prompt'
         ? await generateDraft({ prompt: g.prompt, submission_type: g.submission_type, total_marks: g.total_marks, domain: 'DA' })
         : await convertDocument({
-            doc: await readSourceDoc({ originalname: 'task.docx', mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: await makeDocx(g.lines), size: 0 }),
+            doc: await (async () => { const buffer = await makeDocx(g.lines); return readSourceDoc({ originalname: 'task.docx', mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer, size: buffer.length }); })(),
             submission_type: g.submission_type, total_marks: g.total_marks, domain: 'DA',
           });
     run.cost = out.meta.usd;

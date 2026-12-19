@@ -102,6 +102,8 @@ export interface FinalCriterion {
   confidence: Confidence;
   /** What our checks changed, for faculty (e.g. "marks clamped from 12 to 10", "2 evidence items removed") */
   notes: string[];
+  /** The rubric level the marks fall in (Full / Partial / Missing), set by code from the marks. */
+  level?: string;
   /** Off-topic work: code set the marks to 0; the AI's own marks and reason stay here ("Show AI's marks anyway"). */
   ai_marks?: number;
   ai_reason?: string;

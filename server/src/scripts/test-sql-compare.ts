@@ -1,6 +1,6 @@
 // Step 15 checks: SQL verification (compare a student's output with the expected output). No AI, no DB.
 // Run: npm run test:sql-compare -w server
-import { checkSqlAnswers, compareOutputs, eventLine, hasOuterOrderBy, isDialectError, normValue } from '../engines/sql/compare.js';
+import { checkSqlAnswers, compareOutputs, eventLine, hasOuterOrderBy, isDialectError, normValue, readsNoTable, schemaTables } from '../engines/sql/compare.js';
 import { findTemplate } from '../assignments/templates.js';
 
 let failures = 0;
@@ -89,9 +89,32 @@ async function runner() {
 
   const expected = { columns: ['region_name', 'total'], rows: [['North', '10'], ['South', 20]] };
   const stored = await checkSqlAnswers(d.sql_schema, d.sql_seed, [{ label: 'Q1', reference_query: 'x', order_matters: false, expected_output: expected }], [
-    { label: 'Q1', query: "SELECT 'South', 20.001 UNION ALL SELECT 'North', 10" },
+    { label: 'Q1', query: "SELECT r, v FROM (SELECT 'South' AS r, 20.001 AS v UNION ALL SELECT 'North', 10) CROSS JOIN (SELECT 1 FROM orders LIMIT 1)" },
   ]);
   check('the stored expected_output is used (no reference re-run); "10" = 10, 20 = 20.001', stored.results[0].status === 'match', stored.results[0].summary);
+
+  // Part B: typed-in values earn no correctness credit, even when they match.
+  check('schema tables are read from CREATE TABLE', JSON.stringify(schemaTables(d.sql_schema)) === JSON.stringify(schemaTables(d.sql_schema).map((t) => t.toLowerCase())) && schemaTables(d.sql_schema).includes('orders'), schemaTables(d.sql_schema).join(','));
+  check('readsNoTable: SELECT literals / VALUES yes; a real FROM no; a table name inside a string still counts as no read',
+    readsNoTable("SELECT 'East', 4970 UNION ALL SELECT 'West', 3000", ['orders']) &&
+    readsNoTable("WITH t(r, v) AS (VALUES ('East', 4970)) SELECT * FROM t", ['orders']) &&
+    readsNoTable("SELECT 'orders', 1", ['orders']) &&
+    !readsNoTable('SELECT region, SUM(amount) FROM orders GROUP BY region', ['orders']));
+  const ref = questions[0];
+  const refRun = await checkSqlAnswers(d.sql_schema, d.sql_seed, [ref], [{ label: ref.label, query: ref.reference_query }]);
+  const literal = (refRun.results[0].expected_preview.rows.length ? refRun.results[0] : null);
+  if (literal) {
+    // Build a typed-in copy of the whole expected output.
+    const full = await checkSqlAnswers(d.sql_schema, d.sql_seed, [{ ...ref, expected_output: null }], [{ label: ref.label, query: ref.reference_query }]);
+    const exp = full.results[0].expected_preview;
+    const lit = (v: unknown) => (typeof v === 'number' ? String(v) : v === null ? 'NULL' : `'${String(v).replace(/'/g, "''")}'`);
+    const typedIn = exp.rows.map((r) => `SELECT ${r.map(lit).join(', ')}`).join(' UNION ALL ');
+    if (full.results[0].expected_rows <= 5) {
+      const h = await checkSqlAnswers(d.sql_schema, d.sql_seed, [{ ...ref, order_matters: false }], [{ label: ref.label, query: typedIn }]);
+      check('hardcoded answer that matches the expected output → mismatch, "× hardcoded", no correctness credit',
+        h.results[0].status === 'mismatch' && h.results[0].hardcoded === true && h.results[0].chip === '× hardcoded' && h.matched === 0, `${h.results[0].status} ${h.results[0].summary}`);
+    }
+  }
 }
 
 pure();

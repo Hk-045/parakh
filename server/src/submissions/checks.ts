@@ -145,6 +145,8 @@ function checkFileTypes(rule: { exts: string[]; maxFiles: number; label: string 
 export interface ExcelFacts {
   sheets: string[];
   formulas: number;
+  /** Cells holding a value or a formula, on every sheet */
+  filled: number;
   charts: number;
   pivots: number;
   typedInFormulaColumns: { sheet: string; cell: string }[];
@@ -173,7 +175,7 @@ export async function readExcel(buf: Buffer): Promise<ExcelFacts> {
     if (id && target) targets.set(id, target.replace(/^\/?xl\//, '').replace(/^\//, ''));
   }
 
-  const facts: ExcelFacts = { sheets: [], formulas: 0, charts: 0, pivots: 0, typedInFormulaColumns: [] };
+  const facts: ExcelFacts = { sheets: [], formulas: 0, filled: 0, charts: 0, pivots: 0, typedInFormulaColumns: [] };
   zip.forEach((p) => {
     if (/^xl\/charts\/chart\d+\.xml$/.test(p)) facts.charts++;
     if (/^xl\/pivotTables\/pivotTable\d+\.xml$/.test(p)) facts.pivots++;
@@ -197,6 +199,7 @@ export async function readExcel(buf: Buffer): Promise<ExcelFacts> {
       const t = attr(c[1], 't') ?? 'n';
       const hasFormula = /<f[\s>/]/.test(inner);
       if (hasFormula) facts.formulas++;
+      if (hasFormula || /<v>[^<]+<\/v>|<is>/.test(inner)) facts.filled++;
       if (t !== 'n') continue; // strings, booleans, errors
       const hasValue = /<v>[^<]*<\/v>/.test(inner);
       const col = ref.replace(/\d+/g, '');
@@ -224,6 +227,7 @@ async function excelChecks(f: IncomingFile): Promise<QuickCheck[]> {
     if (msg === 'too_large') return [{ level: 'error', text: 'This workbook is too large to read. Remove unused sheets or data, then upload again.' }];
     return [{ level: 'error', text: "This Excel file can't be opened. Save it again as .xlsx (Excel Workbook), then upload." }];
   }
+  if (facts.filled === 0 && facts.charts === 0) return [{ level: 'error', text: 'This workbook is empty: no values, formulas or charts. Open the file you worked in, save it, then upload that.' }];
   const out: QuickCheck[] = [{ level: 'ok', text: 'Excel file, opens fine' }];
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const found = [plural(facts.sheets.length, 'sheet'), plural(facts.formulas, 'formula'), plural(facts.charts, 'chart')];
@@ -367,7 +371,10 @@ async function codeChecks(files: IncomingFile[], pasted: string): Promise<QuickC
       out.push({ level: 'error', text: `${f.originalname} is too large once unzipped (limit ${ZIP_MAX_FILES} files, 20 MB). Leave out node_modules, venv and data files.` });
     } else {
       const n = entries.filter((e) => CODE_EXT.test(e.name) && !IGNORED_DIR.test(e.name)).length;
-      if (n === 0) out.push({ level: 'error', text: `${f.originalname} has no code files in it.` });
+      const nested = entries.filter((e) => /\.(zip|rar|7z|tar|gz|tgz)$/i.test(e.name)).length;
+      if (n === 0 && nested) out.push({ level: 'error', text: `${f.originalname} holds another archive (${nested === 1 ? 'a zip' : `${nested} archives`}) instead of your code. Unzip it, zip your project folder once, then upload.` });
+      else if (n === 0) out.push({ level: 'error', text: `${f.originalname} has no code files in it.` });
+      else if (nested) out.push({ level: 'warning', text: `${f.originalname} also holds ${nested === 1 ? 'an archive' : `${nested} archives`} inside; ${nested === 1 ? "it isn't" : "they aren't"} opened, so only the code outside ${nested === 1 ? 'it' : 'them'} is read.` });
       codeFiles += n;
     }
   }

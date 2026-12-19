@@ -34,6 +34,8 @@ export interface QuestionCheck {
   expected_preview: Output;
   got_preview: Output | null;
   order_matters: boolean;
+  /** The query reads no table of the assignment: its values are typed in (SELECT 'East', 4970 UNION ...). */
+  hardcoded?: boolean;
 }
 
 export interface SqlCheckReport {
@@ -44,6 +46,21 @@ export interface SqlCheckReport {
 }
 
 const PREVIEW = 5;
+
+/** Table names created by the assignment's schema. */
+export function schemaTables(schema: string): string[] {
+  return [...maskSql(schema).matchAll(/\bcreate\s+(?:temp(?:orary)?\s+)?(?:table|view)\s+(?:if\s+not\s+exists\s+)?["`[]?(\w+)/gi)].map((m) => m[1].toLowerCase());
+}
+
+/**
+ * true when a query reads none of the assignment's tables, so any rows it returns are typed into the query
+ * itself (SELECT 'East', 4970 UNION ALL ..., or VALUES (...)). Strings and comments don't count as a read.
+ */
+export function readsNoTable(query: string, tables: string[]): boolean {
+  if (!tables.length) return false;
+  const words = new Set((maskSql(query).replace(/'[^']*'/g, "''").toLowerCase().match(/\b\w+\b/g) ?? []));
+  return !tables.some((t) => words.has(t));
+}
 
 /** true when the reference query ends with an ORDER BY at the outermost level (not inside a subquery/CTE). */
 export function hasOuterOrderBy(sql: string): boolean {
@@ -189,6 +206,7 @@ export async function checkSqlAnswers(
   questions: CompareQuestion[],
   answers: { label: string; query: string }[],
 ): Promise<SqlCheckReport> {
+  const tables = schemaTables(schema);
   const results = await Promise.all(
     questions.map(async (q): Promise<QuestionCheck> => {
       let expected = q.expected_output;
@@ -215,7 +233,16 @@ export async function checkSqlAnswers(
         };
       }
       const got = { columns: run.columns, rows: run.rows };
-      return { ...common, ...compareOutputs(expected, got, q.order_matters), got_preview: { columns: got.columns, rows: got.rows.slice(0, PREVIEW) } };
+      const got_preview = { columns: got.columns, rows: got.rows.slice(0, PREVIEW) };
+      const compared = compareOutputs(expected, got, q.order_matters);
+      if (readsNoTable(query, tables)) {
+        // Typed-in values are not a query result: even a matching output earns no correctness credit.
+        return {
+          ...common, ...compared, got_preview, hardcoded: true, status: 'mismatch', chip: '× hardcoded',
+          summary: `hardcoded output: the query reads none of the tables (${tables.join(', ')}), so its values are typed in${compared.status === 'match' ? ', even though they match the expected output' : ''}. No correctness credit.`,
+        };
+      }
+      return { ...common, ...compared, got_preview };
     }),
   );
   return { checked_at: new Date().toISOString(), total: results.length, matched: results.filter((r) => r.status === 'match').length, results };
@@ -230,6 +257,7 @@ export function eventLine(r: QuestionCheck): string {
   return `${r.label} × ${shortReason(r)}`;
 }
 function shortReason(r: QuestionCheck) {
+  if (r.hardcoded) return 'hardcoded values (reads no table)';
   if (r.chip === '× wrong order') return 'rows in a different order';
   if (r.expected_rows !== r.got_rows) return `${r.got_rows} rows instead of ${r.expected_rows}`;
   const m = r.summary.match(/values in (.+?) differ/);

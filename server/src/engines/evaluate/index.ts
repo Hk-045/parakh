@@ -7,7 +7,7 @@ import { downloadSubmissionFile } from '../../ingest/util.js';
 import { aiEvaluationSchema, aiVisionSchema, type AiEvaluation, type AiVisionEvaluation } from './schema.js';
 import { crossCheck, type CrossCheckReport } from '../vision/crosscheck.js';
 import { visionBlocks, type VisionPrepared } from '../vision/prepare.js';
-import { postprocess, type EvidenceIndex } from './postprocess.js';
+import { postprocess, type EvidenceIndex, type WorkFacts } from './postprocess.js';
 import { renderBundle } from './render.js';
 import type { Flag } from './schema.js';
 import { checkSqlAnswers, eventLine, type SqlCheckReport } from '../sql/compare.js';
@@ -59,8 +59,9 @@ How to mark
 - requirements: list the features or deliverables the problem statement requires (one short line each, at most 12), each found or missing in the work, citing where it is (or what you looked at) when found.
 - One mistake, one deduction: before writing reasons, decide which ONE criterion owns each mistake (the one whose description covers it most directly; for SQL, a wrong result belongs to the output criterion and a wrong join or filter to the method criterion only when the output criterion does not already take it). In any other criterion, deduct for the same mistake only if that criterion's description explicitly covers it, and then its reason must contain the words "same root cause as <criterion name>". Never take marks twice for the same thing without saying so.
 - Mark every rubric criterion exactly once, using its criterion_id. Use the levels as anchors; half marks are fine. Never exceed max_marks.
+- Start each reason with the name of the level the marks fall in (e.g. "Partial: …"): pick the level whose description fits the work, then the marks inside it.
 - "Verified facts" were produced by code (queries actually run, formulas inspected, cells executed). Treat them as ground truth: never contradict them. Where there are none, judge from the work itself.
-- SQL facts: a question whose output matches the expected output is correct, so it earns full credit in the correctness criterion. A question whose output differs, errors or is empty cannot earn full credit there: explain the likely mistake (e.g. a missing date filter, a wrong join key) and cite the question. A dialect error means the query uses syntax SQLite does not run: judge its logic and give partial credit if it is right. Other criteria (readability, structure) are judged on the query text as usual.
+- SQL facts: a question whose output matches the expected output is correct, so it earns full credit in the correctness criterion. A question whose output differs, errors or is empty cannot earn full credit there: explain the likely mistake (e.g. a missing date filter, a wrong join key) and cite the question. A dialect error means the query uses syntax SQLite does not run: judge its logic and give partial credit if it is right. A query that returns typed-in values (literals, VALUES, or a table joined only for show) instead of computing them from the tables earns no correctness or method credit, even if its output matches: say so in the reason. Other criteria (readability, structure) are judged on the query text as usual.
 - Excel facts: a value check marked ✓ (found, from a formula) means that calculation is right: full credit for that part. A value check marked ✗ (wrong or not found) cannot get full credit: say which number is wrong and the likely cause (e.g. a region left out of a SUM), citing the cell. ⚠ typed numbers lose some credit where the rubric asks for formulas. Use the chart facts (title, axis titles) for chart criteria. If values were not available, judge the formulas themselves; that is not the student's fault.
 - Dashboards (PDF export or screenshots, read with vision; code cannot verify them): first list every visual in "visuals": page, type (bar, line, pie, KPI card, table, map, slicer...), title exactly as shown ("" if it has none), what it shows, whether axis labels and the legend are clear, filters or slicers shown, the KPI numbers it displays, and issues (e.g. no title, unlabelled axes, a pie with too many slices, a misleading scale). Then fill "kpi_readings": one entry per expected-value label in the assignment, with the value copied exactly as the dashboard displays it (e.g. "₹1,15,85,000" or "₹1.16 Cr") and its page; use shown_as "" and page 0 when the dashboard does not show it. Copy what is displayed, never the expected value. Judge accuracy against the expected values: a KPI that differs cannot get full accuracy credit; say which one and by how much. The student's written insights are part of the storytelling.
 - Static checks (repos, code, notebooks): code READ the work but did not run it, so these are heuristics, not ground truth. Use them as strong hints and check them against the code you see. You may disagree with one (e.g. validation exists in a form the check missed), but then say so in the reason. A check marked ✗ or ⚠ "missing" normally costs marks in the related criterion; full marks there need a reason. A notebook traceback, data leakage (a scaler or model fitted before the split or on all the data) or cells run out of order must be mentioned in the related criterion. Prompts listed under "Prompts found" are part of the work: judge their design where the rubric asks.
@@ -204,8 +205,9 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   if (!s.bundle) throw new Error('No evidence bundle for this submission.');
 
   // Daily budget: wait (without using up an attempt) instead of spending past it.
+  // Mock runs cost nothing, so they skip the shared live counter unless a test sets a budget.
   const budget = budgetOverride ?? env.AI_DAILY_BUDGET_USD;
-  const spent = await spentToday();
+  const spent = env.AI_MOCK === '1' && budgetOverride == null ? 0 : await spentToday();
   if (spent >= budget) {
     const { rowCount } = await pool.query(
       `select 1 from public.evaluation_events where submission_id = $1 and stage = 'eval_paused' and created_at > now() - interval '6 hours'`,
@@ -257,6 +259,8 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     }
   }
   if (sqlCheck) {
+    const typedIn = sqlCheck.results.filter((x) => x.hardcoded);
+    if (typedIn.length) codeFlags.push({ type: 'hardcoded_output', detail: `${typedIn.map((r) => r.label).join(', ')} ${typedIn.length === 1 ? 'reads' : 'read'} no table: the values are typed into the query. No correctness credit for ${typedIn.length === 1 ? 'it' : 'them'}.`, source: 'code' });
     for (const r of sqlCheck.results.filter((x) => x.status === 'dialect_error')) {
       codeFlags.push({ type: 'dialect', detail: `${r.label} uses syntax SQLite does not run (${r.error}). The AI judged its logic; check the marks.`, source: 'code' });
     }
@@ -306,6 +310,10 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
       source: 'code',
     });
   }
+
+  // Formulas that read another workbook: the values can't be checked from this file, so a person looks.
+  const ext = excelCheck?.checks.find((c) => c.id === 'external_links' && c.status === 'fail');
+  if (ext) codeFlags.push({ type: 'external_links', detail: `The workbook ${ext.detail.replace(/\s*✗$/u, '')}. Check whether the student's own calculations are in this file.`, source: 'code' });
 
   // Citations that point at something the code found wrong (for the disagreement check).
   const failedRefs: Record<string, string> = {};
@@ -520,16 +528,67 @@ export async function giveUpEvaluate(submissionId: string) {
 }
 
 /** What code knows about the work that limits marks (postprocess "work" caps). */
-export function workFacts(type: string, bundle: any): { notebookNotRun?: boolean; outOfOrder?: boolean; noFormulas?: boolean; tracebacks?: number } | undefined {
+/** Facts about the work itself that limit marks (postprocess capForWork). Pure, unit-tested. */
+export function workFacts(type: string, bundle: any): WorkFacts | undefined {
   if (!bundle) return undefined;
   if (type === 'notebook') {
     const code = Number(bundle.code_cells ?? 0);
     const notRun = Array.isArray(bundle.not_run) ? bundle.not_run.length : 0;
-    // "Not run": at least half of the code cells have no outputs and no execution count.
-    return { notebookNotRun: code > 0 && notRun * 2 >= code, outOfOrder: !!bundle.out_of_order, tracebacks: Array.isArray(bundle.errors) ? bundle.errors.length : 0 };
+    const errors: { cell: number; ename: string; evalue: string }[] = Array.isArray(bundle.errors) ? bundle.errors : [];
+    const metrics: { cell: number }[] = Array.isArray(bundle.metrics) ? bundle.metrics : [];
+    const facts: WorkFacts = {
+      // "Not run": at least half of the code cells have no outputs and no execution count.
+      notebookNotRun: code > 0 && notRun * 2 >= code,
+      outOfOrder: !!bundle.out_of_order,
+      tracebacks: errors.length,
+    };
+    // A failing cell after which nothing prints results: the results it should have made are missing.
+    const last = errors.reduce<{ cell: number; ename: string; evalue: string } | null>((a, e) => (!a || e.cell > a.cell ? e : a), null);
+    if (last && !metrics.some((m) => m.cell > last.cell)) facts.brokenResults = { cell: last.cell, error: `${last.ename}${last.evalue ? `: ${String(last.evalue).slice(0, 60)}` : ''}` };
+    if (bundle.out_of_order && Array.isArray(bundle.cells)) {
+      const stale = staleCells(bundle.cells).filter((x) => metrics.some((m) => m.cell === x.cell));
+      if (stale.length) facts.staleResults = stale;
+    }
+    return facts;
   }
   if (type === 'excel' && Array.isArray(bundle.sheets)) {
     return { noFormulas: bundle.sheets.reduce((n: number, x: { formula_count?: number }) => n + (x.formula_count ?? 0), 0) === 0 };
   }
   return undefined;
+}
+
+/**
+ * Cells whose saved output is older than the code it uses: the cell uses a name that an earlier cell (in file
+ * order) assigns, but that earlier cell was executed AFTER this one (higher execution count). Light parsing:
+ * top-level "name = ...", "a, b = ...", "def name", "import x as name".
+ */
+export function staleCells(cells: { index: number; type: string; execution_count: number | null; source: string; outputs?: unknown[] }[]): { cell: number; uses: string; definedIn: number }[] {
+  const strip = (src: string) => src.split('\n').map((l) => l.replace(/^\s*\d+\s*\|\s?/, '')).join('\n'); // bundle sources carry line numbers
+  const code = cells.filter((c) => c.type === 'code' && typeof c.execution_count === 'number');
+  const defines = new Map<number, Set<string>>();
+  for (const c of code) {
+    const names = new Set<string>();
+    for (const line of strip(c.source).split('\n')) {
+      const m = line.match(/^([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*=(?!=)/);
+      if (m) for (const n of m[1].split(',')) names.add(n.trim());
+      const d = line.match(/^(?:def|class)\s+([A-Za-z_]\w*)/);
+      if (d) names.add(d[1]);
+      for (const a of line.matchAll(/\bimport\s+[\w.]+\s+as\s+(\w+)/g)) names.add(a[1]);
+    }
+    defines.set(c.index, names);
+  }
+  const out: { cell: number; uses: string; definedIn: number }[] = [];
+  for (const c of code) {
+    if (!(c.outputs ?? []).length) continue;
+    const used = new Set(strip(c.source).match(/\b[A-Za-z_]\w*\b/g) ?? []);
+    for (const d of code) {
+      if (d.index >= c.index || d.execution_count! <= c.execution_count!) continue;
+      const hit = [...(defines.get(d.index) ?? [])].find((n) => used.has(n) && !defines.get(c.index)?.has(n));
+      if (hit) {
+        out.push({ cell: c.index, uses: hit, definedIn: d.index });
+        break;
+      }
+    }
+  }
+  return out;
 }

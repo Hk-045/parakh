@@ -22,7 +22,7 @@ export interface EvidenceIndex {
 
 export interface PostprocessInput {
   ai: AiEvaluation;
-  rubric: { id: string; name: string; max_marks: number; description?: string; category?: string | null }[];
+  rubric: { id: string; name: string; max_marks: number; description?: string; category?: string | null; levels?: { label: string; marks: number }[] | null }[];
   index: EvidenceIndex;
   latePenaltyPct: number;
   /** A code-check engine (SQL runner, Excel inspector, notebook checks...) produced verified facts */
@@ -59,9 +59,25 @@ export interface PostprocessInput {
    * - outOfOrder: cells ran out of order, so the saved outputs may not come from the code as written; confidence at most medium.
    * - noFormulas: the workbook has no formulas at all; a formulas criterion gets 0 and KPI/summary criteria at most half.
    * - tracebacks: cells that failed with an error; confidence at most medium (the AI judges what is missing).
+   * - brokenResults: the last failing cell has no results printed at or after it, so the results it should
+   *   have produced are not shown; criteria about results get at most half.
+   * - staleResults: out-of-order runs left cells whose printed results came before the code they use was last
+   *   run (so they may not match the code as written); criteria about results get at most 75%.
    */
-  work?: { notebookNotRun?: boolean; outOfOrder?: boolean; noFormulas?: boolean; tracebacks?: number };
+  work?: WorkFacts;
 }
+
+export interface WorkFacts {
+  notebookNotRun?: boolean;
+  outOfOrder?: boolean;
+  noFormulas?: boolean;
+  tracebacks?: number;
+  brokenResults?: { cell: number; error: string };
+  staleResults?: { cell: number; uses: string; definedIn: number }[];
+}
+
+/** Criteria about the model's results (not EDA): metrics, evaluation, conclusions read from them. */
+export const RESULT_DEPENDENT = /metric|evaluat|result|score|performance|accura|conclusion|interpret|cross.?valid|validation/i;
 
 /** Criteria whose marks rest on what the notebook printed or plotted (metrics, results, EDA, conclusions). */
 export const OUTPUT_DEPENDENT = /metric|evaluat|result|score|\beda\b|explor|insight|conclusion|interpret|plot|compar|cross.?valid|validation|performance|accura/i;
@@ -87,6 +103,16 @@ export function capForWork(r: { name: string; description?: string; max_marks: n
       cap = Math.min(cap, r.max_marks / 2);
       why = 'the workbook has no formulas, so nothing shows how these numbers were worked out';
     }
+  }
+  if (work.brokenResults && RESULT_DEPENDENT.test(text) && r.max_marks / 2 < cap) {
+    cap = r.max_marks / 2;
+    why = `cell ${work.brokenResults.cell} failed (${work.brokenResults.error}) and no later cell prints results, so these results are not shown`;
+  }
+  // Stale is weaker evidence than broken (re-running may reproduce the same numbers), so a milder cap.
+  if (work.staleResults?.length && RESULT_DEPENDENT.test(text) && r.max_marks * 0.75 < cap) {
+    const s0 = work.staleResults[0];
+    cap = r.max_marks * 0.75;
+    why = `cells ran out of order: the results printed in cell ${s0.cell} came before cell ${s0.definedIn} (which sets ${s0.uses}) was last run, so they may not match the code as written`;
   }
   cap = Math.floor(cap * 2) / 2; // whole or half marks
   if (marks > cap) {
@@ -190,6 +216,8 @@ export const isDeploymentFlag = (f: { detail: string }) => /\b(deploy(ed|ment)?|
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const RANK: Record<Confidence, number> = { high: 2, medium: 1, low: 0 };
 const lower = (a: Confidence, b: Confidence): Confidence => (RANK[a] <= RANK[b] ? a : b);
+/** Any cut above this caps confidence at medium. */
+const LIGHT_CUT = 0.05;
 export const HEAVY_CUT = 0.3;
 
 /** Why a citation is not valid, or null if it points at something the evaluator saw. */
@@ -266,6 +294,28 @@ const DOUBT_TERMS = "(invalid|not valid|non-?existent|does not exist|doesn't exi
 export const UNKNOWN_NAME_CLAIM = new RegExp(`\\b${DOUBT_TERMS}\\b[^.;]{0,50}\\b${NAME_TERMS}\\b|\\b${NAME_TERMS}\\b[^.;]{0,50}\\b${DOUBT_TERMS}|\\bunknown ${NAME_TERMS}\\b`, 'i');
 const ERROR_SHOWN = /\b(traceback|exception|error (?:message|output|was raised)|raised|threw|stack trace|failed with|returned an error|the output shows)\b/i;
 
+/**
+ * The rubric level the final marks fall in (code decides, so the label always matches the number):
+ * 0 → the lowest level; otherwise the highest level whose marks are at or below the given marks,
+ * never a 0-mark level for marks above 0 (0.5 of 2 is "Partial", not "Missing").
+ */
+export function levelFor(marks: number, levels?: { label: string; marks: number }[] | null): string | undefined {
+  if (!levels?.length) return undefined;
+  const desc = [...levels].sort((a, b) => b.marks - a.marks);
+  if (marks <= 0) return desc[desc.length - 1].label;
+  const nonZero = desc.filter((l) => l.marks > 0);
+  return (nonZero.find((l) => marks >= l.marks) ?? nonZero[nonZero.length - 1] ?? desc[0]).label;
+}
+
+/** Starts the reason with its level ("Partial: …"), replacing a different level name the AI may have used. */
+export function withLevel(reason: string, level: string | undefined, levels?: { label: string }[] | null): string {
+  if (!level) return reason;
+  const labels = (levels ?? []).map((l) => l.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const lead = labels.length ? new RegExp(`^\\s*(?:${labels.join('|')})\\s*(?:level)?\\s*[:\\-–·]\\s*`, 'i') : null;
+  const rest = lead ? reason.replace(lead, '') : reason;
+  return `${level}: ${rest}`;
+}
+
 export function postprocess(input: PostprocessInput): StoredResult {
   const { ai, rubric, index } = input;
   // Deployment optional: the AI may suggest it in improvements, but it is never a flag.
@@ -341,8 +391,10 @@ export function postprocess(input: PostprocessInput): StoredResult {
     }
     // The student reads why the marks are lower than the AI's words suggest.
     const capWhy = capped ? notes.find((n) => n.startsWith('capped by code'))?.split(': ').slice(1).join(': ') : '';
-    const reason = capped ? `${got.reason} Marks capped at ${marks} of ${r.max_marks}: ${capWhy}.` : got.reason;
-    return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason, evidence: kept, confidence, notes, ...(capped ? { ai_marks: beforeCap } : {}) };
+    const body = capped ? `${got.reason} Marks capped at ${marks} of ${r.max_marks}: ${capWhy}.` : got.reason;
+    const level = levelFor(marks, r.levels);
+    const reason = withLevel(body, level, r.levels);
+    return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason, evidence: kept, confidence, notes, ...(level ? { level } : {}), ...(capped ? { ai_marks: beforeCap } : {}) };
   });
   // One mistake, one deduction (audit P1-11): two criteria losing marks for the same wrong SQL question, and the
   // second one does not say "same root cause as …" → a possible double deduction for the faculty to check.
@@ -363,10 +415,12 @@ export function postprocess(input: PostprocessInput): StoredResult {
   const note = ai.relevance_note.trim();
   if (offTopic) {
     for (const c of criteria) {
+      const levels = rubric.find((r) => r.id === c.criterion_id)?.levels;
       c.ai_marks = c.marks;
       c.ai_reason = c.reason;
       c.marks = 0;
-      c.reason = `This submission doesn't match the assignment.${note ? ` ${note}` : ''}`;
+      c.level = levelFor(0, levels);
+      c.reason = withLevel(`This submission doesn't match the assignment.${note ? ` ${note}` : ''}`, c.level, levels);
       c.confidence = 'low';
       c.notes.push(`set to 0 by code: off-topic submission (the AI gave ${c.ai_marks})`);
     }
@@ -398,6 +452,10 @@ export function postprocess(input: PostprocessInput): StoredResult {
   }
   if (input.cutRatio > HEAVY_CUT) {
     confidence = 'low';
+    confidenceReasons.push(`${Math.round(input.cutRatio * 100)}% of the submission did not fit the evaluator's budget`);
+  } else if (input.cutRatio > LIGHT_CUT && confidence === 'high') {
+    // Some of the work was not read: the AI may have missed something, so never "high".
+    confidence = 'medium';
     confidenceReasons.push(`${Math.round(input.cutRatio * 100)}% of the submission did not fit the evaluator's budget`);
   }
   // A partial match is marked normally, so it caps confidence at medium instead of making it low.

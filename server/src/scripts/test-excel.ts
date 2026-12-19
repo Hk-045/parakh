@@ -18,7 +18,7 @@ const { findTemplate } = await import('../assignments/templates.js');
 const { salesValueChecks, cleanOrders } = await import('../assignments/excelDataset.js');
 const { runIngest } = await import('../ingest/index.js');
 const { runEvaluate, __test } = await import('../engines/evaluate/index.js');
-const { checkWorkbook, excelEventLine, hardcodedNumbers, readCells } = await import('../engines/excel/checks.js');
+const { checkWorkbook, excelEventLine, hardcodedNumbers, readCells, rangeCells, EXTERNAL_REF } = await import('../engines/excel/checks.js');
 
 const API = (process.argv[2] || `http://localhost:${env.PORT}`).replace(/\/$/, '');
 const SAMPLES = new URL('../../../samples/', import.meta.url);
@@ -87,6 +87,17 @@ async function unitChecks() {
   ];
   const r1 = await checkWorkbook(await book([{ name: 'Calc', cells: calc() }]), vc);
   const v1 = r1.checks.find((c) => c.label === 'Total revenue')!;
+  // Part B: external workbook links; chart series over the wrong range.
+  check('external refs: [Book2.xlsx]Sheet1!A1 and [1]Sheet1!A1 yes, Sheet1!A1 no',
+    EXTERNAL_REF.test("='[Book2.xlsx]Sheet1'!A1") && EXTERNAL_REF.test('=[1]Sheet1!B2*2') && !EXTERNAL_REF.test('=Sheet1!A1+SUM(B1:B3)'));
+  check('rangeCells: quoted sheet, $ signs, 2D range', JSON.stringify(rangeCells("'My data'!$B$2:$C$3")) === JSON.stringify({ sheet: 'My data', refs: ['B2', 'C2', 'B3', 'C3'] }));
+  const ext = await checkWorkbook(await book([{ name: 'Calc', cells: [...calc(), ['E1', 600, "'[Totals.xlsx]Sheet1'!A1"]] }]), vc);
+  check('a formula reading another workbook → "External links" fails', ext.checks.find((c) => c.id === 'external_links')?.status === 'fail', ext.checks.find((c) => c.id === 'external_links')?.detail);
+  check('no external formulas → "External links" passes', r1.checks.find((c) => c.id === 'external_links')?.status === 'pass');
+  const serChart = (f: string) => chartXml('Revenue').replace('<c:ser><c:idx val="0"/></c:ser>', `<c:ser><c:idx val="0"/><c:val><c:numRef><c:f>${f}</c:f></c:numRef></c:val></c:ser>`);
+  const okRange = await checkWorkbook(await book([{ name: 'Calc', cells: calc() }], { 'xl/charts/chart1.xml': serChart('Calc!$A$1:$A$3') }), vc);
+  const badRange = await checkWorkbook(await book([{ name: 'Calc', cells: calc() }], { 'xl/charts/chart1.xml': serChart('Calc!$C$1:$C$2') }), vc);
+  check('chart series over numbers → pass; over text/blank cells → warn', okRange.checks.find((c) => c.id === 'chart_ranges')?.status === 'pass' && badRange.checks.find((c) => c.id === 'chart_ranges')?.status === 'warn', badRange.checks.find((c) => c.id === 'chart_ranges')?.detail);
   check('value found via formula → ✓ with Sheet!Cell', v1.status === 'pass' && v1.found?.ref === 'Calc!D1' && v1.found.via === 'formula', v1.detail);
   const t1 = r1.checks.find((c) => c.label === 'Top product')!;
   check('text match ignores case ("laptop" = "Laptop")', t1.status === 'pass' && t1.found?.ref === 'Calc!D2', t1.detail);
@@ -144,7 +155,7 @@ async function unitChecks() {
   const total = cleanOrders().reduce((n, o) => n + o.amount, 0);
   check('template value checks come from the dataset (total = sum of cleaned orders)', checks[0].expected === String(total) && checks[1].expected === String(cleanOrders().length), `${checks[0].expected} ${checks[1].expected}`);
   const good = await checkWorkbook(await readFile(new URL('excel-sales-dashboard-good.xlsx', SAMPLES)), checks);
-  check('sample "good": every check passes', good.passed === good.total && good.total === checks.length + 4 && good.charts.length === 2 && good.charts.every((c) => c.title), `${good.passed}/${good.total}`);
+  check('sample "good": every check passes', good.passed === good.total && good.total === checks.length + 6 && good.charts.length === 2 && good.charts.every((c) => c.title), `${good.passed}/${good.total}`);
   const bad = await checkWorkbook(await readFile(new URL('excel-sales-dashboard-mistakes.xlsx', SAMPLES)), checks);
   const st = (id: string) => bad.checks.find((c) => c.id === id || c.label === id);
   check('sample "mistakes": total ✗ in Calc!I2, typed Calc!D12 ⚠, a chart without a title ⚠', st('Total revenue 2024')?.status === 'fail' && st('Total revenue 2024')?.cells[0] === 'Calc!I2' && st('typed_numbers')?.cells.includes('Calc!D12') === true && st('charts')?.status === 'warn' && bad.charts.some((c) => !c.title), `${bad.passed}/${bad.total}`);
@@ -224,9 +235,9 @@ async function flowChecks() {
   check('badge verified; {check} evidence kept', me.badge === 'verified' && me.ai_result.criteria[0].evidence.some((e: { check?: string }) => e.check === 'Total revenue 2024'));
   const ev = await stages(mis.submissionId);
   const vd = ev.filter((x) => x.stage === 'verify_detail').map((x) => x.message);
-  check('pipeline: one verify_detail per check, then "Verified with code · 9 checks"', vd.length === 9 && vd.includes('Total revenue 2024 ✗ wrong value in Calc!I2') && ev.find((x) => x.stage === 'verify_done')?.message === 'Verified with code · 9 checks', vd.join(' | '));
+  check('pipeline: one verify_detail per check, then "Verified with code · 11 checks"', vd.length === 11 && vd.includes('Total revenue 2024 ✗ wrong value in Calc!I2') && ev.find((x) => x.stage === 'verify_done')?.message === 'Verified with code · 11 checks', vd.join(' | '));
   const saved = (await pool.query(`select checks from public.evidence_bundles where submission_id = $1`, [mis.submissionId])).rows[0]?.checks?.excel;
-  check('Excel check saved with the evidence (6 of 9 pass)', saved?.total === 9 && saved.passed === 6, `${saved?.passed}/${saved?.total}`);
+  check('Excel check saved with the evidence (8 of 11 pass)', saved?.total === 11 && saved.passed === 8, `${saved?.passed}/${saved?.total}`);
 
   const bundle = (await pool.query(`select bundle from public.evidence_bundles where submission_id = $1`, [mis.submissionId])).rows[0]?.bundle;
   const dash = bundle?.sheets?.find((x: { name: string }) => x.name === 'Dashboard');
@@ -295,7 +306,7 @@ async function apiChecks(mistakes: { submissionId: string; assignmentId: string 
   const seen = [await get(s1, `/submissions/${id}/events`), await get(s1, `/student/submissions/${id}`), await get(s1, `/student/assignments`), await get(s1, `/student/assignments/${mistakes.assignmentId}`)];
   const leak = seen.filter((r) => /verify_detail|excel_check|Calc!|wrong value|typed in|no title|11585000|8626150|ai_result|total_ai/.test(r.text));
   const evs = JSON.parse(seen[0].text);
-  check('student before release: only "Verified with code · 9 checks", no check details or expected values', seen.every((r) => r.status === 200) && leak.length === 0 && evs.events.some((e: { stage: string; message: string }) => e.stage === 'verify_done' && e.message === 'Verified with code · 9 checks'), leak[0]?.text.slice(0, 160));
+  check('student before release: only "Verified with code · 11 checks", no check details or expected values', seen.every((r) => r.status === 200) && leak.length === 0 && evs.events.some((e: { stage: string; message: string }) => e.stage === 'verify_done' && e.message === 'Verified with code · 11 checks'), leak[0]?.text.slice(0, 160));
   const panel = JSON.parse((await get(fa, `/faculty/submissions/${id}`)).text);
   const total = panel.excel_check?.checks?.find((c: { label: string }) => c.label === 'Total revenue 2024');
   check('faculty panel: excel_check with ✓/⚠/✗, Sheet!Cell and charts', total?.status === 'fail' && total.cells[0] === 'Calc!I2' && panel.excel_check.charts.length === 2 && panel.excel_check.checks.some((c: { id: string; cells: string[] }) => c.id === 'typed_numbers' && c.cells.includes('Calc!D12')));

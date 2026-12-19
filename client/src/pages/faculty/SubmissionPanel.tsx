@@ -129,6 +129,8 @@ export const FLAG_LABEL: Record<string, string> = {
   not_relevant: 'May not match the assignment',
   ai_code_disagree: 'AI and code disagree',
   dialect: 'SQL dialect',
+  external_links: 'Links to another workbook',
+  hardcoded_output: 'Hardcoded output',
   check_failed: 'Code check failed',
   incomplete: 'Incomplete',
   unreadable: 'Unreadable',
@@ -151,6 +153,8 @@ export function flagReason(f: { type: string; detail: string }): string {
     case 'missing_criterion': return 'criterion not marked'
     case 'ai_fallback': return 'fallback model'
     case 'dialect': return 'SQL dialect'
+    case 'external_links': return 'external workbook'
+    case 'hardcoded_output': return 'hardcoded output'
     case 'check_failed': return 'code check failed'
     case 'not_relevant': return 'may not match'
     default:

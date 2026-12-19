@@ -10,9 +10,11 @@ import { pool } from './db.js';
  * structured output validated with zod (one retry), cached system prompt,
  * server-side refusal fallback (logged and reported back so callers can flag it).
  */
-// The SDK retries 429, 5xx and overloaded responses with exponential backoff; the job worker adds
-// its own retries on top for evaluation jobs.
-const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 3 });
+// The SDK retries 429, 5xx, overloaded and timed-out requests once; the job worker adds its own
+// retries (with backoff) on top for evaluation jobs, then sends the submission to manual review.
+// The longest real evaluation so far took 56 s. A 90 s timeout with one SDK retry keeps a hung call
+// well inside the worker's 5-minute lock, so a stuck job is never picked up twice.
+const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 90_000 });
 
 // Opus 5.5 list prices, USD per million tokens (for the cost log only).
 const PRICE = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 };
@@ -124,20 +126,7 @@ export async function generateStructured<S extends z.ZodType>(opts: Options<S>):
         });
         msg = await stream.finalMessage();
       } catch (e) {
-        if (e instanceof Anthropic.RateLimitError) throw new AiError('The AI service is busy. Try again in a minute.', 503);
-        if (e instanceof Anthropic.AuthenticationError) {
-          console.error(`[ai] ${opts.task}: authentication failed; check ANTHROPIC_API_KEY`);
-          throw new AiError('The AI service is not configured on the server. Tell the admin.', 503);
-        }
-        if (e instanceof Anthropic.BadRequestError && /pdf|document/i.test(e.message)) {
-          console.error(`[ai] ${opts.task}: document rejected: ${e.message}`);
-          throw new AiError("The AI couldn't read this document. Export it again as PDF (not scanned at very low quality), then upload.", 422);
-        }
-        if (e instanceof Anthropic.APIError) {
-          console.error(`[ai] ${opts.task}: API error ${e.status}: ${e.message}`);
-          throw new AiError("Couldn't reach the AI service. Try again.", 502);
-        }
-        throw e;
+        throw mapApiError(e, opts.task);
       }
 
       const u = msg.usage;
@@ -205,6 +194,31 @@ export async function generateStructured<S extends z.ZodType>(opts: Options<S>):
   meta.ms = Date.now() - started;
   await logUsage(opts, meta);
   throw new AiError(`The AI draft didn't pass our checks, so nothing was saved. ${lastProblems.slice(0, 3).join(' ')} Try again, or adjust the prompt.`, 422);
+}
+
+/**
+ * Turns an SDK error into an AiError with a plain message. Busy (429), server (5xx), overloaded and
+ * timeouts are temporary (the job retries, then goes to manual review); a rejected document is not.
+ */
+export function mapApiError(e: unknown, task: string): unknown {
+  if (e instanceof Anthropic.RateLimitError) return new AiError('The AI service is busy. Try again in a minute.', 503);
+  if (e instanceof Anthropic.AuthenticationError) {
+    console.error(`[ai] ${task}: authentication failed; check ANTHROPIC_API_KEY`);
+    return new AiError('The AI service is not configured on the server. Tell the admin.', 503);
+  }
+  if (e instanceof Anthropic.BadRequestError && /pdf|document/i.test(e.message)) {
+    console.error(`[ai] ${task}: document rejected: ${e.message}`);
+    return new AiError("The AI couldn't read this document. Export it again as PDF (not scanned at very low quality), then upload.", 422);
+  }
+  if (e instanceof Anthropic.APIConnectionTimeoutError) {
+    console.error(`[ai] ${task}: timed out`);
+    return new AiError('The AI service took too long. Try again.', 504);
+  }
+  if (e instanceof Anthropic.APIError) {
+    console.error(`[ai] ${task}: API error ${e.status}: ${e.message}`);
+    return new AiError("Couldn't reach the AI service. Try again.", 502);
+  }
+  return e;
 }
 
 function priceOf(meta: AiMeta) {

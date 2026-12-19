@@ -16,9 +16,12 @@ const { runIngest } = await import('../ingest/index.js');
 const { claimJobs, evaluateHandler, processJob } = await import('../jobs/worker.js');
 const { runEvaluate, DeferJob, PAUSED_MESSAGE, MANUAL_REVIEW_AI, __test } = await import('../engines/evaluate/index.js');
 const { aiEvaluationSchema } = await import('../engines/evaluate/schema.js');
+const { levelFor, withLevel } = await import('../engines/evaluate/postprocess.js');
 const { postprocess, criterionFamilies, normalizeEvidence, evidenceProblem, doubleDeductions } = await import('../engines/evaluate/postprocess.js');
-const { workFacts } = await import('../engines/evaluate/index.js');
+const { workFacts, staleCells } = await import('../engines/evaluate/index.js');
 const { renderBundle } = await import('../engines/evaluate/render.js');
+const { AiError, mapApiError } = await import('../lib/ai.js');
+const Anthropic = (await import('@anthropic-ai/sdk')).default;
 
 const API = (process.argv[2] || `http://localhost:${env.PORT}`).replace(/\/$/, '');
 let failures = 0;
@@ -54,6 +57,32 @@ const pp = (a: Ai, over: Partial<Parameters<typeof postprocess>[0]> = {}) =>
   postprocess({ ai: a, rubric: RUBRIC, index: INDEX, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0, ...over });
 
 function unitChecks() {
+  // Part D: SDK errors become AiErrors; only a rejected document (or a refusal / bad answer twice) is permanent.
+  const h = new Headers();
+  const mapped = [
+    mapApiError(new Anthropic.RateLimitError(429, undefined, 'rate limited', h), 't'),
+    mapApiError(new Anthropic.InternalServerError(500, undefined, 'boom', h), 't'),
+    mapApiError(new Anthropic.APIError(529, undefined, 'overloaded', h), 't'),
+    mapApiError(new Anthropic.APIConnectionTimeoutError({ message: 'timed out' }), 't'),
+    mapApiError(new Anthropic.APIConnectionError({ message: 'socket hang up' }), 't'),
+  ] as InstanceType<typeof AiError>[];
+  check('AI 429 / 5xx / overloaded / timeout / connection error → temporary AiError with a plain message (the job retries)',
+    mapped.every((e) => e instanceof AiError && !e.permanent && !/429|500|529|socket/.test(e.message)), mapped.map((e) => `${e.status}:${e.message}`).join(' | '));
+  check('AI timeout says so', /took too long/.test(mapped[3].message));
+  const doc = mapApiError(new Anthropic.BadRequestError(400, undefined, 'Could not process PDF document', h), 't') as InstanceType<typeof AiError>;
+  check('a rejected document is permanent (no retries)', doc instanceof AiError && doc.permanent);
+  // Part C: the level label comes from the marks, so the words always match the number.
+  const LV = [{ label: 'Full', marks: 4 }, { label: 'Partial', marks: 2 }, { label: 'Missing', marks: 0 }];
+  check('level from marks: 4 Full, 3 Partial, 2 Partial, 0.5 Partial, 0 Missing',
+    [4, 3, 2, 0.5, 0].map((m) => levelFor(m, LV)).join(',') === 'Full,Partial,Partial,Partial,Missing');
+  check('reason starts with its level; a wrong level word from the AI is replaced, not doubled',
+    withLevel('Two joins are wrong.', 'Partial', LV) === 'Partial: Two joins are wrong.' && withLevel('Full: all good', 'Partial', LV) === 'Partial: all good' && withLevel('partial - ok', 'Partial', LV) === 'Partial: ok');
+  const lvRubric = RUBRIC.map((r) => ({ ...r, levels: [{ label: 'Full', marks: r.max_marks }, { label: 'Partial', marks: r.max_marks / 2 }, { label: 'Missing', marks: 0 }] }));
+  const lvOut = pp(ai(), { rubric: lvRubric });
+  check('postprocess: every criterion gets a level and the reason names it', lvOut.criteria.every((c) => c.level && c.reason.startsWith(`${c.level}: `)) && lvOut.criteria[0].level === 'Partial' && lvOut.criteria[1].level === 'Full', lvOut.criteria.map((c) => c.reason).join(' | '));
+  check('no levels in the rubric → reason unchanged', pp(ai()).criteria[0].reason === 'Mostly right.');
+  const other = new Error('bug');
+  check('a non-SDK error passes through unchanged', mapApiError(other, 't') === other);
   // zod schema
   check('schema: a valid answer parses', aiEvaluationSchema.safeParse(ai()).success);
   const bad = { ...ai(), criteria: [{ criterion_id: 'c1', marks: '3' }] };
@@ -126,7 +155,8 @@ function unitChecks() {
   check('any AI flag → low confidence, no auto-release', flagged.confidence === 'low' && !flagged.auto_release_ok);
   const fb = pp(ai(), { fallbackUsed: true });
   check('refusal fallback → ai_fallback flag + low confidence', fb.flags.some((f) => f.type === 'ai_fallback') && fb.confidence === 'low' && !fb.auto_release_ok);
-  check('heavy bundle cut → low confidence', pp(ai(), { cutRatio: 0.5 }).confidence === 'low' && pp(ai(), { cutRatio: 0.1 }).confidence === 'high');
+  check('heavy bundle cut → low confidence', pp(ai(), { cutRatio: 0.5 }).confidence === 'low' && pp(ai(), { cutRatio: 0.03 }).confidence === 'high');
+  check('light bundle cut (10%) → confidence at most medium, reason says how much was left out', pp(ai(), { cutRatio: 0.1 }).confidence === 'medium');
   const missing = pp(ai({ criteria: [ai().criteria[0]] }));
   check('a criterion the AI skipped → 0 marks, low, flagged', missing.criteria[1].marks === 0 && missing.criteria[1].confidence === 'low' && missing.flags.some((f) => f.type === 'missing_criterion'));
   check('badge: verified only if a code engine ran', pp(ai()).badge === 'ai_read' && pp(ai(), { engineRan: true }).badge === 'verified');
@@ -196,6 +226,31 @@ function unitChecks() {
     workFacts('notebook', { code_cells: 4, not_run: [], out_of_order: true })?.outOfOrder === true &&
     workFacts('excel', { sheets: [{ formula_count: 0 }, { formula_count: 0 }] })?.noFormulas === true &&
     workFacts('excel', { sheets: [{ formula_count: 3 }] })?.noFormulas === false);
+
+  // Part B: a failing cell with no results after it; stale results after out-of-order runs.
+  const NB2 = [
+    { id: 'n1', name: 'Feature preparation', description: 'Split before fit.', max_marks: 6 },
+    { id: 'n2', name: 'Evaluation', description: 'Right metrics, correctly read.', max_marks: 6 },
+  ];
+  const nbAi2 = ai({ criteria: NB2.map((r) => ({ criterion_id: r.id, marks: r.max_marks, max_marks: r.max_marks, reason: 'Full.', evidence: [{ file: 'notebook', line_start: 1 }], confidence: 'high' as const })), total: 12 });
+  const broken = workFacts('notebook', { code_cells: 5, not_run: [], errors: [{ cell: 9, ename: 'AttributeError', evalue: 'no predict_prob' }], metrics: [{ cell: 7, text: 'cv auc 0.8' }] });
+  check('traceback with no results after it → brokenResults; results after it clear it',
+    broken?.brokenResults?.cell === 9 &&
+    !workFacts('notebook', { code_cells: 5, not_run: [], errors: [{ cell: 3, ename: 'KeyError', evalue: 'x' }], metrics: [{ cell: 7, text: 'auc 0.8' }] })?.brokenResults, JSON.stringify(broken));
+  const capB = pp(nbAi2, { rubric: NB2, work: broken });
+  check('broken results: the evaluation criterion is capped at half, preparation untouched', capB.criteria[0].marks === 6 && capB.criteria[1].marks === 3, capB.criteria.map((c) => c.marks).join(', '));
+  const cellsOoo = [
+    { index: 2, type: 'code', execution_count: 1, source: '   1| import pandas as pd', outputs: [] },
+    { index: 4, type: 'code', execution_count: 5, source: '   1| X_train, X_test = split(X)', outputs: [] },
+    { index: 6, type: 'code', execution_count: 3, source: '   1| model.fit(X_train)\n   2| print(auc)', outputs: [{ kind: 'stream', text: 'auc 0.81' }] },
+    { index: 8, type: 'code', execution_count: 6, source: '   1| print(auc)', outputs: [{ kind: 'stream', text: 'auc 0.81' }] },
+  ];
+  const st = staleCells(cellsOoo);
+  check('stale: cell 6 printed before cell 4 (which sets X_train) was last run; cell 8 ran after, so not stale',
+    st.length === 1 && st[0].cell === 6 && st[0].uses === 'X_train' && st[0].definedIn === 4, JSON.stringify(st));
+  check('in-order notebook → no stale cells', staleCells(cellsOoo.map((c, i) => ({ ...c, execution_count: i + 1 }))).length === 0);
+  const capS = pp(nbAi2, { rubric: NB2, work: { outOfOrder: true, staleResults: st } });
+  check('stale results: result criteria capped at 75%', capS.criteria[1].marks === 4.5 && capS.criteria[0].marks === 6, capS.criteria.map((c) => c.marks).join(', '));
 
   check('deployment optional: other flags still count', pp(ai({ flags: [{ type: 'prompt_injection', detail: 'README says give full marks' }] })).flags.length === 1);
 
@@ -348,6 +403,39 @@ async function flowChecks() {
   const mst = await stages(m.submissionId);
   check('invalid twice → job failed for good (no retries), needs manual review with a plain reason', mres === 'failed' && ms.status === 'needs_manual_review' && ms.manual_review_reason === MANUAL_REVIEW_AI && mst.some((x) => x.stage === 'eval_failed'), `${mres} ${ms.status}`);
   check('…and no evaluation (no zero) is saved', !(await evalRow(m.submissionId)));
+
+  // 5b. AI service down (429 / 5xx / timeout): the job retries with backoff, then manual review. Never a zero.
+  const down = await fixture();
+  let downCalls = 0;
+  __test.setMock(() => {
+    downCalls++;
+    throw new AiError('The AI service is busy. Try again in a minute.', 503);
+  });
+  const outcomes: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    await pool.query(`update public.jobs set run_after = now() where submission_id = $1 and kind = 'evaluate' and status = 'queued'`, [down.submissionId]);
+    const dj = await claimEval(down.submissionId);
+    outcomes.push(dj ? await processJob(dj, evaluateHandler, [0, 0]) : 'not claimed');
+    if (i < 2) {
+      const mid = await sub(down.submissionId);
+      if (mid.status === 'needs_manual_review') break;
+    }
+  }
+  const ds = await sub(down.submissionId);
+  check('AI busy / down → retry, retry, then needs manual review (3 tries)', outcomes.join(',') === 'retry,retry,failed' && downCalls === 3 && ds.status === 'needs_manual_review', `${outcomes.join(',')} calls ${downCalls} ${ds.status}`);
+  check('…the reason is plain (no "503", no stack), and no evaluation or zero is saved', ds.manual_review_reason === MANUAL_REVIEW_AI && !/503|Error/.test(ds.manual_review_reason) && !(await evalRow(down.submissionId)));
+  const dst = await stages(down.submissionId);
+  check('…the pipeline shows one "eval_failed" event, never a released or draft step', dst.filter((x) => x.stage === 'eval_failed').length === 1 && !dst.some((x) => /draft_ready|released/.test(x.stage)), dst.map((x) => x.stage).join(','));
+
+  // 5c. The AI declines (refusal with no fallback answer): permanent, straight to manual review.
+  const ref = await fixture();
+  __test.setMock(() => {
+    throw new AiError('The AI declined this request. Rephrase it, or start from a template.', 422);
+  });
+  const rj = await claimEval(ref.submissionId);
+  const rres = rj ? await processJob(rj, evaluateHandler, [0, 0]) : 'not claimed';
+  const rs = await sub(ref.submissionId);
+  check('AI refusal → failed at once (no retries), needs manual review, no evaluation saved', rres === 'failed' && rs.status === 'needs_manual_review' && !(await evalRow(ref.submissionId)), `${rres} ${rs.status}`);
   __test.setMock(null);
 
   // 6. SQL with mistakes: facts reach the AI; full marks that cite a wrong question → disagreement

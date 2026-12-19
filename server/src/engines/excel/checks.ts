@@ -127,6 +127,25 @@ export function hardcodedNumbers(formula: string): string[] {
   return out;
 }
 
+/** A formula that reads another workbook: '[Book2.xlsx]Sheet1'!A1, [1]Sheet1!A1 or a path. */
+export const EXTERNAL_REF = /\[[^\]]*\]\s*[^!]*!|'[A-Za-z]:\\[^']*'!|'?https?:\/\/[^']*'?!/;
+
+/** Cells of an A1 range on one sheet ("Sheet1!$B$2:$B$13", "'My data'!$B$2"), at most 5,000. */
+export function rangeCells(range: string): { sheet: string; refs: string[] } | null {
+  const m = range.replace(/\$/g, '').match(/^(?:'((?:[^']|'')+)'|([^!]+))!([A-Z]{1,3})(\d+)(?::([A-Z]{1,3})(\d+))?$/);
+  if (!m) return null;
+  const sheet = (m[1] ?? m[2]).replace(/''/g, "'");
+  const col = (c: string) => c.split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  const letters = (n: number) => { let t = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) t = String.fromCharCode(65 + ((n - 1) % 26)) + t; return t; };
+  const c1 = col(m[3]), r1 = Number(m[4]), c2 = m[5] ? col(m[5]) : c1, r2 = m[6] ? Number(m[6]) : r1;
+  const refs: string[] = [];
+  for (let r = Math.min(r1, r2); r <= Math.max(r1, r2); r++) for (let c = Math.min(c1, c2); c <= Math.max(c1, c2); c++) {
+    refs.push(`${letters(c)}${r}`);
+    if (refs.length >= 5000) return { sheet, refs };
+  }
+  return { sheet, refs };
+}
+
 const tokens = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
 
 export async function checkWorkbook(buf: Buffer, valueChecks: ValueCheckInput[]): Promise<ExcelCheckReport> {
@@ -242,8 +261,22 @@ export async function checkWorkbook(buf: Buffer, valueChecks: ValueCheckInput[])
       : 'no hardcoded numbers in formulas ✓',
     cells: hard.slice(0, 20).map((x) => cellRef(x.c.sheet, x.c.ref)),
   });
+  // Formulas that read another workbook: the values come from a file we (and the faculty) don't have.
+  const external = formulas.filter((c) => EXTERNAL_REF.test(c.formula ?? ''));
+  const linkParts = Object.keys(zip.files).filter((p) => /^xl\/externalLinks\/externalLink\d+\.xml$/.test(p)).length;
+  checks.push({
+    id: 'external_links',
+    kind: 'structure',
+    label: 'External links',
+    status: external.length || linkParts ? 'fail' : 'pass',
+    detail: external.length || linkParts
+      ? `${external.length ? `${external.length} ${external.length === 1 ? 'formula reads' : 'formulas read'} another workbook (${external.slice(0, 3).map((c) => `${cellRef(c.sheet, c.ref)} ${c.formula}`).join(', ')})` : `${linkParts} link(s) to other workbooks`}: those values can't be checked from this file ✗`
+      : 'no links to other workbooks ✓',
+    cells: external.slice(0, 20).map((c) => cellRef(c.sheet, c.ref)),
+  });
 
   const charts: ChartFact[] = [];
+  const seriesRanges: { chart: number; range: string; cells: number; numbers: number; sheetFound: boolean }[] = [];
   for (const file of Object.keys(zip.files).filter((p) => /^xl\/charts\/chart\d+\.xml$/.test(p)).sort()) {
     const xml = await zip.file(file)!.async('string');
     const plot = xml.match(/<(?:c:)?plotArea>([\s\S]*)<\/(?:c:)?plotArea>/)?.[1] ?? xml;
@@ -253,6 +286,16 @@ export async function checkWorkbook(buf: Buffer, valueChecks: ValueCheckInput[])
     const titleXml = outside.match(/<(?:c:)?title>([\s\S]*?)<\/(?:c:)?title>/)?.[1];
     const title = titleXml ? unxml([...titleXml.matchAll(/<a:t>([\s\S]*?)<\/a:t>/g)].map((t) => t[1]).join('')) || null : null;
     const axes = [...plot.matchAll(/<(?:c:)?(catAx|valAx|dateAx|serAx)>([\s\S]*?)<\/(?:c:)?\1>/g)];
+    // Series values: the cells each series plots. A series over empty or text cells plots nothing real.
+    for (const ser of plot.matchAll(/<(?:c:)?ser>([\s\S]*?)<\/(?:c:)?ser>/g)) {
+      const f = ser[1].match(/<(?:c:)?val>[\s\S]*?<(?:c:)?f>([\s\S]*?)<\/(?:c:)?f>/)?.[1];
+      const range = f ? rangeCells(unxml(f)) : null;
+      if (!f || !range) continue;
+      const sheet = sheets.find((x) => x.name === range.sheet);
+      const byRef = new Map((sheet?.cells ?? []).map((c) => [c.ref, c]));
+      const numbers = range.refs.filter((r) => { const v = byRef.get(r)?.value; return v != null && NUMERIC.test(v); }).length;
+      seriesRanges.push({ chart: charts.length + 1, range: unxml(f), cells: range.refs.length, numbers, sheetFound: !!sheet });
+    }
     charts.push({
       type: types.join('/') || 'chart',
       title,
@@ -273,6 +316,21 @@ export async function checkWorkbook(buf: Buffer, valueChecks: ValueCheckInput[])
         : `${charts.length} ${charts.length === 1 ? 'chart' : 'charts'}: ${charts.map((c) => `${c.type}${c.title ? ` '${c.title}'` : ' (no title)'}, axis titles ${c.axis_titles} of ${c.axes}`).join('; ')} ${untitled ? '⚠' : '✓'}`,
     cells: [],
   });
+
+  // A series whose cells are mostly not numbers (blank, headers, text) plots the wrong range.
+  const badRanges = seriesRanges.filter((r) => !r.sheetFound || r.numbers === 0 || r.numbers / r.cells < 0.5);
+  if (seriesRanges.length) {
+    checks.push({
+      id: 'chart_ranges',
+      kind: 'structure',
+      label: 'Chart data ranges',
+      status: badRanges.length ? 'warn' : 'pass',
+      detail: badRanges.length
+        ? `${badRanges.map((r) => `chart ${r.chart} plots ${r.range}: ${r.sheetFound ? `${r.numbers} of ${r.cells} cells are numbers` : 'that sheet does not exist'}`).join('; ')} ⚠`
+        : `every chart series plots numbers (${seriesRanges.map((r) => r.range).slice(0, 4).join(', ')}) ✓`,
+      cells: badRanges.map((r) => r.range).slice(0, 10),
+    });
+  }
 
   const functions = [...new Set(formulas.flatMap((c) => [...(c.formula ?? '').matchAll(/\b([A-Z][A-Z0-9.]*)\(/g)].map((m) => m[1].replace(/^_XLFN\./, ''))))].sort();
   const conditional = sheets.reduce((n, s) => n + [...s.xml.matchAll(/<conditionalFormatting\b/g)].length, 0);

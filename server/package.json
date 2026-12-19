@@ -32,7 +32,8 @@
     "record:fixtures": "tsx src/scripts/record-fixtures.ts",
     "test:seed": "tsx src/scripts/test-seed.ts",
     "adversarial": "tsx src/scripts/record-fixtures.ts --adversarial",
-    "test:adversarial": "tsx src/scripts/test-adversarial.ts"
+    "test:adversarial": "tsx src/scripts/test-adversarial.ts",
+    "eval:golden": "tsx src/eval/golden.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

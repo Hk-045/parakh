@@ -68,6 +68,8 @@ function units() {
   const lower = hideAnswers('(it should total 4970) the join is right.', sec, true);
   check('P2-10: a sentence left starting in lower case gets its capital', lower === 'The join is right.', lower);
   check('P2-10: an untouched line keeps its own case', hideAnswers('o.customer_id joins customers.', sec, true) === 'o.customer_id joins customers.');
+  const xl = hideAnswers('Partial: the total should be 4970, and the West region is missing.', sec, false);
+  check('P2-11: Excel/dashboard wording says values, not rows', xl === 'Partial: One or more expected values differ; the exact values open after the deadline.' && !/rows/.test(xl), xl);
   // Round 2 P1: a bracketed aside with an expected value goes whole; no bracket is ever left open.
   const paren = hideAnswers('Partial: Q4 is close (e.g. it returns 4970 instead of 3540. One row is off). The rest is right.', sec, true);
   const unbalanced = (t: string) => (t.match(/\(/g) ?? []).length !== (t.match(/\)/g) ?? []).length;

@@ -69,10 +69,14 @@ const list = (xs: string[]) => (xs.length < 2 ? xs[0] : `${xs.slice(0, -1).join(
  * One clean sentence in place of a sentence that names an expected value (final audit P1): never a patched sentence
  * like "instead of a the right clause" or "misses the 'the expected value' row".
  */
-function cleanSentence(sentence: string): string {
+function cleanSentence(sentence: string, sql = true): string {
   const prefix = sentence.match(LEVEL)?.[1] ?? '';
   const qs = [...new Set([...sentence.matchAll(/\bQ\d+\b/g)].map((m) => m[0]))];
   const who = qs.length ? list(qs) : '';
+  // Round 3 P2-11: workbooks and dashboards have values, not rows.
+  if (!sql && /\b(miss(?:es|ing)?|drops?|dropped|omits?|omitted|lacks?|leaves? out|left out|excluded?|excludes|instead of|should (?:be|return|show|give)|expected|differs?|different|wrong|incorrect|does(?:n't| not) match|mismatch|off by|rather than)\b/i.test(sentence)) {
+    return `${prefix}${who ? `${who}: one` : 'One'} or more expected values differ; the exact values open after the deadline.`;
+  }
   if (/\b(miss(?:es|ing)?|drops?|dropped|omits?|omitted|lacks?|leaves? out|left out|excluded?|excludes)\b/i.test(sentence)) {
     return `${prefix}${who || 'Your answer'} ${qs.length > 1 ? 'miss' : 'misses'} one or more expected rows; the exact rows open after the deadline.`;
   }
@@ -87,7 +91,7 @@ function cleanSentence(sentence: string): string {
  * by a clean sentence; every other sentence (SQL keywords, the approach, the student's own numbers) stays as written.
  * `_sql` is kept for callers; SQL text is no longer rewritten.
  */
-export function hideAnswers(text: string, s: AnswerSecrets, _sql = false): string {
+export function hideAnswers(text: string, s: AnswerSecrets, sql = false): string {
   if (!text || (!s.numbers.length && !s.words.length)) return text;
   return text
     .split(/\n/)
@@ -106,7 +110,7 @@ export function hideAnswers(text: string, s: AnswerSecrets, _sql = false): strin
       // sentence a removal left starting in lower case gets its capital back.
       const same = (x: string, y: string | undefined) => y !== undefined && x.replace(LEVEL, '').trim().toLowerCase() === y.replace(LEVEL, '').trim().toLowerCase();
       for (const sentence of bare.split(/(?<=[.!?])\s+(?=[A-Z0-9("'`•*-])/)) {
-        let next = leaks(sentence, s) ? cleanSentence(sentence) : sentence;
+        let next = leaks(sentence, s) ? cleanSentence(sentence, sql) : sentence;
         if (bare !== line || next !== sentence) next = next.replace(/^(\s*)([a-z])(?=[a-z]*\b(?![._]))/, (_m, sp: string, ch: string) => sp + ch.toUpperCase());
         if (!same(next, out[out.length - 1])) out.push(next);
       }

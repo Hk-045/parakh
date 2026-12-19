@@ -560,7 +560,7 @@ export function dsChecks(cells: DsCell[], notebook: { not_run: number[]; errors:
       prev = { cell: c.cell!, count: c.execution_count };
     }
     if (late.length) {
-      checks.push({ id: 'order', group: 'ds', label: 'Execution order', status: 'warn', detail: `out of order: ${late.map((l) => `cell ${l.cell} ran as [${l.count}] after cell ${l.above.cell} ran as [${l.above.count}]`).join(', ')}; restart and run all to be sure the results reproduce`, refs: late.map((l) => ({ cell: l.cell })), missing: true, topics: topicsRun });
+      checks.push({ id: 'order', group: 'ds', label: 'Execution order', status: 'warn', detail: `${late.map((l) => `Cell ${l.cell} was run (count ${l.count}) before cell ${l.above.cell} (count ${l.above.count})`).join('; ')}, so ${late.length === 1 ? 'its output' : 'their outputs'} may be stale. Restart and run all to be sure the results reproduce.`, refs: late.map((l) => ({ cell: l.cell })), missing: true, topics: topicsRun });
       for (const l of late) flags.push({ cell: l.cell, kind: 'out_of_order', detail: `ran as [${l.count}], but cell ${l.above.cell} above it ran as [${l.above.count}]` });
     } else if (counted.length === 0) {
       checks.push({ id: 'order', group: 'ds', label: 'Execution order', status: 'unverified', detail: 'Unverified (notebook was not run): no execution counts saved', refs: [], topics: topicsRun });

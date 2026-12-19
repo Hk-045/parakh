@@ -200,9 +200,9 @@ export function capForWork(r: { name: string; description?: string; max_marks: n
     }
   }
   if (work.staleResults?.length && RESULT_DEPENDENT.test(text) && r.max_marks * 0.75 < cap) {
-    const s0 = work.staleResults[0];
     cap = r.max_marks * 0.75;
-    why = `cells ran out of order: the results printed in cell ${s0.cell} came before cell ${s0.definedIn} (which sets ${s0.uses}) was last run, so they may not match the code as written`;
+    // Round 3 P2-11: one shared execution-order warning (the "Execution order" check says which cells); criteria point at it.
+    why = 'cells ran out of order, so the printed results may be stale (see the execution-order check)';
   }
   cap = Math.floor(cap * 2) / 2; // whole or half marks
   if (marks > cap) {

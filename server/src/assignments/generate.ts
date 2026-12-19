@@ -2,6 +2,7 @@ import { categoryFor } from '../lib/categories.js';
 import type Anthropic from '@anthropic-ai/sdk';
 import { generateStructured, AiError, type AiMeta } from '../lib/ai.js';
 import { aiConvertSchema, aiDraftSchema, draftProblems, type AiConvert, type AiDraft, type DraftDoc, type SubmissionType } from './draft.js';
+import { datasetProblems, needsDataset, type AiDataset } from './dataset.js';
 import { findTemplate } from './templates.js';
 import { hasOuterOrderBy } from '../engines/sql/compare.js';
 import type { SourceDoc } from './sourceDoc.js';
@@ -37,7 +38,8 @@ By submission type
 - github: Students submit a public repo URL (a deployed URL is optional unless the prompt says deployment is required). type_notes lists the required features. FSD rubric ideas: project structure, REST design, auth with hashed passwords, CRUD completeness, input validation, error handling, README with run steps, no committed secrets (no criterion depends on a deployed URL unless deployment is required). GenAI adds: prompt design, LLM error handling and token limits, RAG pieces (chunking, embeddings, retrieval), guardrails and prompt-injection defense, 3 sample input/output pairs entered in the submit form as evidence (say "3" in the task, the questions and the rubric; README examples don't count). Code runs static checks (read, not run) on routes, CRUD, auth, validation, error handling, README, committed .env, prompts, LLM call handling, RAG pieces and guardrails, so name criteria with these plain words.
 - dashboard: Students submit a Power BI or Tableau PDF export or screenshots, plus written insights. type_notes lists the required visuals, filters and KPIs. Rubric ideas: correct numbers, right chart choice, clarity and layout, insights backed by data.
 - code: Students upload scripts or paste code. type_notes lists the required functions or behaviour and sample inputs/outputs.
-- For every type except sql: reference_query is "" and order_matters is false, and sql_schema and sql_seed are "".`;
+- For every type except sql: reference_query is "" and order_matters is false, and sql_schema and sql_seed are "".
+- dataset: for excel, dashboard and notebook, the data students download. file_name like "hr_attrition.xlsx" (notebook: ".csv"). columns: 4-10 snake_case names. rows: 40-120 realistic rows (Indian context), each with one value per column, written as text; numbers without commas or currency signs; dates as YYYY-MM-DD. Include what the task needs (e.g. a few duplicates or blanks if the task asks for cleaning). value_checks (excel and dashboard only; [] for notebook): 3-5 checks of numbers the student must get right, each one {label, op, column, by, where_column, where_equals}: op is sum, average, min, max or count of a column, or top (the value of "by" with the largest sum of "column"); use where_column/where_equals for a filter, "" otherwise. Code computes every expected value from the rows; never write expected values yourself. The task text must name the dataset file and its columns, never the answers. For other types: file_name "", columns [], rows [], value_checks [].`;
 
 const TYPE_LABEL: Record<SubmissionType, string> = {
   sql: 'SQL (one query per question)',
@@ -61,7 +63,9 @@ Total marks: ${i.total_marks} (the rubric must add up to exactly this)`;
 
 export const SQLITE_LINE = 'Write queries in SQLite syntax.';
 
-export function toDraftDoc(ai: AiDraft, i: GenerateInput): DraftDoc {
+export function toDraftDoc(aiDraft: AiDraft, i: GenerateInput): DraftDoc {
+  // The AI's rows become a file on the server (storeAiDataset); the draft only keeps its record.
+  const { dataset: _rows, ...ai } = aiDraft;
   // SQL tasks always tell students the dialect, because answers are run on SQLite.
   const problem_statement =
     i.submission_type === 'sql' && !ai.problem_statement.includes(SQLITE_LINE)
@@ -99,20 +103,37 @@ function mockAnswer(i: Pick<GenerateInput, 'prompt' | 'submission_type' | 'total
     rubric,
     sql_schema: sql ? base.sql_schema : '',
     sql_seed: sql ? base.sql_seed : '',
+    dataset: sql || !needsDataset(i.submission_type) ? { file_name: '', columns: [], rows: [], value_checks: [] } : mockDataset(i.submission_type),
   };
 }
 
-export async function generateDraft(i: GenerateInput): Promise<{ draft: DraftDoc; meta: AiMeta }> {
+/** Mock dataset: 24 employees, with checks whose answers code computes (total salary, headcount, top department). */
+function mockDataset(type: string): AiDataset {
+  const depts = ['Sales', 'Tech', 'HR', 'Ops'];
+  const rows = Array.from({ length: 24 }, (_, k) => [String(101 + k), depts[k % 4], String(30000 + ((k * 7919) % 50) * 1000), k % 5 === 0 ? 'Yes' : 'No']);
+  return {
+    file_name: type === 'notebook' ? 'hr_attrition.csv' : 'hr_attrition.xlsx',
+    columns: ['employee_id', 'department', 'monthly_salary', 'left_company'],
+    rows,
+    value_checks: [
+      { label: 'Total monthly salary', op: 'sum', column: 'monthly_salary', by: '', where_column: '', where_equals: '' },
+      { label: 'Employees who left', op: 'count', column: '', by: '', where_column: 'left_company', where_equals: 'Yes' },
+      { label: 'Top department by salary', op: 'top', column: 'monthly_salary', by: 'department', where_column: '', where_equals: '' },
+    ],
+  };
+}
+
+export async function generateDraft(i: GenerateInput): Promise<{ draft: DraftDoc; meta: AiMeta; dataset: AiDataset }> {
   const { data, meta } = await generateStructured({
     task: 'assignment.generate',
     system: SYSTEM,
     user: userMessage(i),
     schema: aiDraftSchema,
     maxTokens: 32000,
-    check: (d) => draftProblems(toDraftDoc(d, i)),
+    check: (d) => [...draftProblems(toDraftDoc(d, i)), ...datasetProblems(i.submission_type, d.dataset)],
     mock: () => mockAnswer(i),
   });
-  return { draft: toDraftDoc(data, i), meta };
+  return { draft: toDraftDoc(data, i), meta, dataset: data.dataset };
 }
 
 // ---------------------------------------------------------------------------
@@ -203,7 +224,7 @@ function mockConvert(i: ConvertInput): AiConvert | string {
   };
 }
 
-export async function convertDocument(i: ConvertInput): Promise<{ draft: DraftDoc; meta: AiMeta }> {
+export async function convertDocument(i: ConvertInput): Promise<{ draft: DraftDoc; meta: AiMeta; dataset: AiDataset }> {
   const { data, meta } = await generateStructured({
     task: `assignment.convert.${i.doc.kind}`,
     system: CONVERT_SYSTEM,
@@ -217,5 +238,5 @@ export async function convertDocument(i: ConvertInput): Promise<{ draft: DraftDo
   if (!data.document_is_assignment) {
     throw new AiError("We couldn't find an assignment in this document, so nothing was saved. Check you picked the right file, or describe the assignment instead.", 422);
   }
-  return { draft: convertToDraftDoc(data, i), meta };
+  return { draft: convertToDraftDoc(data, i), meta, dataset: data.dataset };
 }

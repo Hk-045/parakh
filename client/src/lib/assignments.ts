@@ -45,6 +45,14 @@ export interface ValueCheck {
   expected: string
   tolerance: number
 }
+/** The draft's dataset (set by the server): Excel, dashboard and notebook assignments */
+export interface DatasetMeta {
+  name: string
+  rows: number
+  columns: string[]
+  preview: (string | number | null)[][]
+  source: 'ai' | 'faculty' | 'template'
+}
 export interface DraftDoc {
   title: string
   problem_statement: string
@@ -58,6 +66,7 @@ export interface DraftDoc {
   sql_seed: string
   /** Excel: answers the code looks for in the workbook */
   value_checks?: ValueCheck[]
+  dataset?: DatasetMeta
   origin?: {
     source: 'prompt' | 'template' | 'upload'
     prompt?: string

@@ -1,5 +1,6 @@
 import { CATEGORIES } from '../lib/categories.js';
 import { z } from 'zod';
+import { aiDatasetSchema, datasetMetaSchema } from './dataset.js';
 
 export const DOMAINS = ['DA', 'DS', 'FSD', 'GenAI', 'Other'] as const;
 export const SUBMISSION_TYPES = ['sql', 'excel', 'notebook', 'github', 'dashboard', 'code'] as const;
@@ -37,6 +38,8 @@ export const aiDraftSchema = z.object({
   sql_schema: z.string(),
   /** SQLite INSERT statements (SQL only, else empty). */
   sql_seed: z.string(),
+  /** Excel, dashboard and notebook: the dataset rows and what to check in them (code builds the file and the values). */
+  dataset: aiDatasetSchema,
 });
 export type AiDraft = z.infer<typeof aiDraftSchema>;
 
@@ -53,6 +56,8 @@ export type AiConvert = z.infer<typeof aiConvertSchema>;
 
 /** The editable draft stored in assignments.draft. Lenient so autosave works mid-edit. */
 export const draftDocSchema = aiDraftSchema.extend({
+  /** The stored dataset (set by the server only, never by autosave). */
+  dataset: datasetMetaSchema.optional(),
   title: z.string().max(200),
   domain: z.enum(DOMAINS),
   submission_type: z.enum(SUBMISSION_TYPES),

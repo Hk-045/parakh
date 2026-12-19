@@ -60,12 +60,13 @@ export async function resetDemoData(): Promise<ResetSummary> {
     throw new Error(`Reset stopped: these demo emails belong to real users: ${clashes.map((c) => c.email).join(', ')}`);
   }
 
-  // Uploaded source files of demo assignments (removed from Storage after the database reset).
+  // Uploaded source files and dataset files of demo assignments (removed from Storage after the database reset).
   // Collected first, because deleting extra demo users below cascades to their assignments.
   const { rows: demoFiles } = await pool.query<{ path: string }>(
-    `select type_config->'source_file'->>'path' as path from public.assignments
-      where (is_demo = true or created_by in (select id from public.profiles where is_demo = true))
-        and type_config->'source_file'->>'path' is not null`,
+    `select p as path from public.assignments a
+       cross join lateral (values (a.type_config->'source_file'->>'path'), (a.draft->'dataset'->>'path')) v(p)
+      where (a.is_demo = true or a.created_by in (select id from public.profiles where is_demo = true))
+        and p is not null`,
   );
 
   // Submitted files of demo students, or on demo assignments (both are wiped below).

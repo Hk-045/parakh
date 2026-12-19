@@ -1,0 +1,233 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { z } from 'zod';
+import { readCells } from '../engines/excel/checks.js';
+import { SOURCE_BUCKET, removeSources, uploadSource } from '../lib/storage.js';
+import { supabaseAdmin } from '../lib/supabase.js';
+import { datasetTableXlsx, type ValueCheck } from './excelDataset.js';
+
+/**
+ * Datasets for data assignments (audit P0-5, P0-6). Excel, dashboard and notebook assignments need a file the
+ * students download. For an AI draft the AI writes the rows and says WHAT to check (e.g. "sum of amount");
+ * code builds the file (.xlsx, or .csv for notebooks) and computes every expected value from those rows.
+ * Faculty can replace the file with their own; the expected values are computed again from it.
+ */
+
+export const DATA_TYPES = ['excel', 'dashboard', 'notebook'] as const;
+export const needsDataset = (type: string) => (DATA_TYPES as readonly string[]).includes(type);
+
+/** What to compute for one value check. The AI picks these; code computes the expected value. */
+export const valueCheckSpecSchema = z.object({
+  label: z.string(),
+  /** sum / average / min / max of a numeric column, count of rows, or the top value of `by` ranked by the sum of `column` */
+  op: z.enum(['sum', 'average', 'min', 'max', 'count', 'top']),
+  column: z.string(),
+  /** top only: the column whose value is the answer (e.g. product); else "" */
+  by: z.string(),
+  /** Optional filter: only rows where where_column equals where_equals; "" for none */
+  where_column: z.string(),
+  where_equals: z.string(),
+});
+export type ValueCheckSpec = z.infer<typeof valueCheckSpecSchema>;
+
+/** The AI's dataset: header, rows as text (code turns numeric text into numbers), and the checks to compute. */
+export const aiDatasetSchema = z.object({
+  /** e.g. "hr_attrition.xlsx" or "churn.csv"; "" when the assignment needs no dataset */
+  file_name: z.string(),
+  columns: z.array(z.string()),
+  rows: z.array(z.array(z.string())),
+  value_checks: z.array(valueCheckSpecSchema),
+});
+export type AiDataset = z.infer<typeof aiDatasetSchema>;
+
+/** What the draft keeps about its dataset (set by the server only, like origin). */
+export const datasetMetaSchema = z.object({
+  name: z.string().max(120),
+  /** Storage path (assignment-sources bucket); absent for a template's built-in file under samples/ */
+  path: z.string().max(300).optional(),
+  rows: z.number().int(),
+  columns: z.array(z.string().max(120)).max(60),
+  /** The first 5 rows, for the editor's preview */
+  preview: z.array(z.array(z.union([z.string(), z.number(), z.null()]))).max(5),
+  source: z.enum(['ai', 'faculty', 'template']),
+  /** How the value checks were computed, so a replaced file can be checked again */
+  specs: z.array(valueCheckSpecSchema).max(20).optional(),
+});
+export type DatasetMeta = z.infer<typeof datasetMetaSchema>;
+
+export type Cell = string | number | null;
+export interface Table {
+  columns: string[];
+  rows: Cell[][];
+}
+
+const NUM = /^\s*-?\d+(?:\.\d+)?\s*$/;
+const typed = (v: string): Cell => (v === '' ? null : NUM.test(v) ? Number(v) : v);
+
+/** The AI's text rows as a table; rows that do not have one value per column are dropped. */
+export function tableFromAi(d: AiDataset): Table {
+  const columns = d.columns.map((c) => c.trim()).filter(Boolean);
+  return { columns, rows: d.rows.filter((r) => r.length === columns.length).map((r) => r.map((v) => typed(String(v).trim()))) };
+}
+
+/** Problems that make the AI try again (too few rows, checks on columns that don't exist). */
+export function datasetProblems(type: string, d: AiDataset): string[] {
+  if (!needsDataset(type)) return [];
+  const p: string[] = [];
+  const t = tableFromAi(d);
+  if (!d.file_name.trim()) p.push('dataset.file_name is empty: data assignments need a dataset file.');
+  if (t.columns.length < 2) p.push('dataset needs at least 2 columns.');
+  if (t.rows.length < 20) p.push(`dataset needs at least 20 complete rows (got ${t.rows.length}); every row has one value per column.`);
+  if (type !== 'notebook') {
+    for (const s of d.value_checks) {
+      const r = computeCheck(t, s);
+      if (r === null) p.push(`value check "${s.label}" cannot be computed from the dataset (check its op, column, by and filter).`);
+    }
+  }
+  return p;
+}
+
+const colIndex = (t: Table, name: string) => t.columns.findIndex((c) => c.toLowerCase() === name.trim().toLowerCase());
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** One expected value from the table, or null when the spec does not fit the table. */
+export function computeCheck(t: Table, s: ValueCheckSpec): ValueCheck | null {
+  let rows = t.rows;
+  if (s.where_column.trim()) {
+    const w = colIndex(t, s.where_column);
+    if (w === -1) return null;
+    rows = rows.filter((r) => String(r[w] ?? '').toLowerCase() === s.where_equals.trim().toLowerCase());
+  }
+  if (s.op === 'count') return { label: s.label, expected: String(rows.length), tolerance: 0 };
+  const c = colIndex(t, s.column);
+  if (c === -1) return null;
+  const nums = rows.map((r) => r[c]).filter((v): v is number => typeof v === 'number');
+  if (!nums.length) return null;
+  const decimals = nums.some((n) => !Number.isInteger(n));
+  if (s.op === 'top') {
+    const b = colIndex(t, s.by);
+    if (b === -1) return null;
+    const sums = new Map<string, number>();
+    for (const r of rows) if (typeof r[c] === 'number' && r[b] !== null) sums.set(String(r[b]), (sums.get(String(r[b])) ?? 0) + (r[c] as number));
+    const sorted = [...sums.entries()].sort((x, y) => y[1] - x[1]);
+    if (!sorted.length || (sorted[1] && sorted[1][1] === sorted[0][1])) return null; // a tie has no single answer
+    return { label: s.label, expected: sorted[0][0], tolerance: 0 };
+  }
+  const value =
+    s.op === 'sum' ? nums.reduce((a, b) => a + b, 0) : s.op === 'average' ? nums.reduce((a, b) => a + b, 0) / nums.length : s.op === 'min' ? Math.min(...nums) : Math.max(...nums);
+  const v = round2(value);
+  const expected = s.op === 'average' || decimals ? v.toFixed(2) : String(v);
+  return { label: s.label, expected, tolerance: s.op === 'average' || decimals ? 0.01 : s.op === 'sum' ? 1 : 0 };
+}
+
+export const computeChecks = (t: Table, specs: ValueCheckSpec[]) => specs.map((s) => computeCheck(t, s)).filter((v): v is ValueCheck => !!v);
+
+const csvCell = (v: Cell) => (v === null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+export const tableCsv = (t: Table) => [t.columns, ...t.rows].map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
+
+/** A .csv or .xlsx file (by extension) from a table. */
+export async function tableFile(t: Table, name: string): Promise<{ buffer: Buffer; mime: string }> {
+  if (/\.csv$/i.test(name)) return { buffer: Buffer.from(tableCsv(t), 'utf8'), mime: 'text/csv' };
+  return { buffer: await datasetTableXlsx(t.columns, t.rows), mime: XLSX_MIME };
+}
+
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const datasetMime = (name: string) => (/\.csv$/i.test(name) ? 'text/csv' : XLSX_MIME);
+
+/** The file name: safe characters, the right extension for the assignment type. */
+export function datasetName(raw: string, type: string): string {
+  const ext = type === 'notebook' ? '.csv' : '.xlsx';
+  const base = (raw.replace(/\.[a-z0-9]+$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'dataset').slice(0, 60);
+  return `${base}${ext}`;
+}
+
+function parseCsv(text: string): string[][] {
+  const out: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') (cell += '"'), i++;
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') row.push(cell), (cell = '');
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell);
+      if (row.some((c) => c !== '')) out.push(row);
+      row = [];
+      cell = '';
+    } else cell += ch;
+  }
+  row.push(cell);
+  if (row.some((c) => c !== '')) out.push(row);
+  return out;
+}
+
+/** A faculty file (.csv or the first sheet of an .xlsx) as a table: the first row is the header. */
+export async function readTable(buffer: Buffer, name: string): Promise<Table> {
+  let grid: string[][];
+  if (/\.csv$/i.test(name)) grid = parseCsv(buffer.toString('utf8').replace(/^\uFEFF/, ''));
+  else {
+    const { sheets } = await readCells(buffer);
+    const first = sheets.find((s) => s.cells.length) ?? sheets[0];
+    if (!first) throw new Error('The workbook has no sheets.');
+    const rowOf = (ref: string) => Number(ref.replace(/^[A-Z]+/, ''));
+    const colOf = (ref: string) => ref.replace(/\d+$/, '').split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+    const byRow = new Map<number, string[]>();
+    for (const c of first.cells) {
+      const r = rowOf(c.ref);
+      const row = byRow.get(r) ?? [];
+      row[colOf(c.ref) - 1] = c.value ?? '';
+      byRow.set(r, row);
+    }
+    grid = [...byRow.entries()].sort((a, b) => a[0] - b[0]).map(([, r]) => Array.from(r, (v) => v ?? ''));
+  }
+  if (grid.length < 2) throw new Error('The file needs a header row and at least one data row.');
+  const columns = grid[0].map((c) => c.trim());
+  while (columns.length && !columns[columns.length - 1]) columns.pop();
+  if (columns.length < 1) throw new Error('The first row must name the columns.');
+  return { columns, rows: grid.slice(1).map((r) => columns.map((_, i) => typed(String(r[i] ?? '').trim()))) };
+}
+
+/** The draft's record of its dataset. */
+export function datasetMeta(t: Table, name: string, source: DatasetMeta['source'], path?: string, specs?: ValueCheckSpec[]): DatasetMeta {
+  return {
+    name,
+    ...(path ? { path } : {}),
+    rows: t.rows.length,
+    columns: t.columns.slice(0, 60),
+    preview: t.rows.slice(0, 5).map((r) => r.slice(0, 60).map((v) => (typeof v === 'string' ? v.slice(0, 120) : v))),
+    source,
+    ...(specs?.length ? { specs } : {}),
+  };
+}
+
+/** Builds the file from the AI's rows, stores it, and returns the draft's dataset record and computed checks. */
+export async function storeAiDataset(ownerId: string, type: string, d: AiDataset): Promise<{ meta: DatasetMeta; checks: ValueCheck[] } | null> {
+  if (!needsDataset(type)) return null;
+  const t = tableFromAi(d);
+  if (t.rows.length === 0) return null;
+  const name = datasetName(d.file_name, type);
+  const path = `${ownerId}/datasets/${randomUUID()}/${name}`;
+  const file = await tableFile(t, name);
+  await uploadSource(path, file.buffer, file.mime);
+  const specs = type === 'notebook' ? [] : d.value_checks;
+  return { meta: datasetMeta(t, name, 'ai', path, specs), checks: computeChecks(t, specs) };
+}
+
+/** The dataset file's bytes: from storage, or a template's built-in file under samples/. */
+export async function datasetBytes(meta: Pick<DatasetMeta, 'name' | 'path'>, samplesDir: URL): Promise<Buffer> {
+  if (!meta.path) return readFile(new URL(meta.name, samplesDir));
+  const { data, error } = await supabaseAdmin.storage.from(SOURCE_BUCKET).download(meta.path);
+  if (error || !data) throw new Error(`Download ${meta.path} failed: ${error?.message ?? 'no data'}`);
+  return Buffer.from(await data.arrayBuffer());
+}
+
+export const removeDataset = (meta?: Pick<DatasetMeta, 'path'> | null) => (meta?.path ? removeSources([meta.path]) : Promise.resolve());
+
+/** "Uses a dataset" in the task text, for the missing-file warning. */
+export const MENTIONS_DATA = /\b(dataset|data ?set|csv|\.xlsx|spreadsheet of|table of \d+|\d+\s+(?:rows|records|employees|orders|customers|transactions))\b/i;

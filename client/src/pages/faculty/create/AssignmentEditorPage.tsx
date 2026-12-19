@@ -29,6 +29,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import SourcePanel, { type PromptInput, type SourceTab, type UploadInput } from './SourcePanel'
 import DraftCard from './DraftCard'
+import DatasetBlock from './DatasetBlock'
 import PublishBar, { defaultDeadline, type PublishSettings } from './PublishBar'
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error'
@@ -369,12 +370,13 @@ export default function AssignmentEditorPage() {
   const totalOk = total === doc.total_marks
   const checks = questionChecks(doc, sqlCheck)
   const firstError = checks.findIndex((c) => c.status === 'error')
+  const blocking = problems.filter((p) => !p.startsWith(NO_DATASET))
   const blockedReason = !totalOk
     ? 'Rubric marks must add up to the total.'
     : firstError !== -1
       ? `Fix Q${firstError + 1}'s model answer.`
-      : problems.length
-      ? problems[0]
+      : blocking.length
+      ? blocking[0]
       : save === 'error'
         ? "Couldn't save the draft. Check your connection."
         : null
@@ -432,6 +434,24 @@ export default function AssignmentEditorPage() {
             checks={readOnly ? undefined : checks}
             checking={checking}
             onCheckQueries={checkQueries}
+            datasetBlock={
+              ['excel', 'dashboard', 'notebook'].includes(doc.submission_type) && (!readOnly || doc.dataset) ? (
+                <DatasetBlock
+                  assignmentId={a.id}
+                  doc={doc}
+                  readOnly={readOnly}
+                  beforeReplace={flush}
+                  onReplaced={(r) => {
+                    setDoc((d) => {
+                      const next = { ...d!, dataset: r.draft.dataset, value_checks: r.draft.value_checks }
+                      docRef.current = next
+                      return next
+                    })
+                    setProblems(r.problems)
+                  }}
+                />
+              ) : undefined
+            }
             saveLabel={readOnly ? null : (
               <span className="inline-flex items-center gap-1.5">
                 {save === 'saving' && <Loader2 className="size-3.5 animate-spin" />}
@@ -674,6 +694,9 @@ function ChecksPanel({
     </section>
   )
 }
+
+/** Must match the server's "no dataset" warning (routes/faculty.ts NO_DATASET): shown, but publishing goes ahead. */
+const NO_DATASET = 'No dataset attached:'
 
 /** Must match the server's marker (server/src/assignments/draft.ts LEAK_PREFIX). */
 const LEAK_PREFIX = 'Answer shown to students:'

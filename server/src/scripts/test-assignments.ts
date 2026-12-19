@@ -47,6 +47,62 @@ async function upload(token: string, file: { name: string; type: string; bytes: 
   return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
 }
 
+/** Audit P0-5/P0-6: AI data assignments get a real dataset file; code computes the expected values from it. */
+async function datasetChecks(fa: ReturnType<typeof client>, token: string) {
+  const gen = await fa('POST', '/faculty/assignments/drafts', { source: 'prompt', prompt: 'Excel HR attrition analysis for 40 employees', submission_type: 'excel', total_marks: 20, domain: 'DA' });
+  check('dataset: AI Excel draft created (201)', gen.status === 201, JSON.stringify(gen.body).slice(0, 200));
+  const got = await fa('GET', `/faculty/assignments/${gen.body.id}`);
+  const ds = got.body.draft?.dataset;
+  check('dataset: the draft has a stored .xlsx with rows and a 5-row preview',
+    ds?.name === 'hr_attrition.xlsx' && ds.rows === 24 && ds.preview.length === 5 && ds.source === 'ai' && ds.columns.length === 4, JSON.stringify(ds));
+  const vc = got.body.draft?.value_checks ?? [];
+  // Expected values come from the rows (mock: 24 employees, salary 30000 + ((k*7919)%50)*1000).
+  const salaries = Array.from({ length: 24 }, (_, k) => 30000 + ((k * 7919) % 50) * 1000);
+  const total = salaries.reduce((a, b) => a + b, 0);
+  const byDept = new Map<string, number>();
+  salaries.forEach((s, k) => byDept.set(['Sales', 'Tech', 'HR', 'Ops'][k % 4], (byDept.get(['Sales', 'Tech', 'HR', 'Ops'][k % 4]) ?? 0) + s));
+  const top = [...byDept.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  check('dataset: value checks computed by code from the rows',
+    vc.length === 3 && vc[0].expected === String(total) && vc[1].expected === '5' && vc[2].expected === top, JSON.stringify(vc));
+  check('dataset: no public file URL in the draft', !JSON.stringify(got.body).includes('http'), '');
+  const dl = await fetch(`${API}/api/faculty/assignments/${gen.body.id}/dataset`, { headers: { Authorization: `Bearer ${token}` } });
+  const bytes = Buffer.from(await dl.arrayBuffer());
+  check('dataset: Download returns the .xlsx', dl.ok && /spreadsheetml/.test(dl.headers.get('content-type') ?? '') && bytes.subarray(0, 2).toString() === 'PK', String(dl.status));
+
+  // Autosave cannot change the dataset record (server-only, like origin).
+  const forged = await fa('PUT', `/faculty/assignments/${gen.body.id}/draft`, { ...got.body.draft, dataset: { ...ds, name: 'evil.xlsx', path: 'someone/else.xlsx' } });
+  const after = await fa('GET', `/faculty/assignments/${gen.body.id}`);
+  check('dataset: autosave cannot overwrite the dataset record', forged.status === 200 && after.body.draft.dataset.name === 'hr_attrition.xlsx' && after.body.draft.dataset.path === ds.path);
+
+  // "Replace with my file": a CSV with different numbers; expected values are computed again.
+  const csv = 'employee_id,department,monthly_salary,left_company\n' + Array.from({ length: 10 }, (_, k) => `${k + 1},${k < 6 ? 'Ops' : 'HR'},1000,${k < 2 ? 'Yes' : 'No'}`).join('\n');
+  const form = new FormData();
+  form.append('file', new Blob([csv], { type: 'text/csv' }), 'My Staff.csv');
+  const rep = await fetch(`${API}/api/faculty/assignments/${gen.body.id}/dataset`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+  const rb = (await rep.json()) as any;
+  const rvc = rb.draft?.value_checks ?? [];
+  check('dataset: faculty file replaces it and the expected values follow the new rows',
+    rep.status === 200 && rb.draft.dataset.name === 'my_staff.csv' && rb.draft.dataset.source === 'faculty' && rb.draft.dataset.rows === 10 &&
+      rvc.find((v: any) => v.label === 'Total monthly salary')?.expected === '10000' && rvc.find((v: any) => v.label === 'Top department by salary')?.expected === 'Ops',
+    JSON.stringify(rb).slice(0, 300));
+  const bad = new FormData();
+  bad.append('file', new Blob(['hello'], { type: 'application/pdf' }), 'x.pdf');
+  const badRes = await fetch(`${API}/api/faculty/assignments/${gen.body.id}/dataset`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: bad });
+  check('dataset: a non-.xlsx/.csv file is refused (400)', badRes.status === 400);
+
+  // Templates: the notebook template ships telco_churn.csv (P0-6).
+  const nb = await fa('POST', '/faculty/assignments/drafts', { source: 'template', template_id: 'notebook-churn' });
+  const nbGot = await fa('GET', `/faculty/assignments/${nb.body.id}`);
+  check('dataset: churn notebook template has telco_churn.csv attached', nbGot.body.draft?.dataset?.name === 'telco_churn.csv' && nbGot.body.draft.dataset.rows === 7043, JSON.stringify(nbGot.body.draft?.dataset ?? null).slice(0, 120));
+
+  // A data task that mentions a dataset but has none: a warning, not a block.
+  const nbDraft = { ...nbGot.body.draft };
+  delete nbDraft.dataset;
+  await pool.query(`update public.assignments set draft = $2 where id = $1`, [nb.body.id, nbDraft]);
+  const warn = await fa('PUT', `/faculty/assignments/${nb.body.id}/draft`, nbDraft);
+  check('dataset: missing file is warned about in "Checked before you publish"', (warn.body.problems ?? []).some((p: string) => p.startsWith('No dataset attached:')), JSON.stringify(warn.body.problems));
+}
+
 async function uploadChecks() {
   const faToken = await tokenFor('faculty.a@parakh.demo');
   const fa = client(faToken);
@@ -138,7 +194,7 @@ function unitChecks() {
   check('zod: AI draft without a rubric is rejected', !missing.success);
   const wrongType = aiDraftSchema.safeParse({ ...sqlT, rubric: [{ name: 'x', description: '', max_marks: '4', levels: [] }] });
   check('zod: marks given as text are rejected', !wrongType.success);
-  check('zod: a complete draft is accepted', aiDraftSchema.safeParse(sqlT).success);
+  check('zod: a complete draft is accepted', aiDraftSchema.safeParse({ ...sqlT, dataset: { file_name: '', columns: [], rows: [], value_checks: [] } }).success);
 
   for (const t of TEMPLATES) {
     const p = draftProblems(t.draft);
@@ -266,6 +322,7 @@ async function apiChecks(startedAt: Date) {
   const short = await fa('POST', '/faculty/assignments/drafts', { source: 'prompt', prompt: 'sql', submission_type: 'sql', total_marks: 10, domain: 'DA' });
   check('too-short prompt gives a readable 400', short.status === 400 && /^Describe the assignment in at least 15 characters/.test(short.body.error), short.body.error);
 
+  await datasetChecks(fa, await tokenFor('faculty.a@parakh.demo'));
   await uploadChecks();
 
 }
@@ -274,8 +331,10 @@ async function apiChecks(startedAt: Date) {
  *  so a live user's work in the same minutes is never touched. */
 async function cleanup(startedAt: Date) {
   const { rows: files } = await pool.query(
-    `select type_config->'source_file'->>'path' as path from public.assignments where is_test and created_at >= $1
-        and created_by in (select id from public.profiles where email in ('faculty.a@parakh.demo', 'faculty.b@parakh.demo'))`,
+    `select p as path from public.assignments a
+       cross join lateral (values (a.type_config->'source_file'->>'path'), (a.draft->'dataset'->>'path')) v(p)
+      where a.is_test and a.created_at >= $1 and p is not null
+        and a.created_by in (select id from public.profiles where email in ('faculty.a@parakh.demo', 'faculty.b@parakh.demo'))`,
     [startedAt],
   );
   await removeSources(files.map((f) => f.path));

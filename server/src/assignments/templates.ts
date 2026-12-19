@@ -387,6 +387,7 @@ export const TEMPLATES: Template[] = [
       good: { file: 'notebook-churn-good.ipynb' },
       mistakes: { file: 'notebook-churn-mistakes.ipynb' },
     },
+    dataset: 'telco_churn.csv',
   },
   {
     id: 'github-fsd-crud',

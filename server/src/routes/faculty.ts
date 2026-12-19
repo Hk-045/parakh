@@ -13,6 +13,12 @@ import { convertDocument, generateDraft } from '../assignments/generate.js';
 import { checkReferenceQueries, type SqlCheck } from '../assignments/sqlcheck.js';
 import { MAX_SOURCE_BYTES, SOURCE_MIME, readSourceDoc } from '../assignments/sourceDoc.js';
 import { removeSources, signedSourceUrl, uploadSource } from '../lib/storage.js';
+import {
+  MENTIONS_DATA, computeChecks, datasetBytes, datasetMeta, datasetMime, datasetName, needsDataset, readTable, removeDataset, storeAiDataset, tableFile,
+  type AiDataset, type DatasetMeta,
+} from '../assignments/dataset.js';
+
+const SAMPLES_DIR = new URL('../../../samples/', import.meta.url);
 
 export const facultyRouter = Router();
 facultyRouter.use('/faculty', requireAuth, requireRole('faculty'));
@@ -166,6 +172,37 @@ async function loadVisible(req: Request, id: string) {
 
 const sourcePath = (a: { type_config?: { source_file?: SourceFile } | null }) => a.type_config?.source_file?.path;
 
+/** Audit P0-5: code builds the AI's dataset file and computes the value checks from its rows. */
+async function attachAiDataset(ownerId: string, draft: DraftDoc, dataset: AiDataset): Promise<void> {
+  try {
+    const r = await storeAiDataset(ownerId, draft.submission_type, dataset);
+    if (!r) return;
+    draft.dataset = r.meta;
+    if (draft.submission_type !== 'notebook' && r.checks.length) draft.value_checks = r.checks;
+  } catch (e) {
+    // The draft still opens; the editor warns that no dataset is attached and faculty can add their own.
+    console.error('[dataset]', (e as Error).message);
+  }
+}
+
+const templateMeta = new Map<string, DatasetMeta>();
+/** A template's built-in dataset (samples/), with its preview. */
+async function templateDataset(file: string): Promise<DatasetMeta | undefined> {
+  if (templateMeta.has(file)) return templateMeta.get(file);
+  try {
+    const buf = await datasetBytes({ name: file }, SAMPLES_DIR);
+    const meta = datasetMeta(await readTable(buf, file), file, 'template');
+    templateMeta.set(file, meta);
+    return meta;
+  } catch (e) {
+    console.error('[dataset]', (e as Error).message);
+    return undefined;
+  }
+}
+
+/** Prefix of the editor's "no dataset" warning (the client shows it amber and lets publish go ahead). */
+const NO_DATASET = 'No dataset attached:';
+
 // ---------------------------------------------------------------------------
 // Lookups
 // ---------------------------------------------------------------------------
@@ -240,10 +277,12 @@ facultyRouter.post('/faculty/assignments/drafts', async (req, res) => {
     const t = findTemplate(body.template_id);
     if (!t) throw new HttpError(400, 'That template does not exist.');
     const draft: DraftDoc = { ...structuredClone(t.draft), origin: { source: 'template', template_id: t.id } };
+    if (t.dataset) draft.dataset = await templateDataset(t.dataset);
     const { id } = await insertDraft(req, draft, 'template');
     return res.status(201).json({ id });
   }
-  const { draft, meta } = await generateDraft(body);
+  const { draft, meta, dataset } = await generateDraft(body);
+  await attachAiDataset(req.user!.id, draft, dataset);
   const { id } = await insertDraft(req, draft, 'prompt', meta);
   res.status(201).json({ id, ai: meta });
 });
@@ -261,7 +300,7 @@ facultyRouter.post('/faculty/assignments/upload', async (req, res) => {
   if (existing && existing.status !== 'draft') throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
 
   const doc = await readSourceDoc(req.file);
-  const { draft, meta } = await convertDocument({
+  const { draft, meta, dataset } = await convertDocument({
     doc,
     submission_type: body.submission_type,
     total_marks: body.total_marks,
@@ -276,6 +315,7 @@ facultyRouter.post('/faculty/assignments/upload', async (req, res) => {
     console.error('[upload]', (e as Error).message);
     throw new HttpError(502, "Couldn't store the file, so nothing was saved. Try again.");
   }
+  await attachAiDataset(req.user!.id, draft, dataset);
   const sourceFile: SourceFile = { path, name: doc.name, mime: SOURCE_MIME[doc.kind], size: doc.size, ...(doc.pages ? { pages: doc.pages } : {}) };
 
   try {
@@ -292,12 +332,14 @@ facultyRouter.post('/faculty/assignments/upload', async (req, res) => {
       if (upd.rowCount === 0) throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
       const old = sourcePath(existing);
       if (old) await removeSources([old]);
+      await removeDataset(existing.draft?.dataset);
       return res.json({ id: existing.id, ai: meta, sql_check: sqlCheck ?? null });
     }
     const { id, sqlCheck } = await insertDraft(req, draft, 'upload', meta, sourceFile);
     res.status(201).json({ id, ai: meta, sql_check: sqlCheck ?? null });
   } catch (e) {
     await removeSources([path]);
+    await removeDataset(draft.dataset);
     throw e;
   }
 });
@@ -360,6 +402,7 @@ facultyRouter.put('/faculty/assignments/:id/draft', async (req, res) => {
   if (a.status !== 'draft') throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
   const draft = parse(draftDocSchema, req.body, true);
   draft.origin = a.draft?.origin; // origin is set by the server only
+  draft.dataset = a.draft?.dataset; // so is the dataset (its own upload route)
   const { rows } = await pool.query(
     `update public.assignments
         set draft = $2, title = $3, problem_statement = $4, domain = $5, submission_type = $6, total_marks = $7, updated_at = now()
@@ -375,7 +418,8 @@ facultyRouter.post('/faculty/assignments/:id/regenerate', async (req, res) => {
   const a = await loadOwn(req, req.params.id);
   if (a.status !== 'draft') throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
   const body = parse(generateInput, req.body);
-  const { draft, meta } = await generateDraft(body);
+  const { draft, meta, dataset } = await generateDraft(body);
+  await attachAiDataset(req.user!.id, draft, dataset);
   const sqlCheck = await sqlCheckFor(draft);
   await pool.query(
     `update public.assignments
@@ -387,6 +431,7 @@ facultyRouter.post('/faculty/assignments/:id/regenerate', async (req, res) => {
   // The draft no longer comes from the uploaded file, so the file goes too.
   const old = sourcePath(a);
   if (old) await removeSources([old]);
+  await removeDataset(a.draft?.dataset);
   res.json({ draft, ai: meta, sql_check: sqlCheck ?? null });
 });
 
@@ -406,12 +451,80 @@ facultyRouter.post('/faculty/assignments/:id/check-sql', async (req, res) => {
 
 /** The editor's list: rule problems, then answers the task text gives away (audit P0-2; these block publishing). */
 function editorProblems(draft: DraftDoc, sqlCheck: unknown): string[] {
+  const missing =
+    needsDataset(draft.submission_type) && !draft.dataset && MENTIONS_DATA.test(`${draft.problem_statement}\n${draft.type_notes ?? ''}`)
+      ? [`${NO_DATASET} the task talks about a dataset, but students have no file to download. Add one under Dataset.`]
+      : [];
   try {
-    return [...draftProblems(draft), ...answerLeaks(draft, sqlCheckRows(sqlCheck as never))];
+    return [...draftProblems(draft), ...answerLeaks(draft, sqlCheckRows(sqlCheck as never)), ...missing];
   } catch {
-    return draftProblems(draft);
+    return [...draftProblems(draft), ...missing];
   }
 }
+
+/** "Download": the draft's dataset file (faculty who can see the assignment). */
+facultyRouter.get('/faculty/assignments/:id/dataset', async (req, res) => {
+  const a = await loadVisible(req, req.params.id);
+  const meta = a.draft?.dataset as DatasetMeta | undefined;
+  if (!meta) throw new HttpError(404, 'This assignment has no dataset.');
+  const buf = await datasetBytes(meta, SAMPLES_DIR).catch(() => {
+    throw new HttpError(502, "Couldn't get the dataset. Try again.");
+  });
+  res.setHeader('Content-Type', datasetMime(meta.name));
+  res.setHeader('Content-Disposition', `attachment; filename="${meta.name}"`);
+  res.send(buf);
+});
+
+/** "Replace with my file": the faculty's .xlsx or .csv becomes the dataset; value checks are computed again from it. */
+facultyRouter.post('/faculty/assignments/:id/dataset', async (req, res) => {
+  const a = await loadOwn(req, req.params.id);
+  if (a.status !== 'draft') throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
+  await readUpload(req, res);
+  if (!req.file) throw new HttpError(400, 'Choose an .xlsx or .csv file.');
+  const original = req.file.originalname || 'dataset';
+  if (!/\.(xlsx|csv)$/i.test(original)) throw new HttpError(400, 'Upload the dataset as .xlsx or .csv.');
+  const draft = parse(draftDocSchema, a.draft, true);
+  if (!needsDataset(draft.submission_type)) throw new HttpError(400, 'Only Excel, dashboard and notebook assignments have a dataset.');
+  let table;
+  try {
+    table = await readTable(req.file.buffer, original);
+  } catch (e) {
+    throw new HttpError(400, `Couldn't read that file: ${(e as Error).message}`);
+  }
+  if (table.rows.length === 0) throw new HttpError(400, 'The file has a header row but no data rows.');
+  const ext = /\.csv$/i.test(original) ? '.csv' : '.xlsx';
+  const name = datasetName(original, draft.submission_type).replace(/\.(csv|xlsx)$/, ext);
+  const path = `${req.user!.id}/datasets/${randomUUID()}/${name}`;
+  const file = await tableFile(table, name);
+  try {
+    await uploadSource(path, ext === '.csv' ? req.file.buffer : file.buffer, file.mime);
+  } catch (e) {
+    console.error('[dataset]', (e as Error).message);
+    throw new HttpError(502, "Couldn't store the file, so nothing changed. Try again.");
+  }
+  const old = draft.dataset;
+  const specs = old?.specs ?? [];
+  draft.dataset = datasetMeta(table, name, 'faculty', path, specs);
+  // Expected values come from the new file. Checks with no recipe (typed by faculty or from a template) stay; faculty review them.
+  let recomputed = 0;
+  if (draft.submission_type !== 'notebook' && specs.length) {
+    const checks = computeChecks(table, specs);
+    recomputed = checks.length;
+    const byLabel = new Map(checks.map((c) => [c.label, c]));
+    const specLabels = new Set(specs.map((x) => x.label));
+    draft.value_checks = [...(draft.value_checks ?? []).filter((v) => !specLabels.has(v.label)), ...byLabel.values()];
+  }
+  const { rows } = await pool.query(
+    `update public.assignments set draft = $2, updated_at = now() where id = $1 and status = 'draft' returning updated_at`,
+    [a.id, draft],
+  );
+  if (rows.length === 0) {
+    await removeSources([path]);
+    throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
+  }
+  await removeDataset(old);
+  res.json({ draft, updated_at: rows[0].updated_at, recomputed, problems: editorProblems(draft, a.type_config?.sql_check) });
+});
 
 facultyRouter.delete('/faculty/assignments/:id', async (req, res) => {
   const a = await loadOwn(req, req.params.id);
@@ -419,6 +532,7 @@ facultyRouter.delete('/faculty/assignments/:id', async (req, res) => {
   await pool.query(`delete from public.assignments where id = $1 and status = 'draft'`, [a.id]);
   const old = sourcePath(a);
   if (old) await removeSources([old]);
+  await removeDataset(a.draft?.dataset);
   res.status(204).end();
 });
 

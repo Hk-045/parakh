@@ -98,17 +98,24 @@ export function salesValueChecks(): ValueCheck[] {
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const col = (i: number) => String.fromCharCode(65 + i);
 
 /** A minimal one-sheet .xlsx ("Data") with the raw rows. */
 export async function datasetXlsx(rows = rawOrders()): Promise<Buffer> {
   const header = ['order_id', 'order_date', 'region', 'product', 'quantity', 'amount'];
-  const cell = (r: number, c: number, v: string | number) =>
-    typeof v === 'number' ? `<c r="${col(c)}${r}"><v>${v}</v></c>` : `<c r="${col(c)}${r}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`;
-  const lines = [header, ...rows.map((o) => [o.order_id, o.order_date, o.region, o.product, o.quantity, o.amount])];
+  return datasetTableXlsx(header, rows.map((o) => [o.order_id, o.order_date, o.region, o.product, o.quantity, o.amount]));
+}
+
+/** Column letters past Z too (AA, AB, ...). */
+const colName = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : colName(Math.floor(i / 26) - 1) + String.fromCharCode(65 + (i % 26)));
+
+/** A minimal one-sheet .xlsx ("Data") from a header and rows (any table; used for AI-made datasets too). */
+export async function datasetTableXlsx(header: string[], rows: (string | number | null)[][]): Promise<Buffer> {
+  const cell = (r: number, c: number, v: string | number | null) =>
+    v === null ? '' : typeof v === 'number' ? `<c r="${colName(c)}${r}"><v>${v}</v></c>` : `<c r="${colName(c)}${r}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`;
+  const lines = [header, ...rows];
   const sheet =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-    `<dimension ref="A1:F${lines.length}"/><sheetData>` +
+    `<dimension ref="A1:${colName(Math.max(header.length - 1, 0))}${lines.length}"/><sheetData>` +
     lines.map((l, i) => `<row r="${i + 1}">${l.map((v, c) => cell(i + 1, c, v)).join('')}</row>`).join('') +
     `</sheetData></worksheet>`;
   const zip = new JSZip();

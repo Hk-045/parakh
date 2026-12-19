@@ -49,12 +49,14 @@ interface Props {
   onCheckQueries?: () => void
   /** "Made from <file> · View original", for drafts made from an uploaded document */
   sourceFile?: ReactNode
+  /** Excel, dashboard and notebook: the Dataset section */
+  datasetBlock?: ReactNode
 }
 
 const HEADING: Record<string, string> = { template: 'Template draft', upload: 'Draft from your document' }
 
 /** The editable AI/template draft (design/Create: right card). */
-export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, checks, checking, onCheckQueries, sourceFile }: Props) {
+export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, checks, checking, onCheckQueries, sourceFile, datasetBlock }: Props) {
   const sql = doc.submission_type === 'sql'
   const origin = doc.origin
   const setQ = (i: number, patch: Partial<Question>) => onChange({ questions: doc.questions.map((q, j) => (j === i ? { ...q, ...patch } : q)) })
@@ -229,6 +231,8 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
             </details>
           </Block>
         )}
+
+        {datasetBlock}
 
         {(doc.submission_type === 'excel' || doc.submission_type === 'dashboard') && (
           <Block

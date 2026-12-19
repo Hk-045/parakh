@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { hideTest } from '../lib/testData.js';
 import { answerSecrets, guardDeep, hideAnswers } from '../lib/answer-guard.js';
-import { readFile } from 'node:fs/promises';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
+import { datasetBytes, datasetMime } from '../assignments/dataset.js';
 import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { env } from '../env.js';
@@ -42,7 +42,7 @@ interface StudentAssignment {
   sql_schema: string | null;
   sql_seed: string | null;
   type_config: Record<string, any> | null;
-  draft: { origin?: { template_id?: string } } | null;
+  draft: { origin?: { template_id?: string }; dataset?: { name: string; path?: string } } | null;
   my_cohort_ids: string[];
 }
 
@@ -165,7 +165,7 @@ studentRouter.get('/student/assignments/:id', async (req, res) => {
     tables: sql && a.sql_schema ? describeTables(a.sql_schema) : [],
     question_file: file ? { name: file.name, mime: file.mime } : null,
     accepts: a.submission_type === 'github' && a.domain === 'GenAI' ? GENAI_SCREENSHOTS : TYPE_FILES[a.submission_type],
-    dataset: datasetFor(a) ?? null,
+    dataset: datasetFor(a)?.name ?? null,
     submissions: history.rows,
   });
 });
@@ -183,19 +183,27 @@ studentRouter.get('/student/assignments/:id/question-file', async (req, res) => 
   }
 });
 
-/** The dataset a template assignment is built on (e.g. sales_data.xlsx), from samples/. */
-function datasetFor(a: StudentAssignment) {
+/** The assignment's dataset: the draft's own file (AI-built or faculty's), or a template's built-in file under samples/. */
+function datasetFor(a: StudentAssignment): { name: string; path?: string } | undefined {
+  const own = a.draft?.dataset as { name: string; path?: string } | undefined;
+  if (own?.name) return { name: own.name, ...(own.path ? { path: own.path } : {}) };
   const t = a.draft?.origin?.template_id ? findTemplate(a.draft.origin.template_id) : undefined;
-  return t?.draft.submission_type === a.submission_type ? t.dataset : undefined;
+  return t?.draft.submission_type === a.submission_type && t.dataset ? { name: t.dataset } : undefined;
 }
 
 studentRouter.get('/student/assignments/:id/dataset', async (req, res) => {
   const a = await loadForStudent(req, req.params.id);
   const file = datasetFor(a);
   if (!file) throw new HttpError(404, 'This assignment has no dataset to download.');
-  const buf = await readFile(new URL(file, SAMPLES_DIR));
-  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.setHeader('Content-Disposition', `attachment; filename="${file}"`);
+  let buf: Buffer;
+  try {
+    buf = await datasetBytes(file, SAMPLES_DIR);
+  } catch (e) {
+    console.error('[student]', (e as Error).message);
+    throw new HttpError(502, "Couldn't get the dataset. Try again.");
+  }
+  res.setHeader('Content-Type', datasetMime(file.name));
+  res.setHeader('Content-Disposition', `attachment; filename="${file.name}"`);
   res.send(buf);
 });
 

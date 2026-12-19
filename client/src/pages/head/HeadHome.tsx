@@ -130,11 +130,12 @@ function Body({ d, days, qs }: { d: Overview; days: number; qs: string }) {
       <SummaryCard d={d} pendingTo={list('pending')} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         <StatCard label="Assignments" value={k.assignments} trend={<Trend value={d.trends.assignments} unit="" days={days} />} hint={`in ${days} days`} to={list('assignments')} />
+        {/* The trend is in points of the submission rate, so the card leads with the rate. */}
         <StatCard
-          label="Submissions"
-          value={k.submissions}
-          trend={<Trend value={d.trends.submission_rate} unit=" pts" days={days} />}
-          hint={<>{k.submission_rate === null ? 'No deadline yet' : `${pctText(k.submission_rate)} of expected`}</>}
+          label="Submitted"
+          value={k.submission_rate === null ? k.submissions : pctText(k.submission_rate)}
+          trend={k.submission_rate === null ? undefined : <Trend value={d.trends.submission_rate} unit=" pts" days={days} />}
+          hint={k.submission_rate === null ? `${k.submissions} submissions · no deadline yet` : `of ${k.expected_due} due`}
           to={list('submissions')}
         />
         <StatCard
@@ -207,7 +208,8 @@ function CohortsTable({ rows, rule, qs }: { rows: CohortRow[]; rule: string; qs:
       key: 'status',
       header: 'Status',
       sortValue: (r) => ({ at_risk: 0, watch: 1, on_track: 2, no_data: 3 })[r.status],
-      cell: (r) => <StatusBadge status={r.status} />,
+      // The reason sits on the badge, so the status never needs the tooltip to make sense.
+      cell: (r) => <StatusBadge status={r.status} label={r.status_reason ? `${r.status === 'at_risk' ? 'At risk' : 'Watch'} · ${r.status_reason}` : undefined} />,
     },
   ]
   return (

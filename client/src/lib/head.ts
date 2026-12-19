@@ -44,6 +44,8 @@ export interface CohortRow {
   concerns_changed: number
   at_risk_students: number
   status: CohortStatus
+  /** Why At risk / Watch: "72% submitted", "avg 64%" */
+  status_reason?: string | null
 }
 export interface HeatCell {
   cohort_id: string

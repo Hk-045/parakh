@@ -36,6 +36,8 @@ function rules() {
   check('status rule: submission rate 74% → at risk', A.cohortStatus(90, 74) === 'at_risk');
   check('status rule: 60% / 75% exactly → watch (not at risk)', A.cohortStatus(60, 75) === 'watch');
   check('status rule: 70% / 85% → on track', A.cohortStatus(70, 85) === 'on_track');
+  check('status reason: the number that crossed the line', A.cohortStatusReason(83, 72) === '72% submitted' && A.cohortStatusReason(64, 90) === 'avg 64%' && A.cohortStatusReason(55, 70) === '70% submitted, avg 55%', `${A.cohortStatusReason(83, 72)} | ${A.cohortStatusReason(64, 90)} | ${A.cohortStatusReason(55, 70)}`);
+  check('status reason: none when on track', A.cohortStatusReason(80, 90) === null);
   check('status rule: only an average (no deadline passed yet) still rates', A.cohortStatus(65, null) === 'watch');
   check('status rule text says the numbers', /60%/.test(A.STATUS_RULE_TEXT) && /75%/.test(A.STATUS_RULE_TEXT));
 

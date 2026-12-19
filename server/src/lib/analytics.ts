@@ -31,6 +31,17 @@ export function cohortStatus(avgPct: number | null, ratePct: number | null): Coh
   return 'on_track';
 }
 
+/** Why a cohort is At risk or Watch, in a few words: the number(s) that crossed the line ("72% submitted", "avg 64%"). */
+export function cohortStatusReason(avgPct: number | null, ratePct: number | null): string | null {
+  const status = cohortStatus(avgPct, ratePct);
+  if (status !== 'at_risk' && status !== 'watch') return null;
+  const limits = STATUS_RULE[status];
+  const parts: string[] = [];
+  if (ratePct !== null && ratePct < limits.rate) parts.push(`${Math.round(ratePct)}% submitted`);
+  if (avgPct !== null && avgPct < limits.avg) parts.push(`avg ${Math.round(avgPct)}%`);
+  return parts.join(', ');
+}
+
 export const AT_RISK_RULE = { missing: 2, recent: 3, minResults: 2, avg: 50 };
 export const AT_RISK_RULE_TEXT =
   `At risk: ${AT_RISK_RULE.missing} or more missing submissions (deadline passed), or an average below ${AT_RISK_RULE.avg}% ` +
@@ -426,6 +437,7 @@ export async function headOverview(cohortIds: string[], days: number, now = new 
       concerns_changed: k.concerns_changed,
       at_risk_students: risk.filter((s) => s.cohort_id === c.id).length,
       status: cohortStatus(k.average, k.submission_rate),
+      status_reason: cohortStatusReason(k.average, k.submission_rate),
     };
   });
   return {

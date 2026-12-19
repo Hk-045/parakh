@@ -29,6 +29,12 @@ export interface AssignmentPlan {
   submitRate: number;
   /** Variant per student level */
   variants: Record<Level, string[]>;
+  /**
+   * "reviewing" only: variants for the mid submissions the faculty reviews and releases. Recorded runs
+   * that carry a review flag (e.g. a partial repo) can sit among the released results without
+   * adding flags to the faculty's waiting queue.
+   */
+  releasedVariants?: Partial<Record<Level, string[]>>;
 }
 
 const FA = 'faculty.a@parakh.demo';
@@ -63,6 +69,9 @@ export const ASSIGNMENT_PLAN: AssignmentPlan[] = [
     // fsd-weak (flagged: only the server folder) goes to one story student, so Adfar's queue has 3 flagged, not most of it.
     // fsd-client is flagged too since the re-record (only the client folder), so the cycle uses fsd-good and fsd-lite only.
     variants: { strong: ['fsd-good', 'fsd-lite', 'fsd-lite'], mid: ['fsd-lite'], weak: ['fsd-lite'] },
+    // Released after review: a mix with the partial repos (server-only, client-only), so code structure and
+    // correctness land in the 75-92% range instead of a flat 100% (all from recorded runs).
+    releasedVariants: { mid: ['fsd-lite', 'fsd-weak', 'fsd-good', 'fsd-client'] },
   },
   {
     key: 'nb', template: 'notebook-churn', faculty: FA, cohorts: ['ioi_ds'],

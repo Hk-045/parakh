@@ -185,9 +185,16 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
       const lvl = level.get(s.name)!;
       // Round-robin through the level's variants (not a random pick): the mix, and so each cohort's
       // average, follows the plan's proportions even in a small batch.
+      // Plans with releasedVariants decide "released after a faculty review" before picking the variant, from a
+      // stable hash, so the shared random sequence (and every other assignment's data) stays as it was.
+      const preRelease =
+        plan.phase === 'reviewing' && plan.releasedVariants?.[lvl]
+          ? !STORIES[s.name]?.answers?.[plan.key] && lvl !== 'weak' && hashUnit(`${plan.key}:${s.name}`) < 0.75
+          : null;
+      const releasedList = preRelease ? plan.releasedVariants?.[lvl] : undefined;
       if (!answer) {
-        const list = plan.variants[lvl];
-        const k = `${plan.key}:${cohort}:${lvl}`; // per cohort, so each cohort gets the mix
+        const list = releasedList ?? plan.variants[lvl];
+        const k = `${plan.key}:${cohort}:${lvl}${releasedList ? ':released' : ''}`; // per cohort, so each cohort gets the mix
         const n = turn.get(k) ?? 0;
         turn.set(k, n + 1);
         answer = list[n % list.length];
@@ -217,7 +224,9 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
       const ai = f.evaluation ? fill(f.evaluation, ids) : null;
       const clean = !!ai && ai.ai_result.flags.length === 0 && ai.confidence !== 'low';
       const story = STORIES[s.name];
-      const reviewedRelease = !story?.answers?.[plan.key] && lvl !== 'weak' && rand() < 0.75;
+      // In "reviewing": the clean drafts of strong students, and about 3 in 4 of the others after a faculty review.
+      const randomRelease = !story?.answers?.[plan.key] && lvl !== 'weak' && rand() < 0.75;
+      const reviewedRelease = preRelease ?? randomRelease;
       const isReleased =
         !!ai &&
         !story?.hold?.includes(plan.key) &&
@@ -528,4 +537,14 @@ export async function positiveOnlyProblems(db: Pick<PoolClient, 'query'>, now = 
     [POSITIVE_ONLY_NAMES, now.toISOString()],
   );
   return [...new Set(rows.map((r) => r.problem))];
+}
+
+/** A stable number in [0, 1) from a string (FNV-1a), for seed decisions that must not use the shared random sequence. */
+function hashUnit(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h / 0x100000000;
 }

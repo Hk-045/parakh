@@ -249,7 +249,9 @@ async function screenChecks() {
   check('Adfar Rasheed: Kabir Sethi (prompt injection) is first in the FSD queue',
     q2.items[0]?.student_name === 'Kabir Sethi' && q2.items[0].flags.some((f: any) => f.type === 'prompt_injection'), q2.items[0]?.student_name);
   // Audit 14: varied marks, only 2-3 flagged (a partial match is a note, not a flag), Tanya's off-topic link at 0.
-  const blocking = q2.items.filter((i: any) => (i.flags ?? []).some((f: any) => f.type !== 'partial_match'));
+  // Counted among the work still waiting (the queue's default "To review" view); results the faculty already
+  // reviewed and released may carry a flag they looked at.
+  const blocking = q2.items.filter((i: any) => i.status !== 'released' && (i.flags ?? []).some((f: any) => f.type !== 'partial_match'));
   check('Adfar Rasheed: 2-3 flagged in the FSD queue', blocking.length >= 2 && blocking.length <= 3, blocking.map((i: any) => i.student_name).join(', '));
   const marks = new Set(q2.items.map((i: any) => i.total_ai).filter((t: any) => t !== null && t !== undefined));
   check('Adfar Rasheed: FSD queue marks vary (4+ distinct totals)', marks.size >= 4, [...marks].join(', '));

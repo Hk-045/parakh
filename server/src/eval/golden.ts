@@ -8,7 +8,7 @@
 //   npm run eval:golden -w server -- --all             also the extended (near-duplicate) cases
 //   npm run eval:golden -w server -- --repeat 3        each case 3 times (consistency)
 //   npm run eval:golden -w server -- --consistency a,b these cases 3 times, the rest once
-//   npm run eval:golden -w server -- --api http://localhost:4013   use a running server (WORKER_ENABLED=false JOB_QUEUE=golden)
+//   npm run eval:golden -w server -- --api http://localhost:4013   use a running server (TEST_DATA=1 WORKER_ENABLED=false JOB_QUEUE=golden)
 //   … --api URL --server-worker   that server's worker (WORKER_ENABLED=true JOB_QUEUE=golden) does the work
 //
 // Temporary assignments are made in the demo DA cohort (as the demo student Riya) and deleted at the end.
@@ -53,7 +53,7 @@ async function startApi(): Promise<{ url: string; child?: ChildProcess }> {
   const port = 4019;
   const child = spawn(process.execPath, [new URL('../../../node_modules/tsx/dist/cli.mjs', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), 'src/index.ts'], {
     cwd: new URL('../../', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'),
-    env: { ...process.env, PORT: String(port), WORKER_ENABLED: 'false', JOB_QUEUE: 'golden', DB_POOL_MAX: '2', AI_MOCK: '0' },
+    env: { ...process.env, PORT: String(port), WORKER_ENABLED: 'false', JOB_QUEUE: 'golden', DB_POOL_MAX: '2', AI_MOCK: '0', TEST_DATA: '1' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   const url = `http://localhost:${port}`;

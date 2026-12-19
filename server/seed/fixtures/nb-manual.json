@@ -2,7 +2,7 @@
  "key": "nb-manual",
  "template": "notebook-churn",
  "label": "File could not be read while processing (manual review)",
- "recorded_at": "2026-12-19T09:52:50.931Z",
+ "recorded_at": "2026-12-19T12:03:26.640Z",
  "submission": {
   "type": "notebook",
   "github_url": null,
@@ -40,37 +40,37 @@
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 1568
+   "offset_ms": 1675
   },
   {
    "stage": "validated",
    "message": "Checks passed: Notebook opens fine: 9 code cells, 7 markdown cells; Outputs saved in 8 of 9 code cells",
    "level": "success",
-   "offset_ms": 1594
+   "offset_ms": 1702
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 21356
+   "offset_ms": 25859
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 68614
+   "offset_ms": 263832
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 74755
+   "offset_ms": 270494
   },
   {
    "stage": "ingest_failed",
    "message": "We couldn't read your work. Your faculty will review it. Reason: We couldn't read this submission after 3 tries because of a problem on our side.",
    "level": "error",
-   "offset_ms": 74918
+   "offset_ms": 270719
   }
  ],
  "files": [

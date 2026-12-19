@@ -81,14 +81,17 @@ const NOT_A_CLAIM = /\b(should|shouldn't|need(?:s|ed)?|missing|misses|lacks?|wit
 const CLAIM = /\b(join(?:s|ed|ing)?|uses?|used|reads?|selects?|quer(?:y|ies)|filters?(?:ed)?|group(?:s|ed)?|aggregates?|sums?|counts?|references?|pulls?|brings? in)\b/i;
 
 /**
- * Sentences of a reason that say a query uses a table or column it does not contain. Only positive claims about
+ * Clauses of a reason that say a query uses a table or column it does not contain. Only positive claims about
  * one question ("Q2 joins the regions table") are checked: "Q2 should join regions" is advice, not a claim.
  * Columns are checked only when they look like identifiers (region_id, o.order_date), so plain words never trip it.
  */
 export function ungroundedSqlClaims(reason: string, facts: SqlAnswerFacts[], schemaTables: string[], schemaColumns: string[]): string[] {
   const out: string[] = [];
   const byLabel = new Map(facts.map((f) => [f.label.toLowerCase(), f]));
-  for (const sentence of reason.split(/(?<=[.!?;])\s+/)) {
+  // Clauses, not whole sentences: in "All joins use customer_id, and Q3's filter is right" the columns belong to
+  // "All joins", not to Q3, so only the clause that names the question is checked.
+  const clauses = reason.split(/(?<=[.!?;])\s+/).flatMap((x) => x.split(/,\s*(?:and|but|while|whereas)\s+|;\s*|\s+(?:and|but)\s+(?=Q\d+\b)/i));
+  for (const sentence of clauses) {
     const labels = [...new Set((sentence.match(/\bQ\d+\b/gi) ?? []).map((l) => l.toLowerCase()))];
     if (labels.length !== 1) continue;
     const f = byLabel.get(labels[0]);

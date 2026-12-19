@@ -2,7 +2,7 @@
  "key": "sql-good",
  "template": "sql-joins-groupby",
  "label": "All five queries right",
- "recorded_at": "2026-12-19T09:52:42.903Z",
+ "recorded_at": "2026-12-19T12:03:18.321Z",
  "submission": {
   "type": "sql",
   "github_url": null,
@@ -113,7 +113,7 @@
    "summary": "5 of 5 queries parsed"
   },
   "size_bytes": 2066,
-  "ms": 1409,
+  "ms": 123,
   "checks": {
    "sql": {
     "total": 5,
@@ -389,12 +389,12 @@
       }
      }
     ],
-    "checked_at": "2026-12-19T09:52:00.686Z"
+    "checked_at": "2026-12-19T11:58:58.125Z"
    },
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T09:51:45.331Z",
+    "checked_at": "2026-12-19T11:58:46.125Z",
     "texts_scanned": 5,
     "zero_width_removed": 0
    }
@@ -411,7 +411,7 @@
      "level": "Full",
      "marks": 4,
      "notes": [],
-     "reason": "Full: All five queries return output matching the expected results, including the row order for Q4 and Q5.",
+     "reason": "Full: All five queries return output matching the expected results when run, including the correct row order for Q4 and Q5.",
      "evidence": [
       {
        "question": "Q1"
@@ -431,41 +431,42 @@
      ],
      "max_marks": 4,
      "confidence": "high",
-     "criterion_id": "{{CRITERION:0}}"
+     "criterion_id": "{{CRITERION:0}}",
+     "lost_because": ""
     },
     {
      "name": "Joins and filters",
      "level": "Full",
      "marks": 2,
      "notes": [],
-     "reason": "Full: Every join uses the correct keys (orders.customer_id to customers, customers.region_id to regions). The 2024 date filters are correct, both the half-open range in Q3 and the BETWEEN in Q4.",
+     "reason": "Full: Every join uses the right keys (orders to customers on customer_id, customers to regions on region_id), and both 2024 date filters are correct. Q3 uses a half-open range (>= '2024-01-01' AND < '2025-01-01'), and Q4 uses BETWEEN '2024-01-01' AND '2024-12-31'.",
      "evidence": [
       {
-       "quote": "JOIN regions r ON r.region_id = c.region_id",
-       "question": "Q1"
-      },
-      {
-       "quote": "order_date >= '2024-01-01' AND order_date < '2025-01-01'",
+       "quote": "WHERE order_date >= '2024-01-01' AND order_date < '2025-01-01'",
        "question": "Q3"
       },
       {
        "quote": "WHERE o.order_date BETWEEN '2024-01-01' AND '2024-12-31'",
        "question": "Q4"
+      },
+      {
+       "question": "Q1"
       }
      ],
      "max_marks": 2,
      "confidence": "high",
-     "criterion_id": "{{CRITERION:1}}"
+     "criterion_id": "{{CRITERION:1}}",
+     "lost_because": ""
     },
     {
      "name": "Aggregation logic",
      "level": "Full",
      "marks": 2,
      "notes": [],
-     "reason": "Full: Each aggregation uses the right function and grouping. SUM is used for revenue, COUNT(*) with HAVING > 3 for order counts, and ROUND(AVG(...), 2) for monthly averages. Grouping by customer_id as well as customer_name avoids merging customers who share a name.",
+     "reason": "Full: Every aggregation is right. SUM is used for revenue, COUNT(*) with HAVING COUNT(*) > 3 for Q2, and ROUND(AVG(amount), 2) grouped by month for Q3. Q2 and Q5 group by customer_id as well as name, so customers who share a name are not merged.",
      "evidence": [
       {
-       "quote": "GROUP BY c.customer_id, c.customer_name HAVING COUNT(*) > 3",
+       "quote": "HAVING COUNT(*) > 3;",
        "question": "Q2"
       },
       {
@@ -473,48 +474,49 @@
        "question": "Q3"
       },
       {
-       "quote": "GROUP BY c.customer_id, c.customer_name",
        "question": "Q5"
       }
      ],
      "max_marks": 2,
      "confidence": "high",
-     "criterion_id": "{{CRITERION:2}}"
+     "criterion_id": "{{CRITERION:2}}",
+     "lost_because": ""
     },
     {
      "name": "Readability",
      "level": "Full",
      "marks": 2,
      "notes": [],
-     "reason": "Full: The queries use consistent short table aliases (o, c, r) and output column aliases that match the requested names. Clauses sit on their own lines, so the layout is clear. There are no comments, but the rubric's full level asks only for consistent aliases and layout.",
+     "reason": "Full: The queries use consistent short table aliases (o, c, r), descriptive column aliases that match the requested names, and one clause per line. There are no comments, but the queries are short and easy to follow without them.",
      "evidence": [
       {
        "question": "Q4"
       },
       {
-       "question": "Q3"
+       "question": "Q1"
       }
      ],
      "max_marks": 2,
      "confidence": "high",
-     "criterion_id": "{{CRITERION:3}}"
+     "criterion_id": "{{CRITERION:3}}",
+     "lost_because": ""
     }
    ],
    "relevant": true,
    "max_total": 10,
    "relevance": "relevant",
    "strengths": [
-    "All five outputs match the expected results, including ordered results for Q4 and Q5.",
-    "Grouping by customer_id together with customer_name in Q2 and Q5 avoids merging customers who share a name.",
-    "The half-open date range in Q3 (< '2025-01-01') is a robust way to filter a full year.",
-    "Aliases are consistent and output columns are named exactly as requested."
+    "All five outputs match the expected results, including the ordered results for Q4 and Q5.",
+    "Q2 and Q5 group by customer_id as well as customer_name, which avoids merging customers who share a name.",
+    "The half-open date range in Q3 is a robust way to filter a calendar year on ISO date text.",
+    "Aliases are consistent and the output columns use exactly the requested names."
    ],
    "confidence": "high",
    "penalty_pct": 0,
    "improvements": [
-    "Add a short comment above each query stating its purpose and any assumptions, such as how 2024 is defined.",
-    "Use one date-filter style throughout: Q3 uses a half-open range while Q4 uses BETWEEN.",
-    "Consider grouping by region_id as well as region_name in Q1 and Q4, as you did for customers, so the queries stay correct if two regions ever share a name."
+    "Add a short comment above each query stating its intent, which helps with longer analyses.",
+    "Use one date-filter style throughout (e.g. the half-open range from Q3 in Q4 as well), so it stays correct if timestamps are ever added to order_date.",
+    "Consider adding ORDER BY month to Q3 so the monthly results come back in date order."
    ],
    "requirements": [
     {
@@ -561,20 +563,10 @@
       }
      ],
      "requirement": "Q5: top 3 customers by lifetime revenue, highest first"
-    },
-    {
-     "status": "found",
-     "evidence": [
-      {
-       "quote": "strftime('%Y-%m', order_date)",
-       "question": "Q3"
-      }
-     ],
-     "requirement": "Queries in SQLite syntax, each runnable on its own"
     }
    ],
    "ai_confidence": "high",
-   "relevance_note": "All five queries answer the distributor revenue questions against the regions, customers and orders tables.",
+   "relevance_note": "All five queries answer the wholesale distributor questions on the regions, customers and orders tables in SQLite syntax.",
    "auto_release_ok": true,
    "penalty_applied": 0,
    "ai_total_reported": 10,
@@ -595,111 +587,111 @@
    "overrides_used": 0
   },
   "model": "claude-opus-5-5",
-  "input_tokens": 958,
-  "output_tokens": 1542,
-  "cache_read_tokens": 4681,
-  "cache_write_tokens": 1848,
-  "cost_usd": 0.0448,
-  "seconds": 21.66,
+  "input_tokens": 1362,
+  "output_tokens": 1472,
+  "cache_read_tokens": 4916,
+  "cache_write_tokens": 1852,
+  "cost_usd": 0.0451,
+  "seconds": 49.97,
   "fallback_used": false,
-  "offset_ms": 95400
+  "offset_ms": 109059
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 4503
+   "offset_ms": 2803
   },
   {
    "stage": "validated",
    "message": "Checks passed: All 5 queries ran on sample data. Correctness is checked after submission.",
    "level": "success",
-   "offset_ms": 4528
+   "offset_ms": 2835
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 64361
+   "offset_ms": 48453
   },
   {
    "stage": "ingest_detail",
    "message": "5 of 5 queries parsed",
    "level": "success",
-   "offset_ms": 68730
+   "offset_ms": 48627
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 69221
+   "offset_ms": 48654
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 69468
+   "offset_ms": 48685
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 69841
+   "offset_ms": 48733
   },
   {
    "stage": "verify_started",
    "message": "Running your queries on the sample database",
    "level": "info",
-   "offset_ms": 76205
+   "offset_ms": 59645
   },
   {
    "stage": "verify_detail",
    "message": "Q1 ✓",
    "level": "success",
-   "offset_ms": 80667
+   "offset_ms": 60553
   },
   {
    "stage": "verify_detail",
    "message": "Q2 ✓",
    "level": "success",
-   "offset_ms": 80899
+   "offset_ms": 60580
   },
   {
    "stage": "verify_detail",
    "message": "Q3 ✓",
    "level": "success",
-   "offset_ms": 81114
+   "offset_ms": 60605
   },
   {
    "stage": "verify_detail",
    "message": "Q4 ✓",
    "level": "success",
-   "offset_ms": 81364
+   "offset_ms": 60631
   },
   {
    "stage": "verify_detail",
    "message": "Q5 ✓",
    "level": "success",
-   "offset_ms": 81573
+   "offset_ms": 60662
   },
   {
    "stage": "verify_done",
    "message": "Verified with code · 5 queries checked",
    "level": "success",
-   "offset_ms": 81851
+   "offset_ms": 60686
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 4 criteria",
    "level": "info",
-   "offset_ms": 81969
+   "offset_ms": 60712
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 95513
+   "offset_ms": 109148
   }
  ],
  "files": []

@@ -2,7 +2,7 @@
  "key": "sql-syntax",
  "template": "sql-joins-groupby",
  "label": "Q3 has a syntax error; Q5 uses a column orders does not have",
- "recorded_at": "2026-12-19T09:52:43.269Z",
+ "recorded_at": "2026-12-19T12:03:18.779Z",
  "submission": {
   "type": "sql",
   "github_url": null,
@@ -120,7 +120,7 @@
    "summary": "5 of 5 queries parsed"
   },
   "size_bytes": 1967,
-  "ms": 1401,
+  "ms": 570,
   "checks": {
    "sql": {
     "total": 5,
@@ -352,12 +352,12 @@
       }
      }
     ],
-    "checked_at": "2026-12-19T09:51:59.530Z"
+    "checked_at": "2026-12-19T11:58:58.738Z"
    },
    "safety": {
     "secrets": [],
     "injection": [],
-    "checked_at": "2026-12-19T09:51:45.323Z",
+    "checked_at": "2026-12-19T11:58:46.572Z",
     "texts_scanned": 5,
     "zero_width_removed": 0
    }
@@ -369,25 +369,25 @@
    "flags": [
     {
      "type": "ai_code_disagree",
-     "detail": "AI and code check disagree: \"Aggregation logic\" got full marks, but Q3, Q5: does not match the expected output.",
+     "detail": "AI and code check disagree: \"Aggregation logic\" got full marks, but Q3: does not match the expected output.",
      "source": "code"
     }
    ],
-   "total": 6.5,
+   "total": 7,
    "criteria": [
     {
      "name": "Query correctness",
      "level": "Partial",
      "marks": 2,
      "notes": [],
-     "reason": "Partial: Q3 fails because line 4 says GROUP instead of GROUP BY, and Q5 errors because customer_name is not a column of orders. Q1, Q2 and Q4 match the expected output, including the ordering in Q4.",
+     "reason": "Partial: Q3 errors because line 4 says \"GROUP month\" instead of GROUP BY, and Q5 errors because customer_name does not exist in orders. Q1, Q2 and Q4 match the expected output, with Q4 in the right order, so 3 of 5 outputs are correct.",
      "evidence": [
       {
        "quote": "GROUP month;",
        "question": "Q3"
       },
       {
-       "quote": "column \"customer_name\" does not exist",
+       "quote": "SELECT customer_name, SUM(amount) AS lifetime_revenue",
        "question": "Q5"
       },
       {
@@ -402,102 +402,102 @@
      ],
      "max_marks": 4,
      "confidence": "high",
-     "criterion_id": "{{CRITERION:0}}"
+     "criterion_id": "{{CRITERION:0}}",
+     "lost_because": "Q3 fails on \"GROUP month\" (missing BY); Q5 fails because orders has no customer_name column."
     },
     {
      "name": "Joins and filters",
      "level": "Partial",
      "marks": 1,
      "notes": [],
-     "reason": "Partial: Q5 never joins orders to customers, so it cannot get customer_name. This is the same root cause as Query correctness, deducted here because this criterion covers missing joins. The joins in Q1, Q2 and Q4 use the correct keys, and the 2024 date filters in Q3 and Q4 are both right.",
+     "reason": "Partial: Q5 reads only orders and never joins customers, so customer_name cannot be returned. This is the same root cause as Query correctness, but this criterion explicitly covers join method. Every other join and filter is right: Q1, Q2 and Q4 join on customer_id and region_id, and the 2024 filters in Q3 and Q4 are correct.",
      "evidence": [
       {
        "quote": "FROM orders",
        "question": "Q5"
       },
       {
-       "quote": "order_date >= '2024-01-01' AND order_date < '2025-01-01'",
+       "quote": "WHERE order_date >= '2024-01-01' AND order_date < '2025-01-01'",
        "question": "Q3"
       },
       {
+       "quote": "WHERE o.order_date BETWEEN '2024-01-01' AND '2024-12-31'",
        "question": "Q4"
       }
      ],
      "max_marks": 2,
      "confidence": "medium",
-     "criterion_id": "{{CRITERION:1}}"
+     "criterion_id": "{{CRITERION:1}}",
+     "lost_because": "Q5 is missing the JOIN to customers needed to return customer_name."
     },
     {
      "name": "Aggregation logic",
      "level": "Full",
      "marks": 2,
      "notes": [
-      "full marks, but the code check found Q3, Q5 wrong"
+      "full marks, but the code check found Q3 wrong"
      ],
-     "reason": "Full: every aggregation uses the right grouping and function: SUM per region, COUNT with HAVING > 3, ROUND(AVG) per month, and SUM per customer_id ordered DESC with LIMIT 3. Q3's missing BY is a syntax slip, and it is already charged under Query correctness.",
+     "reason": "Full: every query uses the right aggregate and grouping: SUM per region in Q1/Q4, COUNT with HAVING COUNT(*) > 3 in Q2, ROUND(AVG) per month in Q3, and SUM per customer in Q5. Q3's missing BY keyword is a syntax error, already counted under Query correctness. Its grouping column (month) is the right one.",
      "evidence": [
       {
-       "quote": "HAVING COUNT(*) > 3",
+       "quote": "HAVING COUNT(*) > 3;",
        "question": "Q2"
       },
       {
-       "quote": "ROUND(AVG(amount), 2)",
+       "quote": "ROUND(AVG(amount), 2) AS avg_order_value",
        "question": "Q3"
       },
       {
-       "quote": "GROUP BY customer_id",
-       "question": "Q5"
+       "question": "Q1"
       }
      ],
      "max_marks": 2,
      "confidence": "low",
-     "criterion_id": "{{CRITERION:2}}"
+     "criterion_id": "{{CRITERION:2}}",
+     "lost_because": ""
     },
     {
      "name": "Readability",
-     "level": "Partial",
-     "marks": 1.5,
-     "notes": [
-      "possible double deduction: Q5 also lost marks under \"Query correctness\", and this reason does not say \"same root cause as Query correctness\""
-     ],
-     "reason": "Partial: Q5 drops the table aliases used everywhere else, and there are no comments. Q1, Q2 and Q4 use consistent o/c/r aliases, one clause per line and clear output column names.",
+     "level": "Full",
+     "marks": 2,
+     "notes": [],
+     "reason": "Full: aliases are consistent (o, c, r), output columns are named as asked, and every clause sits on its own line. There are no comments, but each query is short and easy to follow.",
      "evidence": [
       {
-       "question": "Q5"
+       "question": "Q4"
       },
       {
        "question": "Q1"
-      },
-      {
-       "question": "Q4"
       }
      ],
      "max_marks": 2,
-     "confidence": "medium",
-     "criterion_id": "{{CRITERION:3}}"
+     "confidence": "high",
+     "criterion_id": "{{CRITERION:3}}",
+     "lost_because": ""
     }
    ],
    "relevant": true,
    "max_total": 10,
    "relevance": "relevant",
    "strengths": [
-    "Q1, Q2 and Q4 return exactly the expected results, with correct join keys across all three tables.",
-    "Q2 groups by both customer_id and customer_name, so customers who share a name stay separate.",
-    "Q3 uses a half-open date range (>= '2024-01-01' AND < '2025-01-01'), which is a robust way to filter by year."
+    "Q1, Q2 and Q4 return exactly the expected results, including the correct descending order in Q4.",
+    "Joins in Q1, Q2 and Q4 use the correct keys (customer_id, region_id).",
+    "Q2 groups by both customer_id and customer_name, so customers who share a name are not merged.",
+    "Q3's half-open date range (>= '2024-01-01' AND < '2025-01-01') is a robust 2024 filter."
    ],
    "confidence": "low",
    "penalty_pct": 0,
    "improvements": [
-    "In Q5, join orders to customers (JOIN customers c ON c.customer_id = o.customer_id) and select c.customer_name.",
-    "In Q3, write GROUP BY month, and run each query before submitting to catch syntax slips.",
-    "Keep table aliases consistent in every query, and add a short comment above each query explaining its logic."
+    "Q3: write GROUP BY month instead of GROUP month; the rest of the query is correct.",
+    "Q5: add JOIN customers c ON c.customer_id = o.customer_id and group by c.customer_id, c.customer_name so customer_name is available.",
+    "Run each query against the database before submitting to catch syntax and missing-column errors.",
+    "Add a one-line comment above each query stating what it answers."
    ],
    "requirements": [
     {
      "status": "found",
      "evidence": [
       {
-       "quote": "matches the expected output (4 rows)",
        "question": "Q1"
       }
      ],
@@ -507,7 +507,6 @@
      "status": "found",
      "evidence": [
       {
-       "quote": "matches the expected output (2 rows)",
        "question": "Q2"
       }
      ],
@@ -527,11 +526,10 @@
      "status": "found",
      "evidence": [
       {
-       "quote": "matches the expected output (4 rows, in order)",
        "question": "Q4"
       }
      ],
-     "requirement": "Q4: 2024 revenue by region, highest first"
+     "requirement": "Q4: revenue by region for 2024, highest first"
     },
     {
      "status": "found",
@@ -545,24 +543,23 @@
     }
    ],
    "ai_confidence": "high",
-   "relevance_note": "All five queries attempt the distributor's regions/customers/orders questions in SQLite.",
+   "relevance_note": "All five answers are SQLite queries for the distributor revenue questions that were asked.",
    "auto_release_ok": false,
    "penalty_applied": 0,
-   "ai_total_reported": 6.5,
+   "ai_total_reported": 7,
    "confidence_reasons": [
-    "a possible double deduction",
     "flagged for faculty",
     "1 criterion has low confidence"
    ],
-   "total_after_penalty": 6.5
+   "total_after_penalty": 7
   },
-  "total_ai": 6.5,
+  "total_ai": 7,
   "confidence": "low",
   "badge": "verified",
   "flags": [
    {
     "type": "ai_code_disagree",
-    "detail": "AI and code check disagree: \"Aggregation logic\" got full marks, but Q3, Q5: does not match the expected output.",
+    "detail": "AI and code check disagree: \"Aggregation logic\" got full marks, but Q3: does not match the expected output.",
     "source": "code"
    }
   ],
@@ -576,111 +573,111 @@
    "overrides_used": 0
   },
   "model": "claude-opus-5-5",
-  "input_tokens": 929,
-  "output_tokens": 2307,
-  "cache_read_tokens": 4681,
-  "cache_write_tokens": 1852,
-  "cost_usd": 0.0601,
-  "seconds": 28.59,
+  "input_tokens": 1306,
+  "output_tokens": 2833,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 6766,
+  "cost_usd": 0.0957,
+  "seconds": 60.79,
   "fallback_used": false,
-  "offset_ms": 89019
+  "offset_ms": 114167
  },
  "events": [
   {
    "stage": "submitted",
    "message": "Submitted on time",
    "level": "success",
-   "offset_ms": 3007
+   "offset_ms": 2491
   },
   {
    "stage": "validated",
    "message": "Checks passed, 2 warnings: 3 of 5 queries ran on sample data. Correctness is checked after submission.",
    "level": "warning",
-   "offset_ms": 3031
+   "offset_ms": 2520
   },
   {
    "stage": "ingest_started",
    "message": "Reading your work",
    "level": "info",
-   "offset_ms": 51758
+   "offset_ms": 42139
   },
   {
    "stage": "ingest_detail",
    "message": "5 of 5 queries parsed",
    "level": "success",
-   "offset_ms": 56011
+   "offset_ms": 42239
   },
   {
    "stage": "safety_started",
    "message": "Running safety checks",
    "level": "info",
-   "offset_ms": 56528
+   "offset_ms": 42271
   },
   {
    "stage": "safety_done",
    "message": "Safety checks done · nothing found",
    "level": "success",
-   "offset_ms": 56780
+   "offset_ms": 42304
   },
   {
    "stage": "ingest_done",
    "message": "Your work was read. Ready for evaluation.",
    "level": "success",
-   "offset_ms": 57073
+   "offset_ms": 42367
   },
   {
    "stage": "verify_started",
    "message": "Running your queries on the sample database",
    "level": "info",
-   "offset_ms": 63420
+   "offset_ms": 53511
   },
   {
    "stage": "verify_detail",
    "message": "Q1 ✓",
    "level": "success",
-   "offset_ms": 67240
+   "offset_ms": 54394
   },
   {
    "stage": "verify_detail",
    "message": "Q2 ✓",
    "level": "success",
-   "offset_ms": 67610
+   "offset_ms": 54421
   },
   {
    "stage": "verify_detail",
    "message": "Q3 × error",
    "level": "warning",
-   "offset_ms": 67863
+   "offset_ms": 54455
   },
   {
    "stage": "verify_detail",
    "message": "Q4 ✓",
    "level": "success",
-   "offset_ms": 68093
+   "offset_ms": 54480
   },
   {
    "stage": "verify_detail",
    "message": "Q5 × error",
    "level": "warning",
-   "offset_ms": 68339
+   "offset_ms": 54513
   },
   {
    "stage": "verify_done",
    "message": "Verified with code · 5 queries checked",
    "level": "success",
-   "offset_ms": 68562
+   "offset_ms": 54539
   },
   {
    "stage": "ai_started",
    "message": "AI evaluation started · scoring 4 criteria",
    "level": "info",
-   "offset_ms": 68804
+   "offset_ms": 54564
   },
   {
    "stage": "ai_done",
    "message": "AI draft ready",
    "level": "success",
-   "offset_ms": 89097
+   "offset_ms": 114331
   }
  ],
  "files": []

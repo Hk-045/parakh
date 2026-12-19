@@ -32,6 +32,7 @@ function units() {
   check('bulk high-confidence: manual review / still evaluating → skipped', bulkDecision(r('needs_manual_review', null, [], false), 'high_confidence') === 'manual' && bulkDecision(r('evaluating', null, [], false), 'high_confidence') === 'not_ready');
   check('bulk reviewed: only saved reviews', bulkDecision(r('reviewed', 'low', [{}]), 'reviewed') === 'ok' && bulkDecision(r('ai_draft_ready', 'high'), 'reviewed') === 'not_reviewed');
   check('bulk: released ones are not counted at all', bulkDecision(r('released', 'high'), 'high_confidence') === null);
+  check('bulk: a result scheduled to release after the deadline is not counted as waiting (stale "Release all reviewed (1)")', bulkDecision({ ...r('reviewed', 'high'), scheduled: true }, 'reviewed') === null);
 
   // Audit P0-3a: before the deadline, the words never quote an expected value or spell out the fix.
   const checks = {
@@ -237,6 +238,20 @@ async function api() {
   // After release: no direct edits, no second release.
   check('released: a second release → 409', (await call(fa, 'POST', `/faculty/review/${ids.riya}/release`, { version: 1 })).status === 409);
   check('released: saving marks directly → 409 (changes go through concerns)', (await call(fa, 'PUT', `/faculty/review/${ids.riya}`, { version: 1, criteria: m, note_to_student: '' })).status === 409);
+
+  // Round 3 P1-4: Edit marks → Save (draft) → Re-release. The student sees the old result until the re-release.
+  const m2 = m.map((c, i) => (i === 0 ? { ...c, marks: c.marks + 1, note: 'Rechecked: the filter is there.' } : c));
+  check('re-release: a stale version → 409', (await call(fa, 'POST', `/faculty/review/${ids.riya}/rerelease`, { version: 0, criteria: m2, note_to_student: 'x' })).status === 409);
+  check('re-release: an unreleased submission → 409', (await call(fa, 'POST', `/faculty/review/${ids.low}/rerelease`, { version: 0, criteria: m2, note_to_student: '' })).status === 409);
+  const draftR = await call(fa, 'PUT', `/faculty/review/${ids.riya}/draft`, { base_version: 1, criteria: m2, note_to_student: 'Updated note.' });
+  const stillOld = (await call(st3, 'GET', `/student/submissions/${ids.riya}`)).json?.result;
+  check('re-release: after Save the student still sees the released marks', draftR.status === 200 && stillOld?.criteria[0].marks === m[0].marks, String(stillOld?.criteria[0].marks));
+  const rer = await call(fa, 'POST', `/faculty/review/${ids.riya}/rerelease`, { version: 1, criteria: m2, note_to_student: 'Updated note.' });
+  const nu = (await call(st3, 'GET', `/student/submissions/${ids.riya}`)).json?.result;
+  check('re-release: 200, the student sees the new mark and note, status stays released', rer.status === 200 && nu?.criteria[0].marks === m2[0].marks && nu.note_to_student === 'Updated note.' && nu.criteria[0].faculty_note === 'Rechecked: the filter is there.', `${rer.status} ${nu?.criteria[0].marks}`);
+  const ovr = await one(`select count(*)::int as n from public.overrides o join public.evaluations e on e.id = o.evaluation_id where e.submission_id = $1 and o.final_marks = $2`, [ids.riya, m2[0].marks]);
+  const nt = await one(`select title from public.notifications where link = $1 order by created_at desc limit 1`, [`/student/submissions/${ids.riya}`]);
+  check('re-release: an override row for the moved mark and a "Result updated" notification', ovr.n === 1 && nt?.title === `Result updated: ${a.title}`, `${ovr.n} ${nt?.title}`);
 
   // Audit P0-3b: "Release after the deadline" schedules; the worker releases at the deadline.
   const sch = await call(fa, 'POST', `/faculty/review/${ids.medium}/release`, { version: 0, when: 'after_deadline' });

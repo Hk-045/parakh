@@ -1,6 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { Textarea } from '@/components/ui/textarea'
 
+/** Every mounted box's flush, so an action (save, release) can collect the last keystrokes first (round 3 P1-3a). */
+const mounted = new Set<() => void>()
+/** Hands every box's pending text to its owner now, then waits a tick so React has rendered it. */
+export async function flushStableTextareas() {
+  mounted.forEach((f) => f())
+  await new Promise((r) => setTimeout(r, 0))
+}
+
 type Props = Omit<React.ComponentProps<typeof Textarea>, 'value' | 'defaultValue' | 'onChange'> & {
   /** The value from outside (draft, AI text, "Undo my edits"). Written into the box only while it does not have focus. */
   value: string
@@ -44,10 +52,12 @@ export default function StableTextarea({ value, onValue, onLive, debounceMs = 25
       timer.current = setTimeout(flush, debounceMs)
     }
     el.addEventListener('input', onInput)
+    mounted.add(flush)
     // A reload or tab close inside the debounce window still hands the last keystrokes up.
     window.addEventListener('beforeunload', flush)
     return () => {
       el.removeEventListener('input', onInput)
+      mounted.delete(flush)
       window.removeEventListener('beforeunload', flush)
       flush()
     }

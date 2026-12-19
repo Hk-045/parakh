@@ -11,7 +11,7 @@ import StableTextarea from '@/components/StableTextarea'
 import { cn } from '@/lib/utils'
 import ManualReviewTools, { OriginalWorkLinks } from './ManualReviewTools'
 import { FLAG_LABEL, evidenceLabel, flagReason, fmt, type Detail, type Evidence } from '../SubmissionPanel'
-import { formatIst, formatIstDate } from '@/lib/deadline'
+import { formatIst } from '@/lib/deadline'
 
 export interface RubricRow {
   id: string
@@ -100,7 +100,6 @@ export interface Marking {
   improvements: string[]
 }
 
-const day = (iso: string) => formatIstDate(iso)
 const toText = (n: number | null | undefined) => (n === null || n === undefined || Number.isNaN(n) ? '' : String(n))
 
 /** Start from: my unsaved draft (if it was made on the current version), else the saved review, else the AI draft, else empty (manual review). */
@@ -165,6 +164,7 @@ export default function MarkingPanel({
   onDiscard,
   hasDraft,
   onCancelSchedule,
+  edit,
 }: {
   data: ReviewData
   detail: Detail | undefined
@@ -179,6 +179,8 @@ export default function MarkingPanel({
   onDiscard: () => void
   hasDraft: boolean
   onCancelSchedule: () => void
+  /** Round 3 P1-4: a released result opens read-only; "Edit marks" unlocks it, Save keeps a draft, Re-release sends it. */
+  edit?: { on: boolean; saved: boolean; onStart: () => void; onCancel: () => void; onSave: () => void; onRerelease: () => void }
 }) {
   const ai = data.review.ai_result
   const aiBy = useMemo(() => new Map((ai?.criteria ?? []).map((c) => [c.criterion_id, c])), [ai])
@@ -188,7 +190,8 @@ export default function MarkingPanel({
   const offTopic = ai?.relevance === 'off_topic'
   const otherFlags = (ai?.flags ?? []).filter((f) => !['ai_code_disagree', 'prompt_injection', 'off_topic'].includes(f.type))
   const manual = !ai
-  const locked = !data.reviewable
+  const editingReleased = !!edit?.on && data.submission.status === 'released'
+  const locked = !data.reviewable && !editingReleased
   // Did the faculty member move any mark away from the AI's? Then the header reads "Your marks … · AI x".
   const editedAny =
     !!ai &&
@@ -393,11 +396,46 @@ export default function MarkingPanel({
       />
       <StudentPreview data={data} marking={marking} />
 
-      {locked ? (
-        <p className="rounded-lg bg-muted px-3 py-2 text-[13px]">
-          {data.submission.status === 'released' && data.review.released_at
-            ? `Released${data.review.released_by_name ? ` by ${data.review.released_by_name}` : ''} on ${day(data.review.released_at)}. Marks now change only through a student concern${data.review.concerns_close_at ? ` (open until ${day(data.review.concerns_close_at)})` : ''}.`
-            : data.submission.status === 'released'
+      {editingReleased ? (
+        <div className="sticky bottom-0 z-10 -mx-5 mt-auto flex flex-col gap-2 border-t bg-card px-5 pt-3 pb-4">
+          {t.missing > 0 && <p className="text-meta">Give marks for {t.missing} more {t.missing === 1 ? 'criterion' : 'criteria'} to save.</p>}
+          <div className="flex gap-2">
+            <Button className="flex-1" disabled={saving || t.missing > 0 || !edit!.saved || hasDraft} onClick={edit!.onRerelease} title="Send the saved changes to the student">
+              {saving && <Loader2 className="size-4 animate-spin" />} Re-release
+            </Button>
+            <Button variant="outline" disabled={saving || t.missing > 0 || !hasDraft} onClick={edit!.onSave}>
+              Save changes
+            </Button>
+            <Button variant="ghost" disabled={saving} onClick={edit!.onCancel}>
+              Cancel
+            </Button>
+          </div>
+          <p className="text-meta" aria-live="polite">
+            {hasDraft
+              ? 'Editing a released result. Save your changes, then Re-release to show them to the student.'
+              : edit!.saved
+                ? 'Changes saved. The student still sees the released result until you Re-release.'
+                : 'Editing a released result. Change marks or feedback, then Save changes.'}
+          </p>
+        </div>
+      ) : locked ? (
+        <p className="sticky bottom-0 z-10 -mx-5 mt-auto flex flex-wrap items-center gap-x-1.5 border-t bg-card px-5 pt-3 pb-4 text-[13px]">
+          {data.submission.status === 'released' && data.review.released_at ? (
+            <>
+              <span>
+                Released {formatIst(data.review.released_at)}
+                {data.review.released_by_name ? ` by ${data.review.released_by_name}` : ''}
+              </span>
+              {data.submission.is_latest && edit && (
+                <>
+                  <span aria-hidden>·</span>
+                  <button type="button" className="font-medium text-primary hover:underline" onClick={edit.onStart}>
+                    Edit marks
+                  </button>
+                </>
+              )}
+            </>
+          ) : data.submission.status === 'released'
               ? 'This result is released.'
               : !data.submission.is_latest
                 ? 'The student submitted again; review the latest submission.'

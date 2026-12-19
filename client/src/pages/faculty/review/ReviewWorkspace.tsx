@@ -11,6 +11,7 @@ import PageHeader from '@/components/PageHeader'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
 import { StillLoading } from '@/components/LoadingSkeleton'
+import { flushStableTextareas } from '@/components/StableTextarea'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -325,6 +326,9 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
   const [saving, setSaving] = useState(false)
   const [saveState, setSaveState] = useState('')
   const [conflict, setConflict] = useState<string | null>(null)
+  // Round 3 P1-4: editing a released result (read-only until "Edit marks").
+  const [editing, setEditing] = useState(false)
+  const [editSaved, setEditSaved] = useState(false)
   const nonce = useRef(0)
 
   // Load the starting marks for this submission and version. While there are unsaved edits, data coming back
@@ -333,6 +337,13 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
   const initKey = useRef('')
   const dirtyRef = useRef(false)
   dirtyRef.current = dirty
+  // The latest marks and flags, read after a flush (round 3 P1-3a): a click right after typing must send what was typed.
+  const markingRef = useRef(marking)
+  markingRef.current = marking
+  const hasDraftRef = useRef(hasDraft)
+  hasDraftRef.current = hasDraft
+  /** The autosave PUT in flight, if any: save and release wait for it so it can't land after them. */
+  const draftPut = useRef<Promise<unknown> | null>(null)
   useEffect(() => {
     if (!data) return
     const key = `${id}:${data.review.version}`
@@ -343,6 +354,11 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
     setHasDraft(init.fromDraft)
     setDirty(false)
     setSaveState(init.fromDraft && data.draft ? `Unsaved changes restored from ${formatWhen(data.draft.updated_at)}` : '')
+    // A released result with saved edits waiting for Re-release opens in edit mode.
+    const releasedDraft = data.submission.status === 'released' && init.fromDraft
+    setEditing(releasedDraft)
+    setEditSaved(releasedDraft)
+    if (releasedDraft) setHasDraft(false)
   }, [data, id])
 
   const setMarking = useCallback((fn: (m: Marking) => Marking) => {
@@ -357,7 +373,7 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
     setSaveState('Unsaved changes')
     const t = setTimeout(async () => {
       try {
-        await api(`/faculty/review/${id}/draft`, {
+        const put = api(`/faculty/review/${id}/draft`, {
           method: 'PUT',
           body: JSON.stringify({
             base_version: data.review.version,
@@ -367,8 +383,11 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
             improvements: cleanPoints(marking.improvements),
           }),
         })
+        draftPut.current = put.catch(() => undefined)
+        await put
+        if (!dirtyRef.current) return
         setHasDraft(true)
-        setSaveState('Draft saved. Not reviewed yet: press Save.')
+        setSaveState('Draft saved, not reviewed yet. Use Save and next to save the review.')
       } catch {
         setSaveState("Couldn't autosave your changes. They are still on this page.")
       }
@@ -386,6 +405,7 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
 
   /** Validates the marks and saves the review. Returns the new version, or null when marks are missing. */
   const putReview = useCallback(async () => {
+    const marking = markingRef.current
     if (!data || !marking) return null
     const missing = data.rubric.filter((r) => !marking.marks[r.id]?.trim() || Number.isNaN(Number(marking.marks[r.id])))
     if (missing.length) {
@@ -403,13 +423,35 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
       }),
     })
     return r.version
-  }, [data, marking, id])
+  }, [data, id])
+
+  /** Collects the last keystrokes and waits for any autosave still on its way (round 3 P1-3a). */
+  const settle = useCallback(async () => {
+    await flushStableTextareas()
+    if (draftPut.current) await draftPut.current
+    draftPut.current = null
+  }, [])
+
+  /** A failed save or release says why (the server's reason) and reloads the queue (round 3 P1-3b). */
+  const failed = useCallback(
+    (e: unknown, fallback: string, savedFirst = false) => {
+      const msg = e instanceof Error && e.message ? e.message : fallback
+      toast.error(msg)
+      // Edits already saved (a release that failed after its save): reload, nothing on screen is lost.
+      if (e instanceof ApiError && e.status === 409 && !savedFirst) setConflict(msg)
+      else void review.refetch()
+      void qc.invalidateQueries({ queryKey: ['review', 'queue'] })
+      void qc.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
+    },
+    [qc, review],
+  )
 
   const save = useCallback(
     async (next: boolean) => {
       if (!data || !marking || saving || !data.reviewable) return
       setSaving(true)
       try {
+        await settle()
         if ((await putReview()) === null) return
         setDirty(false)
         setHasDraft(false)
@@ -421,13 +463,12 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
         ])
         onSaved(next)
       } catch (e) {
-        if (e instanceof ApiError && e.status === 409) setConflict(e.message)
-        else toast.error(e instanceof Error ? e.message : "Couldn't save the review. Try again.")
+        failed(e, "Couldn't save the review. Try again.")
       } finally {
         setSaving(false)
       }
     },
-    [data, marking, saving, qc, review, onSaved, putReview],
+    [data, marking, saving, qc, review, onSaved, putReview, settle, failed],
   )
 
   // Before the deadline, a release asks first: feedback may hint at answers for students who haven't submitted (audit P0-3b).
@@ -443,13 +484,16 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
         return
       }
       setSaving(true)
+      let savedFirst = false
       try {
+        await settle()
         let version = data.review.version
         // Unsaved edits, or a draft restored from autosave (not dirty on this page, but not saved as a review either).
-        if (dirty || hasDraft || !data.releasable) {
+        if (dirtyRef.current || hasDraftRef.current || !data.releasable) {
           const v = await putReview()
           if (v === null) return
           version = v
+          savedFirst = true
           setDirty(false)
           setHasDraft(false)
         }
@@ -466,14 +510,60 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
         ])
         onSaved(next)
       } catch (e) {
-        if (e instanceof ApiError && e.status === 409) setConflict(e.message)
-        else toast.error(e instanceof Error ? e.message : "Couldn't release the result. Try again.")
+        failed(e, "Couldn't release the result. Try again.", savedFirst)
       } finally {
         setSaving(false)
       }
     },
-    [data, marking, saving, dirty, hasDraft, putReview, id, qc, review, onSaved],
+    [data, marking, saving, putReview, id, qc, review, onSaved, settle, failed],
   )
+
+  const bodyOf = useCallback(() => {
+    const m = markingRef.current!
+    return {
+      criteria: data!.rubric.map((c) => ({ criterion_id: c.id, marks: Number(m.marks[c.id]), note: m.notes[c.id] ?? '' })),
+      note_to_student: m.noteToStudent,
+      strengths: cleanPoints(m.strengths),
+      improvements: cleanPoints(m.improvements),
+    }
+  }, [data])
+
+  /** Edit marks on a released result: Save keeps a draft (the student still sees the released result). */
+  const saveEdit = useCallback(async () => {
+    if (!data || saving) return
+    setSaving(true)
+    try {
+      await settle()
+      await api(`/faculty/review/${id}/draft`, { method: 'PUT', body: JSON.stringify({ base_version: data.review.version, ...bodyOf() }) })
+      setDirty(false)
+      setHasDraft(false)
+      setEditSaved(true)
+      toast.success('Changes saved. Re-release to show them to the student.')
+    } catch (e) {
+      failed(e, "Couldn't save your changes. Try again.")
+    } finally {
+      setSaving(false)
+    }
+  }, [data, saving, settle, id, bodyOf, failed])
+
+  const rerelease = useCallback(async () => {
+    if (!data || saving) return
+    setSaving(true)
+    try {
+      await settle()
+      await api(`/faculty/review/${id}/rerelease`, { method: 'POST', body: JSON.stringify({ version: data.review.version, ...bodyOf() }) })
+      setDirty(false)
+      setHasDraft(false)
+      setEditing(false)
+      setEditSaved(false)
+      toast.success(`Updated result released to ${data.submission.student_name}`)
+      await Promise.all([review.refetch(), qc.invalidateQueries({ queryKey: ['review', 'queue'] }), qc.invalidateQueries({ queryKey: ['faculty', 'assignments'] })])
+    } catch (e) {
+      failed(e, "Couldn't re-release the result. Try again.")
+    } finally {
+      setSaving(false)
+    }
+  }, [data, saving, settle, id, bodyOf, review, qc, failed])
 
   const discard = useCallback(async () => {
     await api(`/faculty/review/${id}/draft`, { method: 'DELETE' }).catch(() => undefined)
@@ -577,6 +667,18 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
           onRelease={(next) => void release(next)}
           onDiscard={() => void discard()}
           hasDraft={hasDraft || dirty}
+          edit={{
+            on: editing,
+            saved: editSaved,
+            onStart: () => setEditing(true),
+            onCancel: () => {
+              setEditing(false)
+              setEditSaved(false)
+              void discard()
+            },
+            onSave: () => void saveEdit(),
+            onRerelease: () => void rerelease(),
+          }}
           onCancelSchedule={async () => {
             try {
               await api(`/faculty/review/${id}/scheduled-release`, { method: 'DELETE' })

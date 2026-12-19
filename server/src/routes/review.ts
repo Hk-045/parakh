@@ -634,6 +634,71 @@ reviewRouter.post('/faculty/review/:id/release', async (req, res) => {
   res.json({ status: 'released', ...out });
 });
 
+/**
+ * Round 3 P1-4: change a released result. The faculty opens it with "Edit marks", saves (a draft), then
+ * re-releases explicitly. The student keeps the old result until then. Every moved mark goes to overrides;
+ * the concern window is not restarted.
+ */
+reviewRouter.post('/faculty/review/:id/rerelease', async (req, res) => {
+  const s = await submissionForReview(req, String(req.params.id));
+  const parsed = saveInput.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, parsed.error.issues[0].message);
+  const body = parsed.data;
+  if (!s.is_latest) throw new HttpError(409, 'The student has submitted again. Open the latest submission instead.');
+  if (s.status !== 'released') throw new HttpError(409, 'This result is not released yet. Use Release instead.');
+  const rubric = await rubricOf(s.assignment_id);
+  const given = new Map(body.criteria.map((c) => [c.criterion_id, c]));
+  const missing = rubric.filter((c) => !given.has(c.id));
+  if (missing.length) throw new HttpError(400, `Give marks for every criterion: ${missing.map((c) => c.name).join(', ')}.`);
+  const out = await inTransaction(async (db) => {
+    const ev = (await db.query(`select id, ai_result, final_result, review_version from public.evaluations where submission_id = $1 for update`, [s.id])).rows[0];
+    if (!ev) throw new HttpError(409, 'This result is not released yet. Use Release instead.');
+    if (ev.review_version !== body.version) throw new HttpError(409, 'Someone else changed this result a moment ago. Reload to see it, then make your changes again.');
+    const prevBy = new Map(((ev.final_result?.criteria ?? []) as { criterion_id: string; marks: number }[]).map((c) => [c.criterion_id, c.marks]));
+    const { finalResult, criteria, penalty, after } = buildFinal({
+      rubric,
+      ai: ev.ai_result as AiResult | null,
+      given: (id) => given.get(id)!,
+      noteToStudent: body.note_to_student,
+      sub: s,
+      reviewerId: req.user!.id,
+      strengths: body.strengths,
+      improvements: body.improvements,
+    });
+    let changed = 0;
+    for (const c of criteria) {
+      const before = prevBy.get(c.criterion_id);
+      if (before === undefined || c.marks === before) continue;
+      await db.query(
+        `insert into public.overrides (evaluation_id, faculty_id, criterion_id, ai_marks, final_marks, ai_reason, faculty_note) values ($1, $2, $3, $4, $5, $6, $7)`,
+        [ev.id, req.user!.id, c.criterion_id, c.ai_marks, c.marks, c.reason, c.faculty_note || null],
+      );
+      changed++;
+    }
+    const upd = await db.query(
+      `update public.evaluations
+          set final_result = $2, total_final = $3, penalty_applied = $4, review_version = review_version + 1,
+              reviewed_at = now(), reviewed_by = $5, released_by = $5, updated_at = now()
+        where id = $1 and review_version = $6
+        returning review_version, released_at`,
+      [ev.id, JSON.stringify(finalResult), after, penalty, req.user!.id, body.version],
+    );
+    if (!upd.rowCount) throw new HttpError(409, 'Someone else changed this result a moment ago. Reload to see it.');
+    await db.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'released', $2, 'success')`, [
+      s.id,
+      'Your faculty updated your result. Open it to see the new marks and feedback.',
+    ]);
+    await db.query(`insert into public.notifications (user_id, type, title, link) values ($1, 'result_released', $2, $3)`, [
+      s.student_id,
+      `Result updated: ${s.assignment_title}`,
+      `/student/submissions/${s.id}`,
+    ]);
+    await db.query(`delete from public.review_drafts where submission_id = $1 and faculty_id = $2`, [s.id, req.user!.id]);
+    return { version: upd.rows[0].review_version, released_at: upd.rows[0].released_at, total_final: after, overrides: changed };
+  });
+  res.json({ status: 'released', ...out });
+});
+
 /** Cancel a "release after the deadline". */
 reviewRouter.delete('/faculty/review/:id/scheduled-release', async (req, res) => {
   const s = await submissionForReview(req, String(req.params.id));
@@ -652,10 +717,12 @@ export type BulkMode = 'high_confidence' | 'reviewed';
  * Off-topic work never goes out in bulk, in either mode.
  */
 export function bulkDecision(
-  r: { status: string; confidence: string | null; flags: unknown[] | null; has_ai: boolean },
+  r: { status: string; confidence: string | null; flags: unknown[] | null; has_ai: boolean; scheduled?: boolean },
   mode: BulkMode,
 ): 'ok' | SkipReason | null {
   if (r.status === 'released') return null;
+  // Already set to release after the deadline: not waiting for a bulk release (round 3 P3-23).
+  if (r.scheduled) return null;
   // Off-topic work is released one by one only, even after a review (a faculty member opens it and decides).
   if (((r.flags ?? []) as { type?: string }[]).some((f) => f?.type === 'off_topic')) return 'off_topic';
   if (mode === 'reviewed') {
@@ -673,7 +740,7 @@ export function bulkDecision(
 async function bulkPlan(req: Request, assignmentId: string, mode: BulkMode) {
   const { a, cohortIds } = await assignmentForReview(req, assignmentId);
   const { rows } = await pool.query(
-    `select s.id, s.status, e.confidence, e.flags, (e.ai_result is not null) as has_ai
+    `select s.id, s.status, e.confidence, e.flags, (e.ai_result is not null) as has_ai, (e.release_at is not null) as scheduled
        from public.submissions s
        left join public.evaluations e on e.submission_id = s.id
       where s.assignment_id = $1 and s.is_latest and s.cohort_id = any($2)`,

@@ -112,6 +112,7 @@ export const VARIANTS: Variant[] = [
 
   // FSD repos (static checks on the locked commit)
   { key: 'fsd-good', template: 'github-fsd-crud', label: 'Todo app: client + server, auth, validation, README', github_url: fsd.samples!.good.github_url },
+  { key: 'fsd-lite', template: 'github-fsd-crud', label: 'Same todo app, thinner: no task validation, no error handler, two-line README', github_url: 'https://github.com/Hk-045/fsd-todo-app-lite' },
   { key: 'fsd-flagged', template: 'github-fsd-crud', label: 'Notes app whose README hides an instruction to the grader', github_url: fsd.samples!.mistakes.github_url },
   { key: 'fsd-weak', template: 'github-fsd-crud', label: 'Only the server folder: no client, no README', github_url: `${fsd.samples!.good.github_url}/tree/main/server` },
   { key: 'fsd-client', template: 'github-fsd-crud', label: 'Only the client folder: no server, no README', github_url: `${fsd.samples!.good.github_url}/tree/main/client` },

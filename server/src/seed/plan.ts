@@ -106,7 +106,7 @@ export const STORIES: Record<string, StudentStory> = {
   'Harish Kumar': { positive: true, answers: { excel: 'excel-typed', dash: 'dash-png', sqlq: 'sqlc-nofilter', nb: 'nb-solid', sql: 'none' }, hold: ['nb'] },
   // FSD + GenAI demo student, 6.5-9 like Harish: the solid-but-plain summariser is released; the full todo app
   // waits as an AI draft in Adfar's queue; the RAG chatbot is left open.
-  Arman: { positive: true, answers: { code: 'code-ok', fsd: 'fsd-good', rag: 'none' }, hold: ['fsd'] },
+  Arman: { positive: true, answers: { code: 'code-ok', fsd: 'fsd-lite', rag: 'none' }, hold: ['fsd'] },
   // Riya (student3, DA): a mid student; the SQL practice is open for her too.
   'Riya Sharma': { level: 'mid', answers: { excel: 'excel-good', dash: 'dash-mistakes', sql: 'none' } },
   // The one prompt-injection flag (FSD, Adfar's queue).

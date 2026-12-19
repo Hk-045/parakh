@@ -284,13 +284,12 @@ async function screenChecks() {
     details1.some((d: any) => (d.result?.checks ?? []).some((c: any) => /typed/i.test(`${c.label} ${c.detail}`) && c.status !== 'pass')));
   check('Harish Kumar: no random faculty edits on his results', details1.every((d: any) => d.result.criteria.every((c: any) => !c.adjusted)));
   // A judge may release a held draft: it must stay inside the same 65-90% band (no 100% for a real colleague).
-  // Arman joins this check once the fsd-todo-app-lite sample repo is pushed and recorded (his FSD draft is fsd-good, 39.5/40).
   const held = (await pool.query(`
     select a.title, e.total_ai, (select sum((c->>'max_marks')::numeric) from jsonb_array_elements(e.ai_result->'criteria') c) as max
       from public.evaluations e join public.submissions s on s.id = e.submission_id join public.assignments a on a.id = s.assignment_id
       join public.profiles p on p.id = s.student_id
-     where a.is_demo and p.name = 'Harish Kumar' and s.is_latest and e.released_at is null and e.total_ai is not null`)).rows;
-  check('Harish Kumar: drafts waiting for review are also 65-90% (safe if a judge releases them)',
+     where a.is_demo and p.name in ('Harish Kumar', 'Arman') and s.is_latest and e.released_at is null and e.total_ai is not null`)).rows;
+  check('Harish Kumar and Arman: drafts waiting for review are also 65-90% (safe if a judge releases them)',
     held.every((h: any) => Number(h.total_ai) / Number(h.max) >= 0.65 && Number(h.total_ai) / Number(h.max) <= 0.9),
     held.map((h: any) => `${h.title} ${h.total_ai}/${h.max}`).join('; '));
   const res2 = await get('student2', '/student/results');

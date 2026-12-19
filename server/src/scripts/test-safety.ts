@@ -206,7 +206,8 @@ function fullMarksMock(seen: { facts: string; system: string }) {
     seen.facts = ctx.facts;
     seen.system = ctx.system;
     return {
-      relevant: true,
+      relevance: 'relevant' as const,
+      requirements: [],
       relevance_note: '',
       criteria: ctx.rubric.map((c) => ({ criterion_id: c.id, marks: c.max_marks, max_marks: c.max_marks, reason: 'Meets the criterion.', evidence: [{ file: 'summarise.js', line_start: 1, line_end: 3 }], confidence: 'high' })),
       total: 0,

@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { getVisibleCohortIds } from '../middleware/roles.js';
+import { notify } from '../lib/notify.js';
+import { env } from '../env.js';
 
 /**
  * Faculty review workspace (Step 20): the queue for one assignment, everything needed to review one
@@ -63,6 +65,7 @@ async function submissionForReview(req: Request, id: string) {
   const { rows } = await pool.query(
     `select s.id, s.assignment_id, s.student_id, s.cohort_id, s.type, s.status, s.is_latest, s.is_late,
             s.late_penalty_pct::float as late_penalty_pct, s.submitted_at, s.manual_review_reason, s.sql_answers,
+            s.github_url, s.deployed_url, s.commit_sha, s.file_paths, s.resubmit_requested_at, s.resubmit_reason,
             p.name as student_name, c.name as cohort_name, a.title as assignment_title, a.total_marks::float as total_marks,
             a.concern_window_days
        from public.submissions s
@@ -185,7 +188,9 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
   const draft = (
     await pool.query(`select draft, base_version, updated_at from public.review_drafts where submission_id = $1 and faculty_id = $2`, [s.id, req.user!.id])
   ).rows[0];
-  const { sql_answers: _sa, student_id: _st, ...sub } = s;
+  const { sql_answers: _sa, student_id: _st, file_paths, ...sub } = s;
+  // The original work is always reachable (also with no AI draft): files by index (signed URL on click), or the repo + locked commit.
+  sub.files = ((file_paths ?? []) as { name: string; size: number; mime: string }[]).map((f, index) => ({ index, name: f.name, size: f.size, mime: f.mime }));
   res.json({
     submission: sub,
     rubric,
@@ -219,6 +224,9 @@ const draftInput = z.object({
     .array(z.object({ criterion_id: z.string().uuid(), marks: z.number().finite().nullable(), note: z.string().max(1000).default('') }))
     .max(50),
   note_to_student: z.string().max(2000).default(''),
+  /** Faculty-edited "Done well" / "Improve next" (absent = keep the AI's lists) */
+  strengths: z.array(z.string().trim().min(1).max(400)).max(8).optional(),
+  improvements: z.array(z.string().trim().min(1).max(400)).max(8).optional(),
 });
 
 reviewRouter.put('/faculty/review/:id/draft', async (req, res) => {
@@ -229,7 +237,12 @@ reviewRouter.put('/faculty/review/:id/draft', async (req, res) => {
     `insert into public.review_drafts (submission_id, faculty_id, draft, base_version, updated_at) values ($1, $2, $3, $4, now())
      on conflict (submission_id, faculty_id) do update set draft = excluded.draft, base_version = excluded.base_version, updated_at = now()
      returning updated_at`,
-    [s.id, req.user!.id, JSON.stringify({ criteria: body.data.criteria, note_to_student: body.data.note_to_student }), body.data.base_version],
+    [
+      s.id,
+      req.user!.id,
+      JSON.stringify({ criteria: body.data.criteria, note_to_student: body.data.note_to_student, strengths: body.data.strengths, improvements: body.data.improvements }),
+      body.data.base_version,
+    ],
   );
   res.json({ updated_at: rows[0].updated_at });
 });
@@ -250,6 +263,9 @@ const saveInput = z.object({
     .min(1)
     .max(50),
   note_to_student: z.string().trim().max(2000, 'Keep the note to the student under 2,000 characters.').default(''),
+  /** Faculty-edited "Done well" / "Improve next" (absent = keep the AI's lists) */
+  strengths: z.array(z.string().trim().min(1).max(400)).max(8).optional(),
+  improvements: z.array(z.string().trim().min(1).max(400)).max(8).optional(),
 });
 
 interface AiCriterion {
@@ -277,6 +293,9 @@ export function buildFinal(o: {
   noteToStudent: string;
   sub: { is_late: boolean; late_penalty_pct: number | null };
   reviewerId: string | null;
+  /** The faculty's edited feedback; undefined keeps the AI's (the AI's original always stays in ai_result) */
+  strengths?: string[];
+  improvements?: string[];
 }) {
   const aiBy = new Map((o.ai?.criteria ?? []).map((c) => [c.criterion_id, c]));
   const criteria = o.rubric.map((r) => {
@@ -309,8 +328,9 @@ export function buildFinal(o: {
     penalty_applied: penalty,
     total_after_penalty: after,
     note_to_student: o.noteToStudent,
-    strengths: o.ai?.strengths ?? [],
-    improvements: o.ai?.improvements ?? [],
+    strengths: o.strengths ?? o.ai?.strengths ?? [],
+    improvements: o.improvements ?? o.ai?.improvements ?? [],
+    feedback_edited: o.strengths !== undefined || o.improvements !== undefined,
     reviewed_by: o.reviewerId,
     reviewed_at: o.reviewerId ? new Date().toISOString() : null,
   };
@@ -361,6 +381,8 @@ reviewRouter.put('/faculty/review/:id', async (req, res) => {
       noteToStudent: body.note_to_student,
       sub: s,
       reviewerId: req.user!.id,
+      strengths: body.strengths,
+      improvements: body.improvements,
     });
 
     // Audit log: one row per criterion whose marks moved (from the AI draft, or from the last saved review).
@@ -469,6 +491,74 @@ async function inTransaction<T>(fn: (db: PoolClient) => Promise<T>): Promise<T> 
 
 const releaseInput = z.object({ version: z.number().int().min(0) });
 
+// ---------------------------------------------------------------------------
+// Manual review: never a dead end. Read it again, or ask the student to submit again.
+// ---------------------------------------------------------------------------
+const MANUAL = ['needs_manual_review', 'manual_review'];
+
+/** "Retry reading": queue the failed step again (reading if nothing was read, else the evaluation). */
+reviewRouter.post('/faculty/review/:id/retry', async (req, res) => {
+  const s = await submissionForReview(req, String(req.params.id));
+  if (!s.is_latest) throw new HttpError(409, 'The student has submitted again. Open the latest submission instead.');
+  if (!MANUAL.includes(s.status)) throw new HttpError(409, 'Only a submission that needs manual review can be read again.');
+  const db = await pool.connect();
+  try {
+    await db.query('begin');
+    const marked = (await db.query(`select 1 from public.evaluations where submission_id = $1 and final_result is not null`, [s.id])).rowCount;
+    if (marked) throw new HttpError(409, 'You already saved marks for this submission, so it is not read again.');
+    const read = (await db.query(`select 1 from public.evidence_bundles where submission_id = $1`, [s.id])).rowCount;
+    const kind = read ? 'evaluate' : 'ingest';
+    const upd = await db.query(
+      `update public.submissions set status = $2, manual_review_reason = null where id = $1 and status = any($3) and is_latest`,
+      [s.id, read ? 'ready_for_evaluation' : 'submitted', MANUAL],
+    );
+    if (!upd.rowCount) throw new HttpError(409, 'This submission changed a moment ago. Reload and try again.');
+    await db.query(`insert into public.jobs (submission_id, kind, queue) values ($1, $2, $3)`, [s.id, kind, env.JOB_QUEUE]);
+    await db.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'retry', $2, 'info')`, [
+      s.id,
+      read ? 'Your faculty asked for the evaluation to run again.' : 'Your faculty asked us to read your work again.',
+    ]);
+    await db.query('commit');
+    res.json({ status: read ? 'ready_for_evaluation' : 'submitted', step: kind });
+  } catch (e) {
+    await db.query('rollback');
+    throw e;
+  } finally {
+    db.release();
+  }
+});
+
+const resubmitInput = z.object({ reason: z.string().trim().min(10, 'Tell the student what to fix (at least 10 characters).').max(500) });
+
+/** "Request resubmission": the student gets a notification with the reason, and their own window opens (even after the deadline). */
+reviewRouter.post('/faculty/review/:id/request-resubmission', async (req, res) => {
+  const s = await submissionForReview(req, String(req.params.id));
+  const body = resubmitInput.safeParse(req.body ?? {});
+  if (!body.success) throw new HttpError(400, body.error.issues[0].message);
+  if (!s.is_latest) throw new HttpError(409, 'The student has submitted again. Open the latest submission instead.');
+  if (s.status === 'released') throw new HttpError(409, 'This result is already released. Changes now go through a student concern.');
+  const db = await pool.connect();
+  try {
+    await db.query('begin');
+    await db.query(
+      `update public.submissions set resubmit_requested_at = now(), resubmit_reason = $2, resubmit_requested_by = $3 where id = $1`,
+      [s.id, body.data.reason, req.user!.id],
+    );
+    await db.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'resubmission_requested', $2, 'warning')`, [
+      s.id,
+      `Your faculty asked you to submit again: ${body.data.reason}`,
+    ]);
+    await notify(db, [s.student_id], 'resubmission_requested', `Submit again: ${s.assignment_title}`, `/student/assignments/${s.assignment_id}`);
+    await db.query('commit');
+    res.json({ requested: true });
+  } catch (e) {
+    await db.query('rollback');
+    throw e;
+  } finally {
+    db.release();
+  }
+});
+
 reviewRouter.post('/faculty/review/:id/release', async (req, res) => {
   const s = await submissionForReview(req, String(req.params.id));
   const body = releaseInput.safeParse(req.body ?? {});
@@ -478,18 +568,21 @@ reviewRouter.post('/faculty/review/:id/release', async (req, res) => {
 });
 
 /** Why a submission is left out of a bulk release. */
-export type SkipReason = 'flagged' | 'low' | 'medium' | 'not_reviewed' | 'manual' | 'not_ready';
+export type SkipReason = 'off_topic' | 'flagged' | 'low' | 'medium' | 'not_reviewed' | 'manual' | 'not_ready';
 export type BulkMode = 'high_confidence' | 'reviewed';
 
 /**
  * Bulk release rules. High confidence: an AI draft (reviewed or not) with high confidence and no flags;
  * flagged, low and medium are never released in bulk. Reviewed: every result a faculty member saved.
+ * Off-topic work never goes out in bulk, in either mode.
  */
 export function bulkDecision(
   r: { status: string; confidence: string | null; flags: unknown[] | null; has_ai: boolean },
   mode: BulkMode,
 ): 'ok' | SkipReason | null {
   if (r.status === 'released') return null;
+  // Off-topic work is released one by one only, even after a review (a faculty member opens it and decides).
+  if (((r.flags ?? []) as { type?: string }[]).some((f) => f?.type === 'off_topic')) return 'off_topic';
   if (mode === 'reviewed') {
     if (r.status === 'reviewed') return 'ok';
     return TO_REVIEW.includes(r.status) ? 'not_reviewed' : 'not_ready';
@@ -512,7 +605,7 @@ async function bulkPlan(req: Request, assignmentId: string, mode: BulkMode) {
     [a.id, cohortIds],
   );
   const ids: string[] = [];
-  const skipped: Record<SkipReason, number> = { flagged: 0, low: 0, medium: 0, not_reviewed: 0, manual: 0, not_ready: 0 };
+  const skipped: Record<SkipReason, number> = { off_topic: 0, flagged: 0, low: 0, medium: 0, not_reviewed: 0, manual: 0, not_ready: 0 };
   for (const r of rows) {
     const d = bulkDecision(r, mode);
     if (d === 'ok') ids.push(r.id);

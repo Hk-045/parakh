@@ -65,7 +65,8 @@ async function fix2() {
   ];
   const index = { files: { 'summarise.js': 40, 'README.md': 15 }, questions: [], sheets: {}, pages: 0, samples: 0 };
   const ai = (reason: string, marks = 7) => ({
-    relevant: true,
+    relevance: 'relevant' as const,
+    requirements: [],
     relevance_note: '',
     criteria: [
       { criterion_id: 'w', marks, max_marks: 8, reason, evidence: [{ file: 'summarise.js', line_start: 23, line_end: 29 }] as never, confidence: 'high' as const },
@@ -120,7 +121,8 @@ async function fixture() {
   await pool.query(`insert into public.assignment_cohorts (assignment_id, cohort_id) values ($1, $2)`, [a.id, cohort]);
 
   const aiResult = (confidence: string, flags: object[]) => ({
-    relevant: true,
+    relevance: 'relevant' as const,
+    requirements: [],
     relevance_note: '',
     criteria: rubric.map((r) => ({ criterion_id: r.id, name: r.name, marks: r.max_marks - 1, max_marks: r.max_marks, reason: `AI reason for ${r.name}.`, evidence: [{ file: 'summarise.js', line_start: 1, line_end: 3 }], confidence, notes: [] })),
     total: rubric.reduce((t2, r) => t2 + r.max_marks - 1, 0),
@@ -259,6 +261,78 @@ async function apiChecks() {
   await pool.query(`update public.submissions set status = 'released' where id = $1`, [ids.medium]);
   const rel = await call(fb, 'PUT', `/faculty/review/${ids.medium}`, { version: 1, criteria: marks((r) => r.max_marks), note_to_student: '' });
   check('a released result cannot be saved here → 409', rel.status === 409);
+
+  // P0-3 Manual review is never a dead end: original work, Retry reading, Request resubmission.
+  await pool.query(`update public.submissions set is_latest = false where id = $1`, [ids.medium]);
+  const s2id = (await one(`select id from public.profiles where email = 'student2@parakh.demo'`)).id;
+  const stuck = (
+    await one(
+      `insert into public.submissions (assignment_id, student_id, cohort_id, type, file_paths, text_answer, status, is_latest, is_late, receipt_code, checks, manual_review_reason)
+       select assignment_id, $2, cohort_id, 'code', $3, 'function summarise(text) { return text.slice(0, 200) }', 'needs_manual_review', true, false,
+              'PK-R' || substr(md5(random()::text), 1, 6), '[]', 'Reading failed on our side.'
+         from public.submissions where id = $1 returning id`,
+      [ids.medium, s2id, JSON.stringify([{ path: `${s2id}/x/1-work.zip`, name: 'work.zip', mime: 'application/zip', size: 2048 }])],
+    )
+  ).id as string;
+  const g = await call(fb, 'GET', `/faculty/review/${stuck}`);
+  check('manual review: the original file is listed for faculty (name, size; no storage path)', g.json?.submission?.files?.[0]?.name === 'work.zip' && g.json.submission.files[0].index === 0 && !/1-work\.zip/.test(g.text), g.text.slice(0, 200));
+  // The listing above only needs the row; reading needs real content, so the retry reads the pasted code.
+  await pool.query(`update public.submissions set file_paths = '[]' where id = $1`, [stuck]);
+  check('another faculty member: 404 on Retry reading and Request resubmission', (await call(fa, 'POST', `/faculty/review/${stuck}/retry`)).status === 404 && (await call(fa, 'POST', `/faculty/review/${stuck}/request-resubmission`, { reason: 'Upload the right file please.' })).status === 404);
+  check('a student: 403 on Retry reading', (await call(s2, 'POST', `/faculty/review/${stuck}/retry`)).status === 403);
+  const rt = await call(fb, 'POST', `/faculty/review/${stuck}/retry`);
+  const job = await one(`select kind, status from public.jobs where submission_id = $1 order by created_at desc limit 1`, [stuck]);
+  check('Retry reading: 200, reading queued again (nothing was read yet → ingest job)', rt.status === 200 && rt.json?.step === 'ingest' && job?.kind === 'ingest', rt.text.slice(0, 160));
+  check('Retry reading twice → 409 (it is no longer waiting for manual review)', (await call(fb, 'POST', `/faculty/review/${stuck}/retry`)).status === 409);
+  // The worker reads it and the mock AI drafts it.
+  let st = '';
+  for (let i = 0; i < 40; i++) {
+    st = (await one(`select status from public.submissions where id = $1`, [stuck])).status;
+    if (['ai_draft_ready', 'needs_manual_review', 'manual_review'].includes(st)) break;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  check('Retry reading: the worker reads it again and the AI draft is ready', st === 'ai_draft_ready', st);
+
+  // Request resubmission after the deadline (hard deadline): the student's own window opens, and it is not late.
+  await pool.query(`update public.assignments set deadline = now() - interval '1 day', late_policy = 'hard' where id = $1`, [f.assignmentId]);
+  const before = await call(s2, 'GET', `/student/assignments/${f.assignmentId}`);
+  check('after a hard deadline the assignment is closed for the student', before.json?.closed === true && before.json.resubmit_request === null, before.text.slice(0, 160));
+  check('Request resubmission without a real reason → 400', (await call(fb, 'POST', `/faculty/review/${stuck}/request-resubmission`, { reason: 'fix' })).status === 400);
+  const rq = await call(fb, 'POST', `/faculty/review/${stuck}/request-resubmission`, { reason: 'The zip is empty. Upload the folder with summarise.js.' });
+  const note = await one(`select title, link from public.notifications where user_id = $1 and type = 'resubmission_requested' order by created_at desc limit 1`, [s2id]);
+  check('Request resubmission: 200 and the student is notified with a link to the assignment', rq.status === 200 && /Submit again/.test(note?.title ?? '') && note.link === `/student/assignments/${f.assignmentId}`, rq.text.slice(0, 160));
+  const open = await call(s2, 'GET', `/student/assignments/${f.assignmentId}`);
+  check('student: the window is open again, with the reason', open.json?.closed === false && /zip is empty/.test(open.json?.resubmit_request?.reason ?? ''), open.text.slice(0, 200));
+  const fd = new FormData();
+  fd.append('text_answer', 'function summarise(text) { return text.split(". ").slice(0, 3).join(". ") }');
+  const sub = await fetch(`${API}/api/student/assignments/${f.assignmentId}/submissions`, { method: 'POST', headers: { Authorization: `Bearer ${s2}` }, body: fd });
+  const subJ: any = await sub.json().catch(() => null);
+  const newRow = subJ?.id ? await one(`select is_late, late_penalty_pct::float as p from public.submissions where id = $1`, [subJ.id]) : null;
+  check('student resubmits after the deadline: accepted, not late, no penalty', sub.status === 201 || sub.status === 200 ? newRow?.is_late === false && newRow.p === 0 : false, `${sub.status} ${JSON.stringify(subJ).slice(0, 160)}`);
+  const after = await call(s2, 'GET', `/student/assignments/${f.assignmentId}`);
+  check('after the resubmission the window is closed again (one request, one resubmission)', after.json?.closed === true && after.json.resubmit_request === null, after.text.slice(0, 160));
+
+  // P0-4 Faculty edit the feedback: both the AI original and the faculty final are stored; the student sees only the final.
+  await pool.query(`update public.assignments set deadline = now() + interval '2 days', late_policy = 'allow' where id = $1`, [f.assignmentId]);
+  const fv = (await call(fb, 'GET', `/faculty/review/${ids.low}`)).json?.review?.version ?? 0;
+  const fe = await call(fb, 'PUT', `/faculty/review/${ids.low}`, {
+    version: fv,
+    criteria: marks((r) => r.max_marks - 1),
+    note_to_student: '',
+    strengths: ['Clear structure, and the prompt is short.', 'Handles empty input.'],
+    improvements: [],
+  });
+  const fev = await one(`select ai_result, final_result from public.evaluations e join public.submissions s on s.id = e.submission_id where s.id = $1`, [ids.low]);
+  check('feedback edit: final has the faculty points (one edited, one added, Improve next deleted)', fe.status === 200 && fev?.final_result?.strengths?.length === 2 && fev.final_result.improvements.length === 0 && fev.final_result.feedback_edited === true, fe.text.slice(0, 200));
+  check('feedback edit: the AI original is kept unchanged', fev?.ai_result?.strengths?.[0] === 'Clear structure.' && fev.ai_result.improvements[0] === 'Add retries.');
+  const rl = await call(fb, 'POST', `/faculty/review/${ids.low}/release`, { version: fe.json?.version });
+  const lowStudent = (await one(`select student_id from public.submissions where id = $1`, [ids.low])).student_id;
+  void lowStudent;
+  const stuRes = await pool.query(`select final_result from public.evaluations e where e.submission_id = $1 and e.released_at is not null`, [ids.low]);
+  check('released: the result the student gets is the faculty version', rl.status === 200 && stuRes.rows[0]?.final_result?.strengths?.[1] === 'Handles empty input.', rl.text.slice(0, 160));
+  const unchanged = await call(fb, 'PUT', `/faculty/review/${ids.flagged}`, { version: 0, criteria: marks((r) => r.max_marks - 1), note_to_student: '' });
+  const uev = await one(`select final_result from public.evaluations where submission_id = $1`, [ids.flagged]);
+  check('save without feedback fields: the AI points are used, not marked as edited', unchanged.status === 200 && uev?.final_result?.strengths?.[0] === 'Clear structure.' && uev.final_result.feedback_edited === false);
 }
 
 async function main() {

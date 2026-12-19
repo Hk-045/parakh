@@ -185,6 +185,26 @@ const out = (text: string) => [{ output_type: 'stream', name: 'stdout', text }];
 async function notebookUnits() {
   const notRun = checkNotebook(ingestNotebook(nb([{ cell_type: 'code', source: 'import pandas as pd' }, { cell_type: 'code', source: 'df = pd.read_csv("x.csv")' }])));
   check('notebook not run (no outputs, no counts) → ✗', byId(notRun, 'not_run')?.status === 'fail' && /not run/.test(byId(notRun, 'not_run')!.detail));
+  // No evidence, no pass: order and errors can't be read from a notebook that was never run.
+  check('empty-run notebook: execution order and errors are "Unverified (notebook was not run)", not pass',
+    byId(notRun, 'order')?.status === 'unverified' && byId(notRun, 'tracebacks')?.status === 'unverified' && /^Unverified \(notebook was not run\)/.test(byId(notRun, 'order')!.detail) && /^Unverified \(notebook was not run\)/.test(byId(notRun, 'tracebacks')!.detail),
+    `${byId(notRun, 'order')?.status} / ${byId(notRun, 'tracebacks')?.status}`);
+  const countsOnly = checkNotebook(ingestNotebook(nb([{ cell_type: 'code', source: 'import pandas as pd', execution_count: 1 }, { cell_type: 'code', source: 'df = pd.read_csv("x.csv")', execution_count: 2 }])));
+  check('counts but no saved outputs: errors unverified, run ⚠ (results unreadable)', byId(countsOnly, 'tracebacks')?.status === 'unverified' && byId(countsOnly, 'not_run')?.status === 'warn' && byId(countsOnly, 'order')?.status === 'pass');
+  const half = checkNotebook(ingestNotebook(nb([
+    { cell_type: 'code', source: 'import pandas as pd', execution_count: 1, outputs: out('ok') },
+    { cell_type: 'code', source: 'df = pd.read_csv("x.csv")', execution_count: 2, outputs: out('loaded') },
+    { cell_type: 'code', source: 'df.describe()' },
+    { cell_type: 'code', source: 'print(df.shape)' },
+  ])));
+  check('half-run notebook: order and errors "Partly verified", never pass; run ⚠ names the cells',
+    byId(half, 'order')?.status === 'unverified' && /^Partly verified/.test(byId(half, 'order')!.detail) && byId(half, 'tracebacks')?.status === 'unverified' && byId(half, 'not_run')?.status === 'warn',
+    `${byId(half, 'order')?.detail} | ${byId(half, 'tracebacks')?.detail}`);
+  const full = checkNotebook(ingestNotebook(nb([
+    { cell_type: 'code', source: 'import pandas as pd', execution_count: 1, outputs: out('ok') },
+    { cell_type: 'code', source: 'print(1)', execution_count: 2, outputs: out('1') },
+  ])));
+  check('fully run notebook: run, order and errors pass', ['not_run', 'order', 'tracebacks'].every((id) => byId(full, id)?.status === 'pass'));
 
   const good = checkNotebook(ingestNotebook(await readFile(new URL('notebook-churn-good.ipynb', SAMPLES))));
   const bad = checkNotebook(ingestNotebook(await readFile(new URL('notebook-churn-mistakes.ipynb', SAMPLES))));
@@ -226,7 +246,8 @@ function postprocessUnits() {
   ];
   const index = { files: { 'cell 6': 2, 'cell 9': 3 }, questions: [], sheets: {}, pages: 0, samples: 0 };
   const ai = (marks: number[], evidence: object[] = [{ cell: '6' }]) => ({
-    relevant: true,
+    relevance: 'relevant' as const,
+    requirements: [],
     relevance_note: '',
     criteria: rubric.map((r, i) => ({ criterion_id: r.id, marks: marks[i], max_marks: r.max_marks, reason: 'ok', evidence: evidence as never, confidence: 'high' as const })),
     total: 0,
@@ -250,7 +271,7 @@ function postprocessUnits() {
   const withChecks = postprocess({ ai: ai([6, 3], [{ check: 'Data leakage' }, { cell: '6' }]), rubric: [{ ...rubric[0], description: '' , name: 'Preparation' }, rubric[1]], index: { ...index, checks: ['Data leakage'] }, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0, staticMissing: [{ ...missing[0], topics: [], refs: [], check: 'Data leakage' }] });
   check('a static check can be cited as {check: "Data leakage"} (kept), and citing it with full marks → medium', withChecks.criteria[0].evidence.length === 2 && withChecks.criteria[0].confidence === 'medium', withChecks.criteria[0].notes.join('; '));
   const llmRubric = [{ id: 'p', name: 'Prompt design', description: 'Clear grounded prompt.', max_marks: 8 }];
-  const llmAi = (line: number) => ({ relevant: true, relevance_note: '', criteria: [{ criterion_id: 'p', marks: 8, max_marks: 8, reason: 'ok', evidence: [{ file: 'app/llm.py', line_start: line, line_end: line + 1 }] as never, confidence: 'high' as const }], total: 0, strengths: [], improvements: [], confidence: 'high' as const, flags: [] });
+  const llmAi = (line: number) => ({ relevance: 'relevant' as const, relevance_note: '', requirements: [], criteria: [{ criterion_id: 'p', marks: 8, max_marks: 8, reason: 'ok', evidence: [{ file: 'app/llm.py', line_start: line, line_end: line + 1 }] as never, confidence: 'high' as const }], total: 0, strengths: [], improvements: [], confidence: 'high' as const, flags: [] });
   const llmMissing = [{ label: 'LLM call handling', detail: 'timeout ✗', topics: ['llm', 'retry'], refs: [{ file: 'app/llm.py', line_start: 26, line_end: 26 }] }];
   const far = postprocess({ ai: llmAi(10), rubric: llmRubric, index: { ...index, files: { 'app/llm.py': 60 } }, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0, staticMissing: llmMissing });
   const near = postprocess({ ai: llmAi(25), rubric: llmRubric, index: { ...index, files: { 'app/llm.py': 60 } }, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0, staticMissing: llmMissing });
@@ -304,7 +325,8 @@ async function flowChecks() {
   __test.setMock((ctx) => {
     facts = ctx.facts;
     return {
-      relevant: true,
+      relevance: 'relevant' as const,
+      requirements: [],
       relevance_note: '',
       criteria: ctx.rubric.map((c) => ({ criterion_id: c.id, marks: c.max_marks, max_marks: c.max_marks, reason: 'Looks fine.', evidence: [{ cell: '6' }], confidence: 'high' })),
       total: 0,

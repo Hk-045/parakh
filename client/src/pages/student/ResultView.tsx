@@ -251,6 +251,7 @@ const MARK: Record<string, { mark: string; tone: 'success' | 'warning' | 'neutra
   pass: { mark: '✓', tone: 'success', label: 'Passed' },
   warn: { mark: '⚠', tone: 'warning', label: 'Check' },
   fail: { mark: '✗', tone: 'warning', label: 'Failed' },
+  unverified: { mark: '?', tone: 'neutral', label: 'Unverified' },
 }
 
 function ChecksList({ title, checks, deadline, kpi }: { title: string; checks: { label: string; status: string; detail: string }[]; deadline: string; kpi: boolean }) {

@@ -1,5 +1,6 @@
 import type { AiEvaluation, Confidence, Evidence, FinalCriterion, Flag, StoredResult } from './schema.js';
 import { labelOverlap } from '../vision/crosscheck.js';
+import { categoryFor, type Category } from '../../lib/categories.js';
 
 /**
  * Code checks on the AI's answer (CLAUDE.md §9): the AI is never trusted with arithmetic, limits,
@@ -21,7 +22,7 @@ export interface EvidenceIndex {
 
 export interface PostprocessInput {
   ai: AiEvaluation;
-  rubric: { id: string; name: string; max_marks: number; description?: string }[];
+  rubric: { id: string; name: string; max_marks: number; description?: string; category?: string | null }[];
   index: EvidenceIndex;
   latePenaltyPct: number;
   /** A code-check engine (SQL runner, Excel inspector, notebook checks...) produced verified facts */
@@ -51,7 +52,51 @@ export interface PostprocessInput {
    * Static checks (repos, code, notebooks) that found something missing. Heuristics: full marks on a related
    * criterion lowers that criterion to medium confidence (no flag; the AI may be right).
    */
-  staticMissing?: { label: string; detail: string; topics: string[]; refs: { file?: string; line_start?: number; line_end?: number; cell?: number }[]; check?: string }[];
+  staticMissing?: { id?: string; label: string; detail: string; topics: string[]; refs: { file?: string; line_start?: number; line_end?: number; cell?: number }[]; check?: string }[];
+}
+
+/**
+ * Which rubric criteria a static check is about. A check matches a criterion when the criterion's category is one
+ * the check can concern AND the criterion is about that topic: its NAME decides when it names any check topic
+ * ("No committed secrets" is about secrets, never about auth); only a name that names none falls back to the
+ * description. Shared citations (same lines or cell) also tie them.
+ */
+const ALL_CATS: Category[] = ['correctness', 'code_quality', 'documentation', 'edge_cases', 'visuals', 'insights', 'other'];
+export const CHECK_FAMILIES: Record<string, { words: RegExp; categories: Category[] }> = {
+  structure: { words: /structur|organi[sz]|architect|folder|layout of the (code|project)/i, categories: ['code_quality', 'other'] },
+  routes: { words: /\broutes?\b|\brest\b|endpoint|\bapi design|\bcrud\b/i, categories: ['correctness', 'code_quality', 'other'] },
+  crud: { words: /\bcrud\b|create.{0,20}(read|update|delete)|\brest\b|endpoint/i, categories: ['correctness', 'code_quality', 'other'] },
+  auth: { words: /\bauth|log ?in|sign ?in|\bjwt\b|session|protected route/i, categories: ['correctness', 'edge_cases', 'other'] },
+  password_hashing: { words: /password|hash|\bauth/i, categories: ['correctness', 'edge_cases', 'code_quality', 'other'] },
+  validation: { words: /validat|\binputs?\b/i, categories: ['edge_cases', 'correctness', 'code_quality', 'other'] },
+  error_handling: { words: /\berrors?\b|exception|robust|failure|reliab/i, categories: ['edge_cases', 'code_quality', 'other'] },
+  readme: { words: /readme|document|run steps|setup|instructions/i, categories: ['documentation', 'other'] },
+  env_committed: { words: /secret|\.env\b|env(ironment)? var|api keys?|credential|configuration/i, categories: ['code_quality', 'edge_cases', 'other'] },
+  prompts: { words: /prompt/i, categories: ALL_CATS },
+  llm_handling: { words: /\bllm|retr(y|ies)|timeout|token limit|max_tokens|rate limit|reliab|api errors?/i, categories: ['edge_cases', 'code_quality', 'correctness', 'other'] },
+  rag: { words: /\brag\b|retriev|chunk|embedding|vector/i, categories: ['correctness', 'code_quality', 'other'] },
+  guardrails: { words: /guardrail|safety|injection|moderation|refus/i, categories: ['edge_cases', 'correctness', 'other'] },
+  not_run: { words: /\brun\b|execut|output|reproduc/i, categories: ['correctness', 'code_quality', 'other'] },
+  order: { words: /execut|order|reproduc/i, categories: ['correctness', 'code_quality', 'other'] },
+  tracebacks: { words: /\berrors?\b|traceback|runs? (cleanly|without)|output/i, categories: ['correctness', 'code_quality', 'edge_cases', 'other'] },
+  split: { words: /split|validation|leak|evaluat|model/i, categories: ['correctness', 'other'] },
+  leakage: { words: /leak|split before|preprocess|feature prep|pipeline|scal|encod/i, categories: ['correctness', 'code_quality', 'other'] },
+  cv: { words: /cross.?validation|\bcv\b|validation|model/i, categories: ['correctness', 'other'] },
+  random_state: { words: /reproduc|random/i, categories: ['correctness', 'code_quality', 'other'] },
+  eda: { words: /\beda\b|explor|visuali[sz]/i, categories: ['insights', 'visuals', 'correctness', 'other'] },
+  metrics: { words: /metric|evaluat|score/i, categories: ['correctness', 'insights', 'other'] },
+  interpretation: { words: /interpret|insight|conclusion|explain|communicat/i, categories: ['insights', 'documentation', 'other'] },
+};
+
+/** The check ids a criterion is about (name first, description only when the name names no check topic). */
+export function criterionFamilies(r: { name: string; description?: string; category?: string | null }): string[] {
+  const cat = categoryFor(r.name, r.description ?? '', r.category);
+  const fits = (text: string) =>
+    Object.entries(CHECK_FAMILIES)
+      .filter(([, f]) => f.categories.includes(cat) && f.words.test(text))
+      .map(([id]) => id);
+  const byName = Object.entries(CHECK_FAMILIES).filter(([, f]) => f.words.test(r.name)).map(([id]) => id);
+  return byName.length ? fits(r.name) : fits(r.description ?? '');
 }
 
 /** Notebook cell citations: {cell: "7"} (no sheet) → {file: "cell 7"}, so every check reads one shape. */
@@ -66,12 +111,13 @@ export function normalizeEvidence(e: Evidence): Evidence {
   return e;
 }
 
-/** Does a missing static check concern this criterion? Its topic words in the name/description, or a shared citation. */
-function relatedMissing(r: { name: string; description?: string }, evidence: Evidence[], missing: NonNullable<PostprocessInput['staticMissing']>) {
+/** Does a missing static check concern this criterion? Its check family (CHECK_FAMILIES), or a shared citation. */
+function relatedMissing(r: { name: string; description?: string; category?: string | null }, evidence: Evidence[], missing: NonNullable<PostprocessInput['staticMissing']>) {
+  const families = criterionFamilies(r);
   const text = `${r.name} ${r.description ?? ''}`.toLowerCase();
   return missing.filter(
     (m) =>
-      m.topics.some((t) => text.includes(t)) ||
+      (m.id && CHECK_FAMILIES[m.id] ? families.includes(m.id) : m.topics.some((t) => text.includes(t))) ||
       evidence.some((e) =>
         m.refs.some((x) => {
           if (x.cell !== undefined) return e.file === `cell ${x.cell}`;
@@ -169,7 +215,8 @@ const ERROR_SHOWN = /\b(traceback|exception|error (?:message|output|was raised)|
 export function postprocess(input: PostprocessInput): StoredResult {
   const { ai, rubric, index } = input;
   // Deployment optional: the AI may suggest it in improvements, but it is never a flag.
-  const aiFlags = input.deploymentRequired ? ai.flags : ai.flags.filter((f) => !isDeploymentFlag(f));
+  // Relevance is decided by the relevance field (code adds its own flag), so the AI's not_relevant flag would be a duplicate.
+  const aiFlags = (input.deploymentRequired ? ai.flags : ai.flags.filter((f) => !isDeploymentFlag(f))).filter((f) => f.type !== 'not_relevant');
   const flags: Flag[] = [...aiFlags.map((f) => ({ type: f.type, detail: f.detail, source: 'ai' as const })), ...(input.codeFlags ?? [])];
   const confidenceReasons: string[] = [];
   const qs = input.questionStatus ?? {};
@@ -235,16 +282,39 @@ export function postprocess(input: PostprocessInput): StoredResult {
     if (!rubric.some((r) => r.id === c.criterion_id)) flags.push({ type: 'other', detail: `The AI marked an unknown criterion (${c.criterion_id}); ignored.`, source: 'code' });
   }
 
+  // Off-topic work earns nothing from generic criteria (README, structure, secrets). The AI's own marks stay with
+  // each criterion, so faculty can bring them back ("Show AI's marks anyway").
+  const offTopic = ai.relevance === 'off_topic';
+  const note = ai.relevance_note.trim();
+  if (offTopic) {
+    for (const c of criteria) {
+      c.ai_marks = c.marks;
+      c.ai_reason = c.reason;
+      c.marks = 0;
+      c.reason = `This submission doesn't match the assignment.${note ? ` ${note}` : ''}`;
+      c.confidence = 'low';
+      c.notes.push(`set to 0 by code: off-topic submission (the AI gave ${c.ai_marks})`);
+    }
+  }
+  // Required features: keep only citations to things the evaluator saw.
+  const requirements = (ai.requirements ?? []).map((q) => ({
+    requirement: q.requirement,
+    status: q.status,
+    evidence: q.evidence.map(normalizeEvidence).filter((e) => !evidenceProblem(e, index)),
+  }));
+
   const total = round2(criteria.reduce((n, c) => n + c.marks, 0));
   const maxTotal = round2(rubric.reduce((n, r) => n + r.max_marks, 0));
   const pct = Math.min(100, Math.max(0, input.latePenaltyPct));
   const penalty = round2((total * pct) / 100);
 
   let confidence: Confidence = ai.confidence;
-  if (!ai.relevant) {
+  if (offTopic) {
     confidence = 'low';
-    confidenceReasons.push('the work may not match the assignment');
-    if (!flags.some((f) => f.type === 'not_relevant')) flags.push({ type: 'not_relevant', detail: ai.relevance_note || 'The work does not seem to match the assignment.', source: 'code' });
+    confidenceReasons.push("the work doesn't match the assignment");
+    flags.push({ type: 'off_topic', detail: `Off-topic submission: ${note || "the work doesn't match the assignment"}`, source: 'code' });
+  } else if (ai.relevance === 'partial') {
+    flags.push({ type: 'partial_match', detail: `Partially matches the task: ${note || 'parts of the work belong to a different task'}`, source: 'code' });
   }
   if (input.fallbackUsed) {
     confidence = 'low';
@@ -255,9 +325,14 @@ export function postprocess(input: PostprocessInput): StoredResult {
     confidence = 'low';
     confidenceReasons.push(`${Math.round(input.cutRatio * 100)}% of the submission did not fit the evaluator's budget`);
   }
-  if (flags.length && confidence !== 'low') {
+  // A partial match is marked normally, so it caps confidence at medium instead of making it low.
+  if (flags.some((f) => f.type !== 'partial_match') && confidence !== 'low') {
     confidence = 'low';
     confidenceReasons.push('flagged for faculty');
+  }
+  if (ai.relevance === 'partial' && confidence === 'high') {
+    confidence = 'medium';
+    confidenceReasons.push('the work only partly matches the task');
   }
   if (input.vision && confidence === 'high') {
     const { crossChecked, allMatch } = input.vision;
@@ -279,8 +354,10 @@ export function postprocess(input: PostprocessInput): StoredResult {
   }
 
   return {
-    relevant: ai.relevant,
+    relevant: !offTopic,
+    relevance: ai.relevance,
     relevance_note: ai.relevance_note,
+    requirements,
     criteria,
     total,
     max_total: maxTotal,

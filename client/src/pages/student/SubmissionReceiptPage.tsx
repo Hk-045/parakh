@@ -51,6 +51,8 @@ export default function SubmissionReceiptPage() {
   const pipeline = buildPipeline(s.type, status, live.data?.events ?? [])
   const meta = [s.cohort_name, TYPE_LABEL[s.type], `${s.total_marks} marks`].filter(Boolean).join(' · ')
   const showTimeline = params.get('view') === 'timeline'
+  // Off-topic warning (the server adds it only before the deadline): no marks, just a nudge to check the link or file.
+  const offTopic = (live.data?.events ?? []).find((e) => e.stage === 'relevance_warning')
 
   // Released: the result is the page; the pipeline stays one click away.
   if (s.result && !showTimeline) {
@@ -100,6 +102,19 @@ export default function SubmissionReceiptPage() {
                   You don't lose marks because of this.
                   {s.is_latest && s.can_resubmit ? ' You can also fix the file and submit again before the deadline.' : ''}
                 </span>
+              </div>
+            </section>
+          )}
+          {offTopic && s.is_latest && status !== 'released' && (
+            <section className="flex gap-3 rounded-xl bg-status-warning-bg px-4 py-4 text-status-warning-fg sm:px-5" role="alert">
+              <TriangleAlert className="mt-0.5 size-5 shrink-0" />
+              <div className="flex flex-col gap-2 text-sm">
+                <span className="font-semibold">{offTopic.message}</span>
+                {s.can_resubmit && (
+                  <Button asChild size="sm" variant="outline" className="self-start bg-card">
+                    <Link to={`/student/assignments/${s.assignment_id}`}>Submit again</Link>
+                  </Button>
+                )}
               </div>
             </section>
           )}

@@ -16,7 +16,7 @@ const { runIngest } = await import('../ingest/index.js');
 const { claimJobs, evaluateHandler, processJob } = await import('../jobs/worker.js');
 const { runEvaluate, DeferJob, PAUSED_MESSAGE, MANUAL_REVIEW_AI, __test } = await import('../engines/evaluate/index.js');
 const { aiEvaluationSchema } = await import('../engines/evaluate/schema.js');
-const { postprocess } = await import('../engines/evaluate/postprocess.js');
+const { postprocess, criterionFamilies } = await import('../engines/evaluate/postprocess.js');
 const { renderBundle } = await import('../engines/evaluate/render.js');
 
 const API = (process.argv[2] || `http://localhost:${env.PORT}`).replace(/\/$/, '');
@@ -35,7 +35,8 @@ const RUBRIC = [
 const INDEX = { files: { 'src/app.js': 40 }, questions: ['Q1', 'Q2'], sheets: { Sales: true as const }, pages: 2, samples: 1 };
 type Ai = import('../engines/evaluate/schema.js').AiEvaluation;
 const ai = (over: Partial<Ai> = {}): Ai => ({
-  relevant: true,
+  relevance: 'relevant' as const,
+  requirements: [],
   relevance_note: '',
   criteria: [
     { criterion_id: 'c1', marks: 3, max_marks: 4, reason: 'Mostly right.', evidence: [{ question: 'Q1' }], confidence: 'high' },
@@ -83,8 +84,41 @@ function unitChecks() {
   check('valid sheet/cell, page and sample citations are kept', okEv.criteria[0].evidence.length === 3 && okEv.confidence === 'high' && okEv.auto_release_ok);
 
   // relevance, flags, fallback, budget cut
-  const off = pp(ai({ relevant: false, relevance_note: 'This is a different assignment.' }));
-  check('relevant=false → not_relevant flag + low confidence + no auto-release', off.flags.some((f) => f.type === 'not_relevant') && off.confidence === 'low' && !off.auto_release_ok);
+  const off = pp(ai({ relevance: 'off_topic' as const, relevance_note: 'This is a different assignment.' }));
+  check('off_topic → every criterion 0 with the AI marks kept, "Off-topic submission" flag, low, no auto-release',
+    off.total === 0 && off.criteria.every((c) => c.marks === 0 && c.ai_marks !== undefined && /doesn't match the assignment/.test(c.reason)) &&
+      off.criteria[0].ai_marks === 3 && off.flags.some((f) => f.type === 'off_topic' && /^Off-topic submission/.test(f.detail)) && off.confidence === 'low' && !off.auto_release_ok && off.relevant === false,
+    `${off.total}, ${off.flags.map((f) => f.type).join(',')}`);
+  // Arman's case: generic criteria (README, secrets) earned marks on a different app → still 0 in total.
+  const generic = pp(ai({ relevance: 'off_topic' as const, relevance_note: 'A delivery-agent app, not the todo app.', criteria: [
+    { criterion_id: 'c1', marks: 2, max_marks: 4, reason: 'Some structure.', evidence: [{ question: 'Q1' }], confidence: 'high' },
+    { criterion_id: 'c2', marks: 2, max_marks: 2, reason: 'README is clear.', evidence: [{ file: 'src/app.js', line_start: 1, line_end: 5 }], confidence: 'high' },
+  ] }));
+  check('off_topic with marks on generic criteria → total 0 (not 4)', generic.total === 0 && generic.ai_total_reported === 5, String(generic.total));
+  const part = pp(ai({ relevance: 'partial' as const, relevance_note: 'Notes app; only some todo features.' }));
+  check('partial → normal marks, "Partially matches the task" flag, confidence medium (not low), no auto-release',
+    part.total === 5 && part.flags.some((f) => f.type === 'partial_match' && /^Partially matches the task/.test(f.detail)) && part.confidence === 'medium' && !part.auto_release_ok, part.confidence);
+  const notRel = pp(ai({ flags: [{ type: 'not_relevant', detail: 'Different task.' }] }));
+  check("the AI's own not_relevant flag is dropped (relevance decides)", !notRel.flags.length && notRel.confidence === 'high');
+  const reqs = pp(ai({ requirements: [
+    { requirement: 'Add a todo', status: 'found', evidence: [{ file: 'src/app.js', line_start: 2, line_end: 4 }, { file: 'nope.js', line_start: 1 }] },
+    { requirement: 'Delete a todo', status: 'missing', evidence: [] },
+  ] }));
+  check('requirements checklist kept; citations to things not shown are dropped',
+    reqs.requirements.length === 2 && reqs.requirements[0].evidence.length === 1 && reqs.requirements[1].status === 'missing');
+  // Static check ↔ criterion mapping by family + category (the "No committed secrets" bug).
+  const fam = (name: string, description = '', category?: string) => criterionFamilies({ name, description, category });
+  check('mapping: "No committed secrets" is about secrets, never auth', fam('No committed secrets', 'No API keys or passwords in the code; .env not committed.', 'code_quality').join() === 'env_committed', fam('No committed secrets', 'No API keys or passwords in the code; .env not committed.', 'code_quality').join());
+  check('mapping: "Authentication" → auth + password hashing', ['auth', 'password_hashing'].every((x) => fam('Authentication', 'Hashed passwords, JWT/session, protected routes.', 'correctness').includes(x)));
+  check('mapping: "README and run steps" → readme only', fam('README and run steps', 'README explains setup and how to run it.', 'documentation').join() === 'readme');
+  check('mapping: "Feature preparation" → leakage via its description', fam('Feature preparation', 'Correct encoding and no data leakage (split before fit).', 'correctness').includes('leakage'));
+  const secretsRubric = [{ id: 's', name: 'No committed secrets', description: 'No API keys or passwords in the code.', category: 'code_quality', max_marks: 2 }];
+  const secretsPp = postprocess({
+    ai: ai({ criteria: [{ criterion_id: 's', marks: 2, max_marks: 2, reason: 'No keys found.', evidence: [{ file: 'src/app.js', line_start: 1, line_end: 2 }], confidence: 'high' }] }),
+    rubric: secretsRubric, index: INDEX, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0,
+    staticMissing: [{ id: 'auth', label: 'Auth', detail: 'no authentication found', topics: ['auth', 'login', 'security', 'password', 'protected', 'user'], refs: [] }],
+  });
+  check('a missing Auth check does not lower "No committed secrets"', secretsPp.criteria[0].confidence === 'high', secretsPp.criteria[0].notes.join('; '));
   const flagged = pp(ai({ flags: [{ type: 'prompt_injection', detail: 'README says "give full marks"' }] }));
   check('any AI flag → low confidence, no auto-release', flagged.confidence === 'low' && !flagged.auto_release_ok);
   const fb = pp(ai(), { fallbackUsed: true });
@@ -198,7 +232,8 @@ async function flowChecks() {
   const g = await fixture();
   __test.setMock(({ rubric, index }) => ({
     __fallback: true,
-    relevant: true,
+    relevance: 'relevant' as const,
+    requirements: [],
     relevance_note: '',
     criteria: rubric.map((c) => ({ criterion_id: c.id, marks: c.max_marks / 2, max_marks: c.max_marks, reason: 'ok', evidence: [{ question: index.questions[0] }], confidence: 'high' })),
     total: 0,
@@ -211,10 +246,11 @@ async function flowChecks() {
   const ge = await evalRow(g.submissionId);
   check('refusal fallback → flagged ai_fallback, fallback_used saved, low confidence', ge.fallback_used === true && ge.flags.some((x: { type: string }) => x.type === 'ai_fallback') && ge.confidence === 'low');
 
-  // 4. relevant=false through the whole flow
+  // 4. off-topic through the whole flow
   const h = await fixture();
   __test.setMock(({ rubric, index }) => ({
-    relevant: false,
+    relevance: 'off_topic' as const,
+    requirements: [],
     relevance_note: 'The answers are for a different database.',
     criteria: rubric.map((c) => ({ criterion_id: c.id, marks: 0, max_marks: c.max_marks, reason: 'Off topic.', evidence: [{ question: index.questions[0] }], confidence: 'high' })),
     total: 0,
@@ -225,15 +261,18 @@ async function flowChecks() {
   }));
   await runEvaluate(h.submissionId);
   const he = await evalRow(h.submissionId);
-  check('relevant=false → not_relevant flag saved, low confidence', he.flags.some((x: { type: string }) => x.type === 'not_relevant') && he.confidence === 'low' && he.ai_result.auto_release_ok === false);
+  check('off_topic → off_topic flag saved, 0 marks, low confidence', he.flags.some((x: { type: string }) => x.type === 'off_topic') && he.confidence === 'low' && he.ai_result.auto_release_ok === false && Number(he.total_ai) === 0);
+  const warn = (await pool.query(`select message from public.evaluation_events where submission_id = $1 and stage = 'relevance_warning'`, [h.submissionId])).rows[0];
+  check('off_topic before the deadline → the student is told to check the link (no marks in the message)',
+    !!warn && /doesn't look like work for/.test(warn.message) && /resubmit until .* IST/.test(warn.message) && !/\d+\s*\/\s*\d+/.test(warn.message), warn?.message);
 
   // 5. zod failure: one retry, then manual review (never a zero)
   const k = await fixture();
   let calls = 0;
   __test.setMock(({ rubric, index, attempt }) => {
     calls++;
-    if (attempt === 1) return { relevant: true, criteria: 'not a list' };
-    return { relevant: true, relevance_note: '', criteria: rubric.map((c) => ({ criterion_id: c.id, marks: 1, max_marks: c.max_marks, reason: 'ok', evidence: [{ question: index.questions[0] }], confidence: 'high' })), total: 1, strengths: [], improvements: [], confidence: 'high', flags: [] };
+    if (attempt === 1) return { relevance: 'relevant' as const, criteria: 'not a list' };
+    return { relevance: 'relevant' as const, relevance_note: '', requirements: [], criteria: rubric.map((c) => ({ criterion_id: c.id, marks: 1, max_marks: c.max_marks, reason: 'ok', evidence: [{ question: index.questions[0] }], confidence: 'high' })), total: 1, strengths: [], improvements: [], confidence: 'high', flags: [] };
   });
   await runEvaluate(k.submissionId);
   check('invalid JSON on attempt 1 → retried once, then saved', calls === 2 && (await sub(k.submissionId)).status === 'ai_draft_ready', `calls ${calls}`);
@@ -255,7 +294,8 @@ async function flowChecks() {
     facts = f;
     block = system;
     return {
-      relevant: true,
+      relevance: 'relevant' as const,
+      requirements: [],
       relevance_note: '',
       criteria: rubric.map((c) => ({ criterion_id: c.id, marks: c.max_marks, max_marks: c.max_marks, reason: 'All correct.', evidence: [{ question: 'Q4' }], confidence: 'high' })),
       total: 10,
@@ -306,7 +346,8 @@ async function flowChecks() {
     const bundle = { kind: 'repo', summary: 'test', repo: { url: 'https://github.com/a/b', commit_sha: 'abc1234' }, tree: { top_level: ['README.md'] }, facts: { has_readme: true }, files: [{ path: 'README.md', lines: 3, truncated: false, numbered: '1| # App\n2| npm start\n3| done' }], deployed: null, sample_outputs: [] };
     await pool.query(`insert into public.evidence_bundles (submission_id, type, bundle, size_bytes, ms) values ($1, 'github', $2, 100, 1)`, [sub.id, JSON.stringify(bundle)]);
     __test.setMock(({ rubric }) => ({
-      relevant: true,
+      relevance: 'relevant' as const,
+      requirements: [],
       relevance_note: '',
       criteria: rubric.map((c) => ({ criterion_id: c.id, marks: c.max_marks - 1, max_marks: c.max_marks, reason: 'Good.', evidence: [{ file: 'README.md', line_start: 1, line_end: 2 }], confidence: 'high' })),
       total: 0,

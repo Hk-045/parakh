@@ -86,7 +86,8 @@ async function unitChecks() {
   ];
   const index = { files: {}, questions: [], sheets: {}, pages: 2, samples: 0 };
   const ai = (evidence: object[] = [{ page: 1, visual: 'Total revenue 2024 KPI card' }], marks = 5) => ({
-    relevant: true,
+    relevance: 'relevant' as const,
+    requirements: [],
     relevance_note: '',
     criteria: rubric.map((r) => ({ criterion_id: r.id, marks, max_marks: r.max_marks, reason: 'ok', evidence: evidence as never, confidence: 'high' as const })),
     total: 0,
@@ -180,7 +181,8 @@ const stages = async (id: string) => (await pool.query(`select stage, message fr
 
 type Mock = Parameters<typeof __test.setMock>[0];
 const visionMock = (readings: typeof GOOD_READINGS, cite: object = { page: 1, visual: 'Monthly revenue line chart' }, marks?: number): Mock => ({ rubric }) => ({
-  relevant: true,
+  relevance: 'relevant' as const,
+  requirements: [],
   relevance_note: '',
   criteria: rubric.map((c) => ({ criterion_id: c.id, marks: marks ?? c.max_marks - 1, max_marks: c.max_marks, reason: 'Read from the dashboard.', evidence: [cite], confidence: 'high' })),
   total: 0,

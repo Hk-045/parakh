@@ -196,7 +196,8 @@ const stages = async (id: string) => (await pool.query(`select stage, message fr
 
 type Mock = Parameters<typeof __test.setMock>[0];
 const fullMarks = (cite: object): Mock => ({ rubric }) => ({
-  relevant: true,
+  relevance: 'relevant' as const,
+  requirements: [],
   relevance_note: '',
   criteria: rubric.map((c) => ({ criterion_id: c.id, marks: c.max_marks, max_marks: c.max_marks, reason: 'All correct.', evidence: [cite], confidence: 'high' })),
   total: 0,

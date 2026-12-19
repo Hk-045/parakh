@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2, MoreHorizontal } from 'lucide-react'
+import { Eye, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import StatusBadge from '@/components/StatusBadge'
 import CheckBadge from '@/components/CheckBadge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import ManualReviewTools, { OriginalWorkLinks } from './ManualReviewTools'
 import { FLAG_LABEL, evidenceLabel, fmt, type Detail, type Evidence } from '../SubmissionPanel'
 
 export interface RubricRow {
@@ -23,6 +25,9 @@ interface AiCriterion {
   evidence: Evidence[]
   confidence: 'high' | 'medium' | 'low'
   notes: string[]
+  /** Off-topic work: the AI's own marks and reason before code set them to 0 */
+  ai_marks?: number
+  ai_reason?: string
 }
 export interface ReviewData {
   submission: {
@@ -35,6 +40,12 @@ export interface ReviewData {
     late_penalty_pct: number
     submitted_at: string
     manual_review_reason: string | null
+    github_url?: string | null
+    deployed_url?: string | null
+    commit_sha?: string | null
+    files?: { index: number; name: string; size: number; mime: string }[]
+    resubmit_requested_at?: string | null
+    resubmit_reason?: string | null
     student_name: string
     cohort_name: string | null
     assignment_title: string
@@ -46,6 +57,9 @@ export interface ReviewData {
     evaluation_id: string | null
     version: number
     ai_result: {
+      relevance?: 'relevant' | 'partial' | 'off_topic'
+      relevance_note?: string
+      requirements?: { requirement: string; status: 'found' | 'missing'; evidence: Evidence[] }[]
       criteria: AiCriterion[]
       confidence: 'high' | 'medium' | 'low'
       confidence_reasons: string[]
@@ -56,7 +70,7 @@ export interface ReviewData {
       cross_check?: { total: number } | null
       static_checks?: { total: number }
     } | null
-    final_result: { criteria: { criterion_id: string; marks: number; faculty_note: string }[]; note_to_student: string } | null
+    final_result: { criteria: { criterion_id: string; marks: number; faculty_note: string }[]; note_to_student: string; strengths?: string[]; improvements?: string[]; feedback_edited?: boolean } | null
     reviewed_at: string | null
     reviewed_by_name: string | null
     released_at: string | null
@@ -65,7 +79,7 @@ export interface ReviewData {
   }
   /** An AI draft or a saved review exists, so it can be released as it is */
   releasable: boolean
-  draft: { draft: { criteria: { criterion_id: string; marks: number | null; note: string }[]; note_to_student: string }; base_version: number; updated_at: string } | null
+  draft: { draft: { criteria: { criterion_id: string; marks: number | null; note: string }[]; note_to_student: string; strengths?: string[]; improvements?: string[] }; base_version: number; updated_at: string } | null
 }
 
 /** What the faculty member is editing: marks as typed (string), a note per criterion, and the note to the student. */
@@ -73,6 +87,9 @@ export interface Marking {
   marks: Record<string, string>
   notes: Record<string, string>
   noteToStudent: string
+  /** "Done well" and "Improve next" as the student will see them (start from the AI's, faculty can edit) */
+  strengths: string[]
+  improvements: string[]
 }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
@@ -80,7 +97,13 @@ const toText = (n: number | null | undefined) => (n === null || n === undefined 
 
 /** Start from: my unsaved draft (if it was made on the current version), else the saved review, else the AI draft, else empty (manual review). */
 export function initialMarking(d: ReviewData): { marking: Marking; fromDraft: boolean } {
-  const base: Marking = { marks: {}, notes: {}, noteToStudent: '' }
+  const base: Marking = {
+    marks: {},
+    notes: {},
+    noteToStudent: '',
+    strengths: d.review.final_result?.strengths ?? d.review.ai_result?.strengths ?? [],
+    improvements: d.review.final_result?.improvements ?? d.review.ai_result?.improvements ?? [],
+  }
   const ai = new Map((d.review.ai_result?.criteria ?? []).map((c) => [c.criterion_id, c]))
   const saved = new Map((d.review.final_result?.criteria ?? []).map((c) => [c.criterion_id, c]))
   for (const r of d.rubric) {
@@ -96,6 +119,8 @@ export function initialMarking(d: ReviewData): { marking: Marking; fromDraft: bo
       base.notes[c.criterion_id] = c.note ?? ''
     }
     base.noteToStudent = d.draft.draft.note_to_student ?? ''
+    if (d.draft.draft.strengths) base.strengths = d.draft.draft.strengths
+    if (d.draft.draft.improvements) base.improvements = d.draft.draft.improvements
     return { marking: base, fromDraft: true }
   }
   return { marking: base, fromDraft: false }
@@ -150,7 +175,8 @@ export default function MarkingPanel({
   const t = totals(data, marking)
   const safety = detail?.safety_check
   const disagree = (ai?.flags ?? []).filter((f) => f.type === 'ai_code_disagree')
-  const otherFlags = (ai?.flags ?? []).filter((f) => f.type !== 'ai_code_disagree' && f.type !== 'prompt_injection')
+  const offTopic = ai?.relevance === 'off_topic'
+  const otherFlags = (ai?.flags ?? []).filter((f) => !['ai_code_disagree', 'prompt_injection', 'off_topic'].includes(f.type))
   const manual = !ai
   const locked = !data.reviewable
   // Did the faculty member move any mark away from the AI's? Then the header reads "Your marks … · AI x".
@@ -214,6 +240,26 @@ export default function MarkingPanel({
           <span className="text-meta">Values are masked. The advice reaches the student with the feedback.</span>
         </div>
       )}
+      {offTopic && ai && (
+        <div role="alert" className="flex flex-col gap-1.5 rounded-lg border border-status-warning-fg/30 bg-status-warning-bg px-3 py-2.5 text-[13px] text-status-warning-fg">
+          <span className="font-semibold">Off-topic submission · needs manual review</span>
+          <span>{ai.relevance_note || "The work doesn't match the assignment."} Code set every criterion to 0. It is never released in bulk.</span>
+          {!locked && (
+            <button
+              type="button"
+              className="self-start font-medium underline underline-offset-2 hover:no-underline"
+              onClick={() =>
+                setMarking((m) => ({
+                  ...m,
+                  marks: Object.fromEntries(data.rubric.map((r) => [r.id, toText(aiBy.get(r.id)?.ai_marks ?? aiBy.get(r.id)?.marks)])),
+                }))
+              }
+            >
+              Show AI's marks anyway ({fmt(Math.round((ai.criteria ?? []).reduce((n, c) => n + (c.ai_marks ?? c.marks), 0) * 100) / 100)} / {fmt(data.max_total)})
+            </button>
+          )}
+        </div>
+      )}
       {disagree.length > 0 && (
         <div role="alert" className="flex flex-col gap-1 rounded-lg border border-status-warning-fg/30 bg-status-warning-bg px-3 py-2.5 text-[13px] text-status-warning-fg">
           <span className="font-semibold">AI and code check disagree</span>
@@ -234,9 +280,13 @@ export default function MarkingPanel({
       {ai && ai.confidence !== 'high' && ai.confidence_reasons.length > 0 && <p className="text-meta">Confidence lowered: {ai.confidence_reasons.join('; ')}.</p>}
       {manual && (
         <p className="rounded-lg bg-status-warning-bg px-3 py-2.5 text-[13px] text-status-warning-fg">
-          <span className="font-semibold">Needs manual review.</span> There is no AI draft{data.submission.manual_review_reason ? ` (${data.submission.manual_review_reason})` : ''}. Mark each criterion from the rubric.
+          <span className="font-semibold">Needs manual review.</span> There is no AI draft{data.submission.manual_review_reason ? ` (${data.submission.manual_review_reason})` : ''}. Mark each criterion from the rubric, read it again, or ask the student to submit again.
         </p>
       )}
+      {manual && data.submission.is_latest && !data.review.released_at && (
+        <ManualReviewTools sub={data.submission} canRetry={['needs_manual_review', 'manual_review'].includes(data.submission.status) && !data.review.final_result} />
+      )}
+      {!manual && <OriginalWorkLinks sub={data.submission} />}
       {data.review.reviewed_at && (
         <p className="text-meta">
           Saved{data.review.reviewed_by_name ? ` by ${data.review.reviewed_by_name}` : ''} {new Date(data.review.reviewed_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.
@@ -260,6 +310,35 @@ export default function MarkingPanel({
         ))}
       </ol>
 
+      {ai?.requirements && ai.requirements.length > 0 && (
+        <section className="flex flex-col gap-1.5 border-t pt-3 text-[13px]" aria-label="Requirements">
+          <h3 className="font-semibold">
+            Requirements from the task{' '}
+            <span className="font-normal text-muted-foreground">
+              · {ai.requirements.filter((q) => q.status === 'found').length} of {ai.requirements.length} found (AI-read)
+            </span>
+          </h3>
+          <ul className="flex flex-col gap-1">
+            {ai.requirements.map((q, i) => (
+              <li key={i} className="flex flex-wrap items-center gap-1.5">
+                <StatusBadge label={q.status === 'found' ? 'Found' : 'Missing'} tone={q.status === 'found' ? 'success' : 'warning'} className="h-5 text-[11px]" />
+                <span>{q.requirement}</span>
+                {q.evidence.map((e, j) => (
+                  <button
+                    key={j}
+                    type="button"
+                    onClick={() => onEvidence(e)}
+                    className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    {evidenceLabel(e)}
+                  </button>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <label className="flex flex-col gap-1.5 border-t pt-3 text-[13px] font-semibold">
         Note to student
         <Textarea
@@ -273,23 +352,21 @@ export default function MarkingPanel({
         />
       </label>
 
-      {ai && (ai.strengths.length > 0 || ai.improvements.length > 0) && (
-        <details className="text-[13px]">
-          <summary className="cursor-pointer font-semibold text-muted-foreground">AI feedback for the student</summary>
-          {ai.strengths.length > 0 && (
-            <>
-              <p className="mt-2 font-medium">Done well</p>
-              <ul className="list-disc pl-5">{ai.strengths.map((x, i) => <li key={i}>{x}</li>)}</ul>
-            </>
-          )}
-          {ai.improvements.length > 0 && (
-            <>
-              <p className="mt-2 font-medium">Improve next</p>
-              <ul className="list-disc pl-5">{ai.improvements.map((x, i) => <li key={i}>{x}</li>)}</ul>
-            </>
-          )}
-        </details>
-      )}
+      <FeedbackEditor
+        label="Done well"
+        items={marking.strengths}
+        aiItems={ai?.strengths ?? []}
+        disabled={locked}
+        onChange={(v) => setMarking((m) => ({ ...m, strengths: v }))}
+      />
+      <FeedbackEditor
+        label="Improve next"
+        items={marking.improvements}
+        aiItems={ai?.improvements ?? []}
+        disabled={locked}
+        onChange={(v) => setMarking((m) => ({ ...m, improvements: v }))}
+      />
+      <StudentPreview data={data} marking={marking} />
 
       {locked ? (
         <p className="rounded-lg bg-muted px-3 py-2 text-[13px]">
@@ -403,6 +480,7 @@ function CriterionRow({
         {ai && ai.confidence !== 'high' && <StatusBadge status={`${ai.confidence}_confidence`} className="h-5 text-[11px]" />}
       </div>
       {ai ? <p className="text-[13px] leading-relaxed text-[#34403A]">{ai.reason}</p> : <p className="text-meta">{r.description}</p>}
+      {ai?.ai_reason && <p className="text-meta">AI's own reading ({fmt(ai.ai_marks ?? 0)} / {fmt(r.max_marks)}): {ai.ai_reason}</p>}
       {ai && ai.evidence.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {ai.evidence.map((e, i) => (
@@ -438,5 +516,113 @@ function CriterionRow({
         )
       )}
     </li>
+  )
+}
+
+/** One list of feedback points for the student: edit, delete or add. The AI's original stays stored beside it. */
+function FeedbackEditor({ label, items, aiItems, disabled, onChange }: { label: string; items: string[]; aiItems: string[]; disabled: boolean; onChange: (v: string[]) => void }) {
+  const edited = items.length !== aiItems.length || items.some((x, i) => x !== aiItems[i])
+  return (
+    <section className="flex flex-col gap-1.5 text-[13px]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-semibold">{label}</span>
+        {edited && !disabled && aiItems.length > 0 && (
+          <button type="button" className="text-meta hover:underline" onClick={() => onChange(aiItems)}>
+            Undo my edits
+          </button>
+        )}
+      </div>
+      {items.length === 0 && <p className="text-meta">No points. {disabled ? '' : 'Add one if it helps the student.'}</p>}
+      <ul className="flex flex-col gap-1.5">
+        {items.map((x, i) => (
+          <li key={i} className="flex items-start gap-1.5">
+            <Textarea
+              rows={2}
+              value={x}
+              disabled={disabled}
+              maxLength={400}
+              aria-label={`${label} point ${i + 1}`}
+              onChange={(e) => onChange(items.map((y, j) => (j === i ? e.target.value : y)))}
+              className="min-h-0 font-normal"
+            />
+            {!disabled && (
+              <button type="button" aria-label={`Delete ${label} point ${i + 1}`} onClick={() => onChange(items.filter((_, j) => j !== i))} className="mt-1.5 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+                <Trash2 className="size-3.5" />
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!disabled && items.length < 8 && (
+        <button type="button" onClick={() => onChange([...items, ''])} className="inline-flex w-fit items-center gap-1 text-[13px] font-medium text-accent hover:underline">
+          <Plus className="size-3.5" /> Add a point
+        </button>
+      )}
+    </section>
+  )
+}
+
+/** What the student will see after release, from the marks and text on this page (nothing is saved by opening it). */
+function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking }) {
+  const [open, setOpen] = useState(false)
+  const t = totals(data, marking)
+  const ai = new Map((data.review.ai_result?.criteria ?? []).map((c) => [c.criterion_id, c]))
+  const strengths = marking.strengths.map((x) => x.trim()).filter(Boolean)
+  const improvements = marking.improvements.map((x) => x.trim()).filter(Boolean)
+  return (
+    <>
+      <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => setOpen(true)}>
+        <Eye /> Preview as student
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              <span className="tabular-nums">{fmt(t.after)} / {fmt(data.max_total)}</span> · {data.submission.assignment_title}
+            </DialogTitle>
+            <DialogDescription>Preview of the result page after release. Nothing is saved by opening it.</DialogDescription>
+          </DialogHeader>
+          {t.missing > 0 && <p className="text-meta">{t.missing} criteria have no marks yet.</p>}
+          {t.penalty > 0 && <p className="text-meta">Late penalty: −{fmt(t.penalty)} marks.</p>}
+          {strengths.length > 0 && (
+            <section className="text-[13px]">
+              <p className="font-semibold">Done well</p>
+              <ul className="list-disc pl-5">{strengths.map((x, i) => <li key={i}>{x}</li>)}</ul>
+            </section>
+          )}
+          {improvements.length > 0 && (
+            <section className="text-[13px]">
+              <p className="font-semibold">Improve next</p>
+              <ul className="list-disc pl-5">{improvements.map((x, i) => <li key={i}>{x}</li>)}</ul>
+            </section>
+          )}
+          <ol className="flex flex-col divide-y text-[13px]">
+            {data.rubric.map((r) => {
+              const v = marking.marks[r.id]?.trim()
+              const note = marking.notes[r.id]?.trim()
+              const a = ai.get(r.id)
+              const changed = a && v !== '' && v !== undefined && Number(v) !== a.marks
+              return (
+                <li key={r.id} className="flex flex-col gap-0.5 py-2">
+                  <span className="flex justify-between gap-2 font-medium">
+                    {r.name}
+                    <span className="tabular-nums">{v ? `${fmt(clampMarks(Number(v), r.max_marks))} / ${fmt(r.max_marks)}` : '—'}</span>
+                  </span>
+                  {changed && <span className="text-meta">Adjusted by your faculty</span>}
+                  {changed && note && <span>{note}</span>}
+                  {a && <span className="text-muted-foreground">{a.reason}</span>}
+                </li>
+              )
+            })}
+          </ol>
+          {marking.noteToStudent.trim() && (
+            <section className="rounded-lg bg-muted px-3 py-2 text-[13px]">
+              <p className="font-semibold">Note from your faculty</p>
+              <p className="whitespace-pre-wrap">{marking.noteToStudent}</p>
+            </section>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

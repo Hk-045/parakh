@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import { cn } from '@/lib/utils'
-import { TimelineDetails, fmt, type Detail, type Evidence } from '../SubmissionPanel'
+import { TimelineDetails, flagReason, fmt, type Detail, type Evidence } from '../SubmissionPanel'
 import EvidenceViewer, { type Focus, type Viewer } from './EvidenceViewer'
 import MarkingPanel, { initialMarking, type Marking, type ReviewData } from './MarkingPanel'
 
@@ -41,6 +41,9 @@ interface Queue {
   items: QueueItem[]
 }
 
+/** Feedback points as saved: trimmed, empty ones dropped */
+const cleanPoints = (xs: string[]) => xs.map((x) => x.trim()).filter(Boolean).slice(0, 8)
+
 const TO_REVIEW = ['ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review']
 
 /** The badge a queue row shows: what needs attention first. */
@@ -48,9 +51,11 @@ function rowBadge(r: QueueItem): { label: string; tone: 'success' | 'warning' | 
   if (r.status === 'released') return { label: 'Released', tone: 'success' }
   if (r.status === 'reviewed') return { label: 'Reviewed', tone: 'success' }
   if (r.status === 'needs_manual_review' || r.status === 'manual_review') return { label: 'Needs manual review', tone: 'error' }
+  if (r.flags.some((f) => f.type === 'off_topic')) return { label: 'Off-topic · needs manual review', tone: 'warning' }
   if (r.injection || r.flags.some((f) => f.type === 'prompt_injection')) return { label: 'Flagged: hidden instruction', tone: 'warning' }
-  if (r.flags.some((f) => f.type === 'ai_code_disagree')) return { label: 'Flagged: AI and code disagree', tone: 'warning' }
-  if (r.flags.length) return { label: 'Flagged', tone: 'warning' }
+  // Every flag says why; the most telling one goes on the badge.
+  const first = r.flags.find((f) => f.type === 'ai_code_disagree') ?? r.flags.find((f) => f.type !== 'partial_match') ?? r.flags[0]
+  if (first) return { label: `Flagged: ${flagReason(first)}`, tone: 'warning' }
   if (r.confidence === 'low') return { label: 'Low confidence', tone: 'warning' }
   if (r.confidence === 'medium') return { label: 'Medium confidence', tone: 'neutral' }
   return { label: 'AI draft ready', tone: 'success' }
@@ -342,6 +347,8 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
             base_version: data.review.version,
             criteria: data.rubric.map((r) => ({ criterion_id: r.id, marks: marking.marks[r.id]?.trim() ? Number(marking.marks[r.id]) : null, note: marking.notes[r.id] ?? '' })),
             note_to_student: marking.noteToStudent,
+            strengths: cleanPoints(marking.strengths),
+            improvements: cleanPoints(marking.improvements),
           }),
         })
         setHasDraft(true)
@@ -375,6 +382,8 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
         version: data.review.version,
         criteria: data.rubric.map((c) => ({ criterion_id: c.id, marks: Number(marking.marks[c.id]), note: marking.notes[c.id] ?? '' })),
         note_to_student: marking.noteToStudent,
+        strengths: cleanPoints(marking.strengths),
+        improvements: cleanPoints(marking.improvements),
       }),
     })
     return r.version
@@ -582,9 +591,10 @@ interface BulkPreview {
   mode: BulkMode
   count: number
   ids: string[]
-  skipped: Record<'flagged' | 'low' | 'medium' | 'not_reviewed' | 'manual' | 'not_ready', number>
+  skipped: Record<'off_topic' | 'flagged' | 'low' | 'medium' | 'not_reviewed' | 'manual' | 'not_ready', number>
 }
 const SKIP_TEXT: Record<keyof BulkPreview['skipped'], (n: number) => string> = {
+  off_topic: (n) => `${n} off-topic`,
   flagged: (n) => `${n} flagged`,
   low: (n) => `${n} low confidence`,
   medium: (n) => `${n} medium confidence`,
@@ -641,12 +651,17 @@ function BulkRelease({ assignmentId }: { assignmentId: string }) {
         description={
           sel && (
             <span className="flex flex-col gap-2">
+              {/* Exceptions first: what stays behind matters more than the count going out. */}
+              {skipped.length > 0 && (
+                <span className="rounded-lg border border-[#FDE68A] bg-[#FEF3C7] px-3 py-2 text-[#92400E]">
+                  Not included: {skipped.join(', ')}. Review those one by one.
+                </span>
+              )}
               <span>
                 {open === 'high_confidence'
                   ? 'Only AI drafts with high confidence and no flags. Each student gets their marks and feedback now, with a notification, and the concern window starts.'
-                  : 'Every result a faculty member saved a review for. Each student gets their marks and feedback now, with a notification, and the concern window starts.'}
+                  : 'Every result a faculty member saved a review for (off-topic work excepted). Each student gets their marks and feedback now, with a notification, and the concern window starts.'}
               </span>
-              {skipped.length > 0 && <span>Not included: {skipped.join(', ')}. Review those one by one.</span>}
               <span>After release, marks change only through a student concern.</span>
             </span>
           )

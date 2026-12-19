@@ -78,7 +78,8 @@ async function main() {
   await pool.query(`insert into public.assignment_cohorts (assignment_id, cohort_id) values ($1, $2)`, [a.id, cohort]);
   const mk = async (student: string, late: boolean) => {
     const ai = {
-      relevant: true,
+      relevance: 'relevant' as const,
+      requirements: [],
       relevance_note: '',
       criteria: rubric.map((r) => ({ criterion_id: r.id, name: r.name, marks: r.max_marks - 1, max_marks: r.max_marks, reason: `AI reason for ${r.name}.`, evidence: [{ question: 'Q1' }], confidence: 'high', notes: [] })),
       total: rubric.reduce((s, r) => s + r.max_marks - 1, 0),

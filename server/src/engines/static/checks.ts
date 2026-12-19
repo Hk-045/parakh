@@ -5,7 +5,8 @@
  */
 
 /** na = not applicable to this kind of project (e.g. routes in a CLI tool): never counted, never lowers confidence. */
-export type StaticStatus = 'pass' | 'warn' | 'fail' | 'info' | 'na';
+/** unverified: the check could not look (e.g. a notebook saved without outputs): never shown as a pass. */
+export type StaticStatus = 'pass' | 'warn' | 'fail' | 'info' | 'na' | 'unverified';
 export type StaticGroup = 'structure' | 'api' | 'auth' | 'quality' | 'security' | 'genai' | 'ds';
 
 export interface StaticRef {
@@ -488,19 +489,25 @@ export function dsChecks(cells: DsCell[], notebook: { not_run: number[]; errors:
   const code = cells.filter((c) => c.type === 'code');
 
   if (notebook) {
-    // Run state
+    // Run state. A check passes only on evidence: without execution counts or saved outputs there is nothing to read.
     const topicsRun = ['run', 'reproduc', 'execution', 'quality', 'clean', 'error', 'notebook'];
     const codeWithSource = code.filter((c) => c.lines.some((l) => l.trim()));
-    if (codeWithSource.length && notebook.not_run.length >= codeWithSource.length) {
+    const counted = codeWithSource.filter((c) => typeof c.execution_count === 'number');
+    const withOutputs = codeWithSource.filter((c) => c.has_outputs);
+    const neverRun = notebook.not_run.length;
+    const notRunAtAll = codeWithSource.length > 0 && (neverRun >= codeWithSource.length || (counted.length === 0 && withOutputs.length === 0));
+    if (notRunAtAll) {
       checks.push({ id: 'not_run', group: 'ds', label: 'Notebook run', status: 'fail', detail: 'not run: no outputs saved, so nothing can be read from the results', refs: [], missing: true, topics: topicsRun });
-    } else if (notebook.not_run.length) {
-      checks.push({ id: 'not_run', group: 'ds', label: 'Notebook run', status: 'warn', detail: `${notebook.not_run.length} code ${notebook.not_run.length === 1 ? 'cell was' : 'cells were'} never run (cells ${notebook.not_run.join(', ')})`, refs: notebook.not_run.map((n) => ({ cell: n })), missing: true, topics: topicsRun });
+    } else if (neverRun) {
+      checks.push({ id: 'not_run', group: 'ds', label: 'Notebook run', status: 'warn', detail: `${neverRun} code ${neverRun === 1 ? 'cell was' : 'cells were'} never run (cells ${notebook.not_run.join(', ')})`, refs: notebook.not_run.map((n) => ({ cell: n })), missing: true, topics: topicsRun });
+    } else if (codeWithSource.length && withOutputs.length === 0) {
+      checks.push({ id: 'not_run', group: 'ds', label: 'Notebook run', status: 'warn', detail: 'cells have execution counts but no saved outputs, so the results cannot be read', refs: [], missing: true, topics: topicsRun });
     } else {
       checks.push({ id: 'not_run', group: 'ds', label: 'Notebook run', status: 'pass', detail: 'every code cell has run', refs: [], topics: topicsRun });
     }
     for (const n of notebook.not_run) flags.push({ cell: n, kind: 'not_run', detail: 'never run' });
 
-    // Execution order: a cell whose count is lower than the run cell just above it.
+    // Execution order: a cell whose count is lower than the run cell just above it. Needs execution counts.
     let prev: { cell: number; count: number } | null = null;
     const late: { cell: number; count: number; above: { cell: number; count: number } }[] = [];
     for (const c of code) {
@@ -511,14 +518,23 @@ export function dsChecks(cells: DsCell[], notebook: { not_run: number[]; errors:
     if (late.length) {
       checks.push({ id: 'order', group: 'ds', label: 'Execution order', status: 'warn', detail: `out of order: ${late.map((l) => `cell ${l.cell} ran as [${l.count}] after cell ${l.above.cell} ran as [${l.above.count}]`).join(', ')}; restart and run all to be sure the results reproduce`, refs: late.map((l) => ({ cell: l.cell })), missing: true, topics: topicsRun });
       for (const l of late) flags.push({ cell: l.cell, kind: 'out_of_order', detail: `ran as [${l.count}], but cell ${l.above.cell} above it ran as [${l.above.count}]` });
+    } else if (counted.length === 0) {
+      checks.push({ id: 'order', group: 'ds', label: 'Execution order', status: 'unverified', detail: 'Unverified (notebook was not run): no execution counts saved', refs: [], topics: topicsRun });
+    } else if (counted.length < codeWithSource.length) {
+      const n = codeWithSource.length - counted.length;
+      checks.push({ id: 'order', group: 'ds', label: 'Execution order', status: 'unverified', detail: `Partly verified: the ${counted.length} cells that ran are in order; ${n} ${n === 1 ? 'cell has' : 'cells have'} no execution count`, refs: [], topics: topicsRun });
     } else {
       checks.push({ id: 'order', group: 'ds', label: 'Execution order', status: 'pass', detail: 'cells ran top to bottom', refs: [], topics: topicsRun });
     }
 
-    // Tracebacks
+    // Tracebacks: read from saved outputs, so "none" means something only when outputs were saved.
     if (notebook.errors.length) {
       checks.push({ id: 'tracebacks', group: 'ds', label: 'Errors in outputs', status: 'fail', detail: notebook.errors.map((e) => `Cell ${e.cell}: traceback ${e.ename}${e.evalue ? `: ${e.evalue.slice(0, 80)}` : ''}`).join('; '), refs: notebook.errors.map((e) => ({ cell: e.cell })), missing: true, topics: topicsRun });
       for (const e of notebook.errors) flags.push({ cell: e.cell, kind: 'error', detail: `${e.ename}: ${e.evalue.slice(0, 120)}` });
+    } else if (withOutputs.length === 0) {
+      checks.push({ id: 'tracebacks', group: 'ds', label: 'Errors in outputs', status: 'unverified', detail: 'Unverified (notebook was not run): no outputs saved, so errors cannot be read', refs: [], topics: topicsRun });
+    } else if (neverRun) {
+      checks.push({ id: 'tracebacks', group: 'ds', label: 'Errors in outputs', status: 'unverified', detail: `Partly verified: no tracebacks in the cells that ran; ${neverRun} ${neverRun === 1 ? 'cell' : 'cells'} never ran, so errors there are unknown`, refs: [], topics: topicsRun });
     } else {
       checks.push({ id: 'tracebacks', group: 'ds', label: 'Errors in outputs', status: 'pass', detail: 'no tracebacks in the saved outputs', refs: [], topics: topicsRun });
     }

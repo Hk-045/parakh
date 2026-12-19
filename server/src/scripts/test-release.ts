@@ -27,6 +27,7 @@ function units() {
   check('bulk high-confidence: reviewed + high → released', bulkDecision(r('reviewed', 'high'), 'high_confidence') === 'ok');
   check('bulk high-confidence: flagged (even high) → skipped', bulkDecision(r('ai_draft_ready', 'high', [{ type: 'prompt_injection' }]), 'high_confidence') === 'flagged');
   check('bulk high-confidence: low / medium → skipped', bulkDecision(r('ai_draft_ready', 'low'), 'high_confidence') === 'low' && bulkDecision(r('ai_draft_ready', 'medium'), 'high_confidence') === 'medium');
+  check('bulk: off-topic never goes out in bulk, even after a review', bulkDecision(r('reviewed', 'low', [{ type: 'off_topic' }]), 'reviewed') === 'off_topic' && bulkDecision(r('ai_draft_ready', 'low', [{ type: 'off_topic' }]), 'high_confidence') === 'off_topic');
   check('bulk high-confidence: manual review / still evaluating → skipped', bulkDecision(r('needs_manual_review', null, [], false), 'high_confidence') === 'manual' && bulkDecision(r('evaluating', null, [], false), 'high_confidence') === 'not_ready');
   check('bulk reviewed: only saved reviews', bulkDecision(r('reviewed', 'low', [{}]), 'reviewed') === 'ok' && bulkDecision(r('ai_draft_ready', 'high'), 'reviewed') === 'not_reviewed');
   check('bulk: released ones are not counted at all', bulkDecision(r('released', 'high'), 'high_confidence') === null);
@@ -70,7 +71,8 @@ async function fixture() {
     ],
   };
   const ai = (confidence: string, flags: object[], off = 1) => ({
-    relevant: true,
+    relevance: 'relevant' as const,
+    requirements: [],
     relevance_note: '',
     criteria: rubric.map((r) => ({ criterion_id: r.id, name: r.name, marks: Math.max(r.max_marks - off, 0), max_marks: r.max_marks, reason: `AI reason for ${r.name}.`, evidence: [{ question: 'Q2' }], confidence, notes: [] })),
     total: rubric.reduce((s, r) => s + Math.max(r.max_marks - off, 0), 0),

@@ -395,18 +395,43 @@ function SubmitPanel({
             {latest.is_late && <StatusBadge label={`Late · −${latest.late_penalty_pct}%`} tone="warning" />}
             <span className="font-semibold">Receipt #{latest.receipt_code}</span>
           </div>
-          <span className="text-meta">
-            {latest.status === 'needs_manual_review'
-              ? `${MANUAL_REVIEW_TEXT} Submitted ${formatWhen(latest.submitted_at)}.`
-              : `Submitted ${formatWhen(latest.submitted_at)}. Your faculty reviews it before marks are released.`}
-          </span>
-          <Link to={`/student/submissions/${latest.id}`} className="text-[13px] font-semibold text-primary">
-            View receipt →
-          </Link>
+          {latest.status === 'released' ? (
+            // The next step comes from the status: the result is out, so look at it (and raise a concern while the window is open).
+            <span className="text-meta">
+              Result released ·{' '}
+              <Link to={`/student/submissions/${latest.id}`} className="font-semibold text-primary">
+                View result →
+              </Link>
+              {latest.concerns_close_at &&
+                (now <= new Date(latest.concerns_close_at).getTime()
+                  ? ` · Concerns open until ${formatWhen(latest.concerns_close_at)}`
+                  : ` · Concerns closed on ${formatWhen(latest.concerns_close_at)}`)}
+            </span>
+          ) : (
+            <>
+              <span className="text-meta">
+                {latest.status === 'needs_manual_review'
+                  ? `${MANUAL_REVIEW_TEXT} Submitted ${formatWhen(latest.submitted_at)}.`
+                  : `Submitted ${formatWhen(latest.submitted_at)}. Your faculty reviews it before marks are released.`}
+              </span>
+              <Link to={`/student/submissions/${latest.id}`} className="text-[13px] font-semibold text-primary">
+                View receipt →
+              </Link>
+            </>
+          )}
         </div>
       )}
 
-      {a.closed ? (
+      {a.resubmit_request && (
+        <p className="rounded-lg bg-status-warning-bg px-3 py-2.5 text-sm text-status-warning-fg" role="status">
+          <span className="font-semibold">Your faculty asked you to submit again:</span> {a.resubmit_request.reason} Your submission window is open
+          {past ? ' even though the deadline has passed' : ''}, and it won't count as late.
+        </p>
+      )}
+
+      {latest?.status === 'released' ? (
+        <p className="text-meta">Your result is released, so this assignment takes no more submissions. Changes now go through a concern on the result page.</p>
+      ) : a.closed ? (
         <p className="rounded-lg bg-status-neutral-bg px-3 py-2.5 text-sm text-status-neutral-fg">
           The deadline was {formatWhen(a.deadline)}, and this assignment doesn't accept late work.
         </p>
@@ -481,7 +506,7 @@ function SubmitPanel({
             </div>
           )}
 
-          {past && penalty.pct > 0 && (
+          {past && penalty.pct > 0 && !a.resubmit_request && (
             <p className="rounded-lg bg-status-warning-bg px-3 py-2.5 text-sm text-status-warning-fg">
               The deadline has passed. Submitting now counts as late: −{penalty.pct}% ({penalty.days} {penalty.days === 1 ? 'day' : 'days'} late).
             </p>
@@ -494,8 +519,12 @@ function SubmitPanel({
           <p className="text-meta leading-relaxed">
             {latest
               ? `This replaces receipt #${latest.receipt_code}; only your latest submission is evaluated. `
-              : 'You can resubmit until the deadline; only your latest submission is evaluated. '}
-            {a.late_policy === 'hard'
+              : past
+                ? 'Only your latest submission is evaluated. '
+                : 'You can resubmit until the deadline; only your latest submission is evaluated. '}
+            {a.resubmit_request
+              ? ''
+              : a.late_policy === 'hard'
               ? 'Late work is not accepted.'
               : a.late_penalty_pct_per_day > 0
                 ? `After the deadline, late work loses ${a.late_penalty_pct_per_day}% per day.`

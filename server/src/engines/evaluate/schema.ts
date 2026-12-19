@@ -28,9 +28,22 @@ export type Confidence = (typeof CONFIDENCE)[number];
 
 export const FLAG_TYPES = ['prompt_injection', 'not_relevant', 'incomplete', 'unreadable', 'suspicious', 'other'] as const;
 
+/** relevant: attempts this task. partial: attempts it but parts belong to another task. off_topic: a different task (or empty). */
+export const RELEVANCE = ['relevant', 'partial', 'off_topic'] as const;
+export type Relevance = (typeof RELEVANCE)[number];
+
+/** One required feature or deliverable from the problem statement, and whether the work has it. */
+export const requirementSchema = z.object({
+  requirement: z.string().min(1).max(200),
+  status: z.enum(['found', 'missing']),
+  evidence: z.array(evidenceSchema).max(3),
+});
+export type Requirement = z.infer<typeof requirementSchema>;
+
 export const aiEvaluationSchema = z.object({
-  relevant: z.boolean(),
+  relevance: z.enum(RELEVANCE),
   relevance_note: z.string().max(500),
+  requirements: z.array(requirementSchema).max(12),
   criteria: z
     .array(
       z.object({
@@ -89,12 +102,19 @@ export interface FinalCriterion {
   confidence: Confidence;
   /** What our checks changed, for faculty (e.g. "marks clamped from 12 to 10", "2 evidence items removed") */
   notes: string[];
+  /** Off-topic work: code set the marks to 0; the AI's own marks and reason stay here ("Show AI's marks anyway"). */
+  ai_marks?: number;
+  ai_reason?: string;
 }
 
 /** What is stored in evaluations.ai_result. */
 export interface StoredResult {
+  /** false only for off-topic work (kept for older readers) */
   relevant: boolean;
+  relevance: Relevance;
   relevance_note: string;
+  /** Required features from the problem statement: found / missing, with evidence (citations checked by code). */
+  requirements: Requirement[];
   criteria: FinalCriterion[];
   total: number;
   max_total: number;

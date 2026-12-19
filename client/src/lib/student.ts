@@ -43,6 +43,8 @@ export interface HistoryItem {
   late_penalty_pct: number
   status: string
   is_latest: boolean
+  /** Released results only: when the concern window closes */
+  concerns_close_at?: string | null
 }
 
 export interface StudentAssignment {
@@ -58,6 +60,8 @@ export interface StudentAssignment {
   late_penalty_pct_per_day: number
   published_at: string
   closed: boolean
+  /** My faculty asked me to submit again (my window is open, even after the deadline, and it is not late) */
+  resubmit_request: { reason: string; requested_at: string } | null
   server_time: string
   cohorts: { id: string; name: string }[]
   questions: { label: string; prompt: string }[]
@@ -100,6 +104,7 @@ export interface Receipt {
   late_penalty_pct_per_day: number
   total_marks: number
   can_resubmit: boolean
+  resubmit_request?: { reason: string; requested_at: string } | null
   /** Only once the result is released; null before that (nothing of the AI draft or review leaks). */
   result: StudentResult | null
 }

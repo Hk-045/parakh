@@ -84,8 +84,22 @@ export interface CrossCheck {
 export interface Evaluation {
   ai_result: {
     relevant: boolean
+    relevance?: 'relevant' | 'partial' | 'off_topic'
     relevance_note: string
-    criteria: { criterion_id: string; name: string; marks: number; max_marks: number; reason: string; evidence: Evidence[]; confidence: Confidence; notes: string[] }[]
+    requirements?: { requirement: string; status: 'found' | 'missing'; evidence: Evidence[] }[]
+    criteria: {
+      criterion_id: string
+      name: string
+      marks: number
+      max_marks: number
+      reason: string
+      evidence: Evidence[]
+      confidence: Confidence
+      notes: string[]
+      /** Off-topic work: the AI's own marks before code set them to 0 */
+      ai_marks?: number
+      ai_reason?: string
+    }[]
     total: number
     max_total: number
     penalty_pct: number
@@ -109,14 +123,39 @@ export interface Evaluation {
 }
 
 export const FLAG_LABEL: Record<string, string> = {
+  off_topic: 'Off-topic submission',
+  partial_match: 'Partially matches the task',
   prompt_injection: 'Prompt injection',
   not_relevant: 'May not match the assignment',
+  ai_code_disagree: 'AI and code disagree',
+  dialect: 'SQL dialect',
+  check_failed: 'Code check failed',
   incomplete: 'Incomplete',
   unreadable: 'Unreadable',
   suspicious: 'Suspicious',
   missing_criterion: 'Criterion not marked',
   ai_fallback: 'Fallback model used',
   other: 'Note',
+}
+
+/** The short reason on a "Flagged: …" badge: every flag says why (never a bare "Flagged"). */
+export function flagReason(f: { type: string; detail: string }): string {
+  switch (f.type) {
+    case 'off_topic': return 'off-topic'
+    case 'partial_match': return 'partial match'
+    case 'prompt_injection': return 'hidden instruction'
+    case 'ai_code_disagree': return 'AI and code disagree'
+    case 'incomplete': return 'incomplete'
+    case 'unreadable': return 'unreadable'
+    case 'suspicious': return 'suspicious'
+    case 'missing_criterion': return 'criterion not marked'
+    case 'ai_fallback': return 'fallback model'
+    case 'dialect': return 'SQL dialect'
+    case 'check_failed': return 'code check failed'
+    case 'not_relevant': return 'may not match'
+    default:
+      return /secret|api key|\.env|credential/i.test(f.detail) ? 'secret in code' : 'see note'
+  }
 }
 
 /** "src/app.js:12-18", "Q2", "Sales!B7", "page 2", "sample 1" */
@@ -549,7 +588,7 @@ export function MiniTable({ title, data }: { title: string; data: { columns: str
 
 // ---- Static checks (repos, code, notebooks): read by code, never run -------------------------------
 
-type StaticStatus = 'pass' | 'warn' | 'fail' | 'info' | 'na'
+type StaticStatus = 'pass' | 'warn' | 'fail' | 'info' | 'na' | 'unverified'
 interface StaticRef {
   file?: string
   line_start?: number
@@ -582,6 +621,7 @@ const STATIC_MARK: Record<StaticStatus, { mark: string; tone: 'success' | 'warni
   fail: { mark: '✗', tone: 'warning', label: 'Problem' },
   info: { mark: '·', tone: 'neutral', label: 'Info' },
   na: { mark: '–', tone: 'neutral', label: 'Not applicable' },
+  unverified: { mark: '?', tone: 'neutral', label: 'Unverified' },
 }
 const STATIC_GROUP: Record<string, string> = {
   structure: 'Structure',

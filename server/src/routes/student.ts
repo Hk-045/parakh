@@ -71,6 +71,16 @@ async function loadForStudent(req: Request, id: string): Promise<StudentAssignme
 const isClosed = (a: Pick<StudentAssignment, 'late_policy' | 'deadline'>, now = new Date()) =>
   a.late_policy === 'hard' && now.getTime() > new Date(a.deadline).getTime();
 
+/** My faculty asked me to submit again (manual review): my own window is open, even after the deadline. */
+async function openResubmitRequest(assignmentId: string, studentId: string): Promise<{ reason: string; requested_at: string } | null> {
+  const { rows } = await pool.query(
+    `select resubmit_reason as reason, resubmit_requested_at as requested_at from public.submissions
+      where assignment_id = $1 and student_id = $2 and is_latest and resubmit_requested_at is not null and status <> 'released'`,
+    [assignmentId, studentId],
+  );
+  return rows[0] ?? null;
+}
+
 function samplesFor(a: StudentAssignment) {
   if (!a.is_demo) return undefined;
   const t = a.draft?.origin?.template_id ? findTemplate(a.draft.origin.template_id) : undefined;
@@ -122,16 +132,18 @@ studentRouter.get('/student/assignments', async (req, res) => {
 
 studentRouter.get('/student/assignments/:id', async (req, res) => {
   const a = await loadForStudent(req, req.params.id);
-  const [rubric, questions, cohorts, history] = await Promise.all([
+  const [rubric, questions, cohorts, history, resubmit] = await Promise.all([
     pool.query(`select id, name, description, max_marks::float as max_marks from public.rubric_criteria where assignment_id = $1 order by position`, [a.id]),
     // Never the reference query or the expected output.
     pool.query(`select label, prompt from public.sql_questions where assignment_id = $1 order by position`, [a.id]),
     pool.query(`select id, name from public.cohorts where id = any($1) order by name`, [a.my_cohort_ids]),
     pool.query(
-      `select id, receipt_code, submitted_at, is_late, late_penalty_pct::float as late_penalty_pct, status, is_latest
-         from public.submissions where assignment_id = $1 and student_id = $2 order by submitted_at desc`,
+      `select s.id, s.receipt_code, s.submitted_at, s.is_late, s.late_penalty_pct::float as late_penalty_pct, s.status, s.is_latest,
+              (select e.concerns_close_at from public.evaluations e where e.submission_id = s.id and e.released_at is not null) as concerns_close_at
+         from public.submissions s where s.assignment_id = $1 and s.student_id = $2 order by s.submitted_at desc`,
       [a.id, req.user!.id],
     ),
+    openResubmitRequest(a.id, req.user!.id),
   ]);
   const sql = a.submission_type === 'sql';
   const file = a.type_config?.source_file;
@@ -147,7 +159,8 @@ studentRouter.get('/student/assignments/:id', async (req, res) => {
     late_policy: a.late_policy,
     late_penalty_pct_per_day: a.late_penalty_pct_per_day,
     published_at: a.published_at,
-    closed: isClosed(a),
+    closed: isClosed(a) && !resubmit,
+    resubmit_request: resubmit,
     server_time: new Date().toISOString(),
     cohorts: cohorts.rows,
     questions: sql ? questions.rows : (a.type_config?.questions ?? []),
@@ -328,7 +341,8 @@ const safeName = (n: string) => n.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.
 studentRouter.post('/student/assignments/:id/submissions', async (req, res) => {
   const a = await loadForStudent(req, req.params.id);
   const now = new Date(); // server time decides on-time vs late
-  if (isClosed(a, now)) {
+  const requested = await openResubmitRequest(a.id, req.user!.id);
+  if (isClosed(a, now) && !requested) {
     throw new HttpError(403, "The deadline has passed, and this assignment doesn't accept late work.");
   }
   const { outcome, input } = await checkRequest(req, res, a);
@@ -336,7 +350,9 @@ studentRouter.post('/student/assignments/:id/submissions', async (req, res) => {
     return res.status(422).json({ error: outcome.checks.find((c) => c.level === 'error')!.text, checks: outcome.checks });
   }
 
-  const late = a.late_policy === 'allow' ? latePenalty(now, new Date(a.deadline), a.late_penalty_pct_per_day) : { isLate: false, daysLate: 0, pct: 0 };
+  // A resubmission the faculty asked for is never late (the first one could not be read on our side or needed a fix).
+  const late =
+    a.late_policy === 'allow' && !requested ? latePenalty(now, new Date(a.deadline), a.late_penalty_pct_per_day) : { isLate: false, daysLate: 0, pct: 0 };
   const id = randomUUID();
   const student = req.user!.id;
 
@@ -419,7 +435,7 @@ studentRouter.get('/student/submissions/:id', async (req, res) => {
   const { rows } = await pool.query(
     `select s.id, s.receipt_code, s.submitted_at, s.is_late, s.late_penalty_pct::float as late_penalty_pct, s.status, s.is_latest,
             s.type, s.github_url, s.deployed_url, s.commit_sha, s.file_paths, s.sql_answers, s.insights_text, s.text_answer, s.checks,
-            s.manual_review_reason, s.sample_outputs, s.cohort_id,
+            s.manual_review_reason, s.sample_outputs, s.cohort_id, s.resubmit_requested_at, s.resubmit_reason,
             a.id as assignment_id, a.title, a.deadline, a.late_policy, a.late_penalty_pct_per_day::float as late_penalty_pct_per_day,
             a.total_marks::float as total_marks, a.domain,
             (select c.name from public.cohorts c where c.id = s.cohort_id) as cohort_name
@@ -434,7 +450,10 @@ studentRouter.get('/student/submissions/:id', async (req, res) => {
     ...rest,
     manual_review_reason: s.manual_review_reason && studentSafe(s.manual_review_reason),
     files: (file_paths as { name: string; size: number; mime: string }[]).map((f, index) => ({ index, name: f.name, size: f.size, mime: f.mime })),
-    can_resubmit: !isClosed(s) && (s.late_policy !== 'hard' || Date.now() <= new Date(s.deadline).getTime()),
+    // Resubmitting: only the latest, never after release, and after the deadline only when the faculty asked for it.
+    can_resubmit:
+      s.is_latest && s.status !== 'released' && (Date.now() <= new Date(s.deadline).getTime() || !!s.resubmit_requested_at),
+    resubmit_request: s.is_latest && s.resubmit_requested_at && s.status !== 'released' ? { reason: s.resubmit_reason, requested_at: s.resubmit_requested_at } : null,
     // Nothing of the evaluation (AI draft or a saved review) before release.
     result: s.status === 'released' ? await releasedResult(s.id, s.assignment_id, cohort_id, s.deadline, s.type) : null,
   });

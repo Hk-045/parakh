@@ -307,11 +307,9 @@ async function apiChecks(mistakes: { submissionId: string; assignmentId: string 
   check('student after release and the deadline: cross-check lines visible', /KPI 'Total revenue 2024'/.test((await get(s1, `/submissions/${id}/events`)).text));
   await pool.query(`update public.assignments set deadline = $2 where id = $1`, [mistakes.assignmentId, dl]);
 
-  // Template extras: dataset, the three sample answers, insights with the file samples.
+  // Template extras: the dataset to download (sample answers are not served in the product).
   const a = JSON.parse(seen[3].text);
-  const shot = await fetch(`${API}/api/student/assignments/${mistakes.assignmentId}/samples/screenshot`, { headers: { Authorization: `Bearer ${s1}` } });
-  const meta = JSON.parse((await get(s1, `/student/assignments/${mistakes.assignmentId}/samples/good?meta=1`)).text);
-  check('student: dataset, sample kinds good/mistakes/screenshot, PNG sample, insights with the PDF sample', a.dataset === 'sales_data.xlsx' && a.sample_kinds.join() === 'good,mistakes,screenshot' && shot.status === 200 && shot.headers.get('content-type') === 'image/png' && /East/.test(meta.insights_text ?? ''), `${a.sample_kinds} ${shot.status}`);
+  check('student: dataset offered, no sample answers in the API', a.dataset === 'sales_data.xlsx' && !('sample_kinds' in a) && !('samples_available' in a), a.dataset);
 }
 
 async function main() {

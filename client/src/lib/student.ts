@@ -70,8 +70,6 @@ export interface StudentAssignment {
   tables: { name: string; columns: { name: string; type: string }[] }[]
   question_file: { name: string; mime: string } | null
   accepts: { exts: string[]; maxFiles: number; label: string }
-  samples_available: boolean
-  sample_kinds: ('good' | 'mistakes' | 'screenshot')[]
   /** File name of the dataset students download (template assignments), else null */
   dataset: string | null
   submissions: HistoryItem[]

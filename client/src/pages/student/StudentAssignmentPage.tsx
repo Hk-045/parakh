@@ -50,10 +50,6 @@ export default function StudentAssignmentPage() {
   return <AssignmentView a={q.data} back={back} />
 }
 
-type SampleKind = 'good' | 'mistakes' | 'screenshot'
-const SAMPLE_LABEL: Record<SampleKind, string> = { good: 'Good answer', mistakes: 'Answer with mistakes', screenshot: 'Screenshot (PNG)' }
-const SAMPLE_FILE: Record<SampleKind, string> = { good: 'good-answer', mistakes: 'with-mistakes', screenshot: 'screenshot' }
-const MIME_EXT: Record<string, string> = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'application/zip': 'zip' }
 
 function AssignmentView({ a, back }: { a: StudentAssignment; back: React.ReactNode }) {
   const offset = useMemo(() => new Date(a.server_time).getTime() - Date.now(), [a.server_time])
@@ -104,7 +100,7 @@ function AssignmentView({ a, back }: { a: StudentAssignment; back: React.ReactNo
           <RubricCard a={a} />
         </div>
         <div className="lg:sticky lg:top-6">
-          <SubmitPanel a={a} now={now} latest={latest} sqlAnswers={sqlAnswers} setSqlAnswers={setSqlAnswers} />
+          <SubmitPanel a={a} now={now} latest={latest} sqlAnswers={sqlAnswers} />
         </div>
       </div>
     </>
@@ -256,13 +252,11 @@ function SubmitPanel({
   now,
   latest,
   sqlAnswers,
-  setSqlAnswers,
 }: {
   a: StudentAssignment
   now: number
   latest?: StudentAssignment['submissions'][number]
   sqlAnswers: string[]
-  setSqlAnswers: (v: string[]) => void
 }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -277,7 +271,6 @@ function SubmitPanel({
   const [checks, setChecks] = useState<QuickCheck[] | null>(null)
   const [checking, setChecking] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [sampleBusy, setSampleBusy] = useState<string | null>(null)
   const checkSeq = useRef(0)
 
   const past = now > new Date(a.deadline).getTime()
@@ -330,36 +323,6 @@ function SubmitPanel({
   useEffect(() => {
     if (type === 'sql' || type === 'github' || type === 'code') setChecks(null)
   }, [sqlAnswers, githubUrl, deployedUrl, pasted, type, pairs])
-
-  async function loadSample(kind: SampleKind) {
-    setSampleBusy(kind)
-    try {
-      if (type === 'sql') {
-        const r = await api<{ sql_answers: string[] }>(`/student/assignments/${a.id}/samples/${kind}`)
-        setSqlAnswers(a.questions.map((_, i) => r.sql_answers[i] ?? ''))
-      } else if (type === 'github') {
-        const r = await api<{ github_url: string; deployed_url: string; sample_outputs: { input: string; output: string }[] }>(
-          `/student/assignments/${a.id}/samples/${kind}`,
-        )
-        setGithubUrl(r.github_url)
-        setDeployedUrl(r.deployed_url)
-        if (genai) setPairs(r.sample_outputs.length ? r.sample_outputs.map((p) => ({ input: p.input, output: p.output, image: null })) : threePairs())
-      } else {
-        const blob = await apiBlob(`/student/assignments/${a.id}/samples/${kind}`)
-        const ext = MIME_EXT[blob.type] ?? a.accepts.exts[0]
-        setFiles([withMime(new File([blob], `sample-${SAMPLE_FILE[kind]}.${ext}`, { type: blob.type }))])
-        if (type === 'dashboard') {
-          const meta = await api<{ insights_text: string }>(`/student/assignments/${a.id}/samples/${kind}?meta=1`)
-          setInsights(meta.insights_text)
-        }
-      }
-      toast.success(`Sample loaded: ${SAMPLE_LABEL[kind].toLowerCase()}`)
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setSampleBusy(null)
-    }
-  }
 
   async function submit() {
     if (submitting) return
@@ -490,20 +453,6 @@ function SubmitPanel({
               {checking ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
               Run quick checks
             </Button>
-          )}
-
-          {a.samples_available && (
-            <div className="flex flex-col gap-2">
-              <span className="text-meta">Just exploring? Try a sample answer</span>
-              <div className="flex flex-wrap gap-2">
-                {(a.sample_kinds.length ? a.sample_kinds : (['good', 'mistakes'] as SampleKind[])).map((k) => (
-                  <Button key={k} type="button" variant="outline" size="sm" onClick={() => loadSample(k)} disabled={!!sampleBusy || submitting}>
-                    {sampleBusy === k && <Loader2 className="size-3.5 animate-spin" />}
-                    {SAMPLE_LABEL[k]}
-                  </Button>
-                ))}
-              </div>
-            </div>
           )}
 
           {past && penalty.pct > 0 && !a.resubmit_request && (

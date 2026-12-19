@@ -1,7 +1,7 @@
 import type { DraftDoc } from './draft.js';
 import { DATASET_FILE, salesValueChecks } from './excelDataset.js';
 
-/** A ready-made student answer for "Just exploring? Try a sample answer" (demo assignments only). */
+/** A ready-made student answer, used by the demo seed, the golden suite and tests (never served in the product). */
 export interface SampleAnswer {
   sql_answers?: string[];
   /** File name in samples/ (repo root) */
@@ -117,7 +117,7 @@ export const CHECKIN_GOOD = [
   'SELECT r.region_name,\n       ROUND(100.0 * SUM(o.amount) / (SELECT SUM(amount) FROM orders), 1) AS revenue_share_pct\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN regions r ON r.region_id = c.region_id\nGROUP BY r.region_name\nORDER BY revenue_share_pct DESC;',
 ];
 
-/** "Use sample answer" with a mistake: Q2 misses the 2024 filter (a 2025 order changes the top 3); Q4 is hard to read. */
+/** Sample answer with a mistake: Q2 misses the 2024 filter (a 2025 order changes the top 3); Q4 is hard to read. */
 export const CHECKIN_MISTAKES = [
   CHECKIN_GOOD[0],
   // Mistake: no 2024 filter, so the January 2025 order is counted too.

@@ -152,14 +152,14 @@ async function apiChecks() {
   const broken = await s1.form(`/student/assignments/${open}/check`, sqlFields([good[0], good[1], good[2], 'SELECT nope FROM orders', good[4]]));
   check('a query that does not run is only a warning', broken.body.ok === true && broken.body.checks.some((c: any) => c.level === 'warning' && /^Q4 doesn't run/.test(c.text)));
 
-  // Samples (demo assignment from a template)
-  const mistakes = await s1.json('GET', `/student/assignments/${open}/samples/mistakes`);
-  check('sample "Answer with mistakes": Q4 has no 2024 filter', mistakes.status === 200 && !/\bWHERE\b/i.test(mistakes.body.sql_answers?.[3] ?? 'WHERE') && /WHERE o\.order_date BETWEEN '2024/.test(good[3]));
+  // Sample answers are no longer served in the product (they live in the public parakh-samples repo).
+  const gone = await s1.json('GET', `/student/assignments/${open}/samples/mistakes`);
+  check('no sample-answer endpoint in the product (404)', gone.status === 404, String(gone.status));
 
   // Submit + resubmit
   const first = await s1.form(`/student/assignments/${open}/submissions`, sqlFields(good));
   check('submit: on time (201) with a receipt', first.status === 201 && /^PK-[A-Z2-9]{5}$/.test(first.body.receipt_code ?? '') && first.body.is_late === false, JSON.stringify(first.body));
-  const second = await s1.form(`/student/assignments/${open}/submissions`, sqlFields(mistakes.body.sql_answers ?? good));
+  const second = await s1.form(`/student/assignments/${open}/submissions`, sqlFields(findTemplate('sql-joins-groupby')!.samples!.mistakes.sql_answers!));
   check('resubmit allowed before the deadline', second.status === 201 && second.body.receipt_code !== first.body.receipt_code);
   const rows = (await pool.query(`select id, is_latest, status from public.submissions where assignment_id = $1 order by submitted_at`, [open])).rows;
   check('resubmit: only the latest is marked latest; the old one stays as history',

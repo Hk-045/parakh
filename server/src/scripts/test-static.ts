@@ -383,8 +383,6 @@ async function apiChecks(m: { submissionId: string; assignmentId: string }) {
   check('faculty sees each static check in the events', /Data leakage ✗ Cell 6/.test(fev.text));
   await pool.query(`update public.submissions set status = 'released' where id = $1`, [id]);
   check('student after release: static check lines visible', /Data leakage ✗/.test((await get(s1, `/submissions/${id}/events`)).text));
-  const meta = await fetch(`${API}/api/student/assignments/${m.assignmentId}/samples/mistakes`, { headers: { Authorization: `Bearer ${s1}` } });
-  check('"Use sample answer" serves the new mistakes notebook', meta.status === 200 && /fit_transform\(X\)/.test(await meta.text()));
 }
 
 async function main() {

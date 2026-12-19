@@ -82,11 +82,6 @@ async function openResubmitRequest(assignmentId: string, studentId: string): Pro
   return rows[0] ?? null;
 }
 
-function samplesFor(a: StudentAssignment) {
-  if (!a.is_demo) return undefined;
-  const t = a.draft?.origin?.template_id ? findTemplate(a.draft.origin.template_id) : undefined;
-  return t?.draft.submission_type === a.submission_type ? t.samples : undefined;
-}
 
 // ---------------------------------------------------------------------------
 // My assignments (home) and one assignment
@@ -169,8 +164,6 @@ studentRouter.get('/student/assignments/:id', async (req, res) => {
     tables: sql && a.sql_schema ? describeTables(a.sql_schema) : [],
     question_file: file ? { name: file.name, mime: file.mime } : null,
     accepts: a.submission_type === 'github' && a.domain === 'GenAI' ? GENAI_SCREENSHOTS : TYPE_FILES[a.submission_type],
-    samples_available: !!samplesFor(a),
-    sample_kinds: Object.keys(samplesFor(a) ?? {}),
     dataset: datasetFor(a) ?? null,
     submissions: history.rows,
   });
@@ -226,30 +219,6 @@ studentRouter.post('/student/assignments/:id/run-sql', async (req, res) => {
   const r = await runSql({ schema: a.sql_schema ?? '', seed: a.sql_seed ?? '', query: parsed.data.query, maxRows: 500 });
   if (!r.ok) return res.json({ ok: false, error: r.error, line: r.line ?? null });
   res.json({ ok: true, columns: r.columns, rows: r.rows.slice(0, 50), row_count: r.rowCount, ms: r.ms });
-});
-
-/** "Just exploring? Try a sample answer": demo assignments made from a template only. */
-studentRouter.get('/student/assignments/:id/samples/:kind', async (req, res) => {
-  const a = await loadForStudent(req, req.params.id);
-  const kind = req.params.kind;
-  if (kind !== 'good' && kind !== 'mistakes' && kind !== 'screenshot') throw new HttpError(404, 'Unknown sample.');
-  const sample = samplesFor(a)?.[kind];
-  if (!sample) throw new HttpError(404, 'This assignment has no sample answers.');
-  // ?meta=1: the text parts of a file sample (e.g. a dashboard's key insights), as JSON.
-  if (sample.file && req.query.meta !== '1') {
-    const ext = sample.file.split('.').pop()!;
-    const buf = await readFile(new URL(sample.file, SAMPLES_DIR));
-    res.setHeader('Content-Type', KINDS[ext]?.mimes[0] ?? 'application/octet-stream');
-    res.setHeader('Content-Disposition', `attachment; filename="${sample.file.split('/').pop()}"`);
-    return res.send(buf);
-  }
-  res.json({
-    sql_answers: sample.sql_answers ?? [],
-    insights_text: sample.insights_text ?? '',
-    github_url: sample.github_url ?? '',
-    deployed_url: sample.deployed_url ?? '',
-    sample_outputs: sample.sample_outputs ?? [],
-  });
 });
 
 // ---------------------------------------------------------------------------

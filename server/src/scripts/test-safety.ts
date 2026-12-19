@@ -332,8 +332,6 @@ async function apiChecks(m: { zip: { submissionId: string; assignmentId: string 
   check('after release: the student sees the security finding on the result (masked)', sec.some((x: { at: string; masked: string; advice: string }) => x.at === 'config.js:2' && x.masked === 'sk-ant-****2222' && /Rotate it/.test(x.advice)) && !after.text.includes('FAKE_EXAMPLE_KEY'));
   const afterEv = await get(s2, `/submissions/${m.zip.submissionId}/events`);
   check('after release: detection details stay out of the student pipeline', !/safety_detail|config\.js:2 →/.test(afterEv.text) && !afterEv.text.includes('FAKE_EXAMPLE_KEY'));
-  const sample = await fetch(`${API}/api/student/assignments/${m.zip.assignmentId}/samples/mistakes`, { headers: { Authorization: `Bearer ${s2}` } });
-  check('"Use sample answer" serves the secrets zip', sample.status === 200 && /llm-summariser-with-secrets\.zip/.test(sample.headers.get('content-disposition') ?? ''), sample.headers.get('content-disposition') ?? String(sample.status));
 }
 
 async function main() {

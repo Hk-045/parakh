@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { ArrowRight, Check, Loader2, ShieldCheck } from 'lucide-react'
+import { ArrowRight, Check, FileSearch, Loader2, ShieldCheck, UserCheck } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
 import { DEFAULT_PERSONA, homePathFor, personaByEmail, type Role } from '@/lib/demo'
 import FullPageLoader from '@/components/FullPageLoader'
@@ -36,10 +36,16 @@ const ORDER: [Role, string][] = [
   ['head', 'Head'],
 ]
 
+const DIFFERENTIATORS = [
+  { icon: ShieldCheck, title: 'Code verification', line: 'Queries are run, formulas and outputs checked before any mark.' },
+  { icon: FileSearch, title: 'Explainable grading', line: 'Every mark cites the file, line, cell or query it rests on.' },
+  { icon: UserCheck, title: 'Faculty control', line: 'Faculty review, change and release the marks; every change is logged.' },
+]
+
 const PANELS: Record<Role, RolePanel> = {
   student: {
     tag: 'Student',
-    title: 'Submit work and get feedback you can act on',
+    title: 'Submit and improve',
     desc: 'See what is due across all your cohorts, submit in the right format, and get marks for every rubric point.',
     points: [
       'Assignments from all your cohorts, sorted by deadline',
@@ -56,7 +62,7 @@ const PANELS: Record<Role, RolePanel> = {
   },
   faculty: {
     tag: 'Faculty',
-    title: 'Create, review and release in a fraction of the time',
+    title: 'Evaluate with evidence',
     desc: 'Draft an assignment with AI, let Parakh check every submission, then review the AI draft and release.',
     points: [
       'Generate an assignment and rubric from a prompt, a PDF or a template',
@@ -73,7 +79,7 @@ const PANELS: Record<Role, RolePanel> = {
   },
   admin: {
     tag: 'Admin',
-    title: 'Set up cohorts and people in minutes',
+    title: 'Manage your institution',
     desc: 'Create cohorts, assign faculty and enrol students. People can belong to several cohorts.',
     points: [
       'Cohorts by domain and program',
@@ -90,7 +96,7 @@ const PANELS: Record<Role, RolePanel> = {
   },
   head: {
     tag: 'Academic head',
-    title: 'See every cohort at a glance',
+    title: 'Understand learning outcomes',
     desc: 'Submissions, pending evaluations, late work and weak rubric areas across faculty and domains.',
     points: [
       'Overview by cohort, faculty and domain',
@@ -168,12 +174,24 @@ export default function Landing() {
       <main className="mx-auto flex max-w-[1200px] flex-col gap-5 px-6 pt-6 pb-16 md:pt-8">
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="text-[32px] leading-tight font-semibold tracking-tight md:text-[36px]">Every mark has a reason.</h1>
-          <p className="text-[17px] leading-normal font-medium text-link">AI evaluates. Evidence verifies. Faculty decides.</p>
-          <p className="max-w-[860px] text-[15px] leading-normal text-muted-foreground">
-            <span className="font-medium text-foreground">What is Parakh:</span> AI checks every submission, shows the evidence, and faculty decide the marks.
-            Pick a role to try it.
-          </p>
+          <p className="max-w-[760px] text-[17px] leading-normal font-medium text-link">Evidence-backed assignment evaluation — AI explains, code verifies, faculty decides.</p>
         </div>
+
+        {/* Round 6 §7: what sets Parakh apart, one line each. */}
+        <ul className="mx-auto grid w-full max-w-[980px] gap-3 sm:grid-cols-3" aria-label="Why Parakh">
+          {DIFFERENTIATORS.map((d) => (
+            <li key={d.title} className="flex items-start gap-3 rounded-xl border bg-card px-4 py-3">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-status-success-bg text-status-success-fg">
+                <d.icon className="size-4" aria-hidden />
+              </span>
+              <span className="flex flex-col">
+                <span className="text-sm font-semibold">{d.title}</span>
+                <span className="text-meta">{d.line}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="text-center text-[13px] text-muted-foreground">Pick a role to try it.</p>
 
         <div className="flex justify-center">
           <div role="tablist" aria-label="Choose a role" className="flex flex-wrap gap-1 rounded-[10px] border bg-[#EBF0EC] p-1">

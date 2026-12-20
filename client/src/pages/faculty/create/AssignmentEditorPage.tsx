@@ -4,7 +4,8 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { AlertTriangle, ArrowLeft, Check, CircleX, ExternalLink, FileText, Loader2, ShieldCheck, Trash2 } from 'lucide-react'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
+import { problemField, showField } from '@/lib/draftField'
 import { useAuth } from '@/auth/AuthProvider'
 import {
   formatDeadline,
@@ -139,6 +140,9 @@ export default function AssignmentEditorPage() {
       } catch (e) {
         dirtyRef.current = true
         setSave('error')
+        // Round 8: a draft over a limit says which field, in the checks list, instead of failing quietly.
+        const ps = serverProblems(e)
+        if (ps) setProblems(ps)
         console.warn('autosave failed', e)
       }
     })
@@ -326,7 +330,15 @@ export default function AssignmentEditorPage() {
       queryClient.removeQueries({ queryKey: ['faculty', 'assignment', id] })
       navigate('/faculty/assignments')
     } catch (e) {
-      toast.error(`Not published. ${(e as Error).message}`, { duration: 10000 })
+      // Round 8: the server names each field; show them in the checks list and take the faculty to the first one.
+      const ps = serverProblems(e)
+      if (ps?.length) {
+        setProblems(ps)
+        showField(problemField(ps[0], docRef.current?.rubric.map((c) => c.name) ?? []))
+        toast.error(`Not published. ${ps[0]}${ps.length > 1 ? ` (${ps.length - 1} more in "Checked before you publish")` : ''}`, { duration: 10000 })
+      } else {
+        toast.error(`Not published. ${(e as Error).message}`, { duration: 10000 })
+      }
     } finally {
       publishingRef.current = false
       setPublishing(false)
@@ -591,7 +603,7 @@ function DraftingPlaceholder({ mode }: { mode: PlaceholderMode }) {
           </span>
         )}
       </div>
-      {!template && <p className="text-meta -mt-2">Usually takes about a minute.</p>}
+      {!template && <p className="text-meta -mt-2">Usually takes 1–2 minutes.</p>}
       <Skeleton className="h-9 w-2/3" />
       <Skeleton className="h-20 w-full" />
       <Skeleton className="h-28 w-full" />
@@ -661,15 +673,18 @@ function ChecksPanel({
 }) {
   const totalOk = total === doc.total_marks
   const sql = doc.submission_type === 'sql'
+  // Round 8: a tick only when publish would accept it (the server's limits and rules included).
+  const rubricBad = problems.some((p) => /^(Rubric\b|Criterion \d|Rubric row \d)/.test(p))
+  const questionsBad = problems.some((p) => /^(Questions:|Q\d+\b)/.test(p) && !p.startsWith(LEAK_PREFIX))
   const items: { ok: boolean; text: string }[] = [
     {
-      ok: totalOk,
+      ok: totalOk && !rubricBad,
       text: totalOk
         ? `Rubric adds up to ${total}. ${doc.rubric.length} criteria, each with levels.`
         : `Rubric adds up to ${total}, not ${doc.total_marks}.`,
     },
     {
-      ok: doc.questions.length > 0,
+      ok: doc.questions.length > 0 && !questionsBad,
       text: `${doc.questions.length} ${doc.questions.length === 1 ? 'question' : 'questions'}${sql ? ', each with a model answer' : ''}.`,
     },
   ]
@@ -748,7 +763,17 @@ function ChecksPanel({
           ) : (
             <li key={p} className="flex items-start gap-2 text-[13px]">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-warning-fg" />
-              <span>{p}</span>
+              <span>
+                {p}
+                {problemField(p, doc.rubric.map((c) => c.name)) && (
+                  <>
+                    {' '}
+                    <button type="button" className="font-medium text-link hover:underline" onClick={() => showField(problemField(p, doc.rubric.map((c) => c.name)))}>
+                      Show
+                    </button>
+                  </>
+                )}
+              </span>
             </li>
           ),
         )}
@@ -809,4 +834,11 @@ function PublishedSummary({ detail, cohorts }: { detail: AssignmentDetail; cohor
       </div>
     </dl>
   )
+}
+
+/** Round 8: the field-by-field problems a refused publish or autosave sends ({ details: { problems } }). */
+function serverProblems(e: unknown): string[] | null {
+  if (!(e instanceof ApiError)) return null
+  const ps = (e.body.details as { problems?: unknown } | undefined)?.problems
+  return Array.isArray(ps) && ps.every((x) => typeof x === 'string') ? ps : null
 }

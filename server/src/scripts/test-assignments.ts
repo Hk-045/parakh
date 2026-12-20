@@ -5,7 +5,9 @@ import { findHints, isHint, moveHintsToGraderNotes } from '../assignments/hints.
 import { createClient } from '@supabase/supabase-js';
 import { env } from '../env.js';
 import { pool } from '../lib/db.js';
-import { aiDraftSchema, draftProblems, type DraftDoc } from '../assignments/draft.js';
+import { aiDraftSchema, draftProblems, publishProblems, MAX_QUESTIONS, type DraftDoc } from '../assignments/draft.js';
+import { convertToDraftDoc, replaceSubmissionLines } from '../assignments/generate.js';
+import { readFileSync } from 'node:fs';
 import { TEMPLATES, findTemplate } from '../assignments/templates.js';
 import { runSql } from '../engines/sql/runner.js';
 import { removeSources } from '../lib/storage.js';
@@ -245,6 +247,69 @@ function unitChecks() {
   check('hint guard: move keeps the task and puts the hint in grader notes',
     moved.moved === 1 && moved.draft.problem_statement === sqlT.problem_statement.trim() && moved.draft.grader_notes === 'Task: Q1 needs a LEFT JOIN.', JSON.stringify(moved.draft.grader_notes));
 
+  round8Checks();
+}
+
+/** Round 8: a draft like the live "Data Toolkit" one (35 questions, total 10, 2-level criteria) publishes; limits are named. */
+export function toolkitDraft(questions = 35): DraftDoc {
+  const nb = structuredClone(findTemplate('notebook-churn')!.draft);
+  const lv = (max: number, n: number) => Array.from({ length: n }, (_, k) => ({ label: `L${k}`, description: 'd', marks: Math.round((max * (n - 1 - k)) / (n - 1) * 2) / 2 }));
+  return {
+    ...nb,
+    title: 'Assignment Questions: Data Toolkit',
+    total_marks: 10,
+    questions: Array.from({ length: questions }, (_, k) => ({ prompt: `Question ${k + 1} about NumPy or Pandas.`, reference_query: '', order_matters: false })),
+    rubric: [
+      { name: 'Theory answers', description: 'Full marks when …', max_marks: 3, levels: lv(3, 4), category: nb.rubric[0].category },
+      { name: 'Practical code', description: 'Full marks when …', max_marks: 3, levels: lv(3, 4), category: nb.rubric[0].category },
+      { name: 'Charts', description: 'Full marks when …', max_marks: 2, levels: lv(2, 3), category: nb.rubric[0].category },
+      { name: 'Notebook run in order', description: 'Full marks when …', max_marks: 1, levels: lv(1, 2), category: nb.rubric[0].category },
+      { name: 'Headings', description: 'Full marks when …', max_marks: 1, levels: lv(1, 2), category: nb.rubric[0].category },
+    ],
+  };
+}
+
+function round8Checks() {
+  const ok = publishProblems(toolkitDraft());
+  check('R8: 35 questions, total 10, 2-level criteria → publishable (no problems)', ok.length === 0, ok.join(' | '));
+
+  const over = publishProblems(toolkitDraft(MAX_QUESTIONS + 1));
+  check('R8: too many questions → "Questions: the draft has 61 questions; the most is 60"',
+    over.length === 1 && over[0].startsWith(`Questions: the draft has ${MAX_QUESTIONS + 1} questions; the most is ${MAX_QUESTIONS}`), over.join(' | '));
+
+  const longQ = toolkitDraft();
+  longQ.questions[11].prompt = 'x'.repeat(4001);
+  const lq = publishProblems(longQ);
+  check('R8: Q12 text too long → "Q12: question text is longer than 4,000 characters."', lq[0] === 'Q12: question text is longer than 4,000 characters.', lq.join(' | '));
+
+  const manyLevels = toolkitDraft();
+  manyLevels.rubric[2].levels = Array.from({ length: 7 }, (_, k) => ({ label: `L${k}`, description: 'd', marks: 0 }));
+  const ml = publishProblems(manyLevels);
+  check('R8: 7 levels → "Criterion 3 (Charts): 7 levels; the most is 6."', ml[0] === 'Criterion 3 (Charts): 7 levels; the most is 6.', ml.join(' | '));
+
+  const all = [...over, ...lq, ...ml];
+  check('R8: no problem is generic ("incomplete", "fill in every field")', all.length > 0 && !all.some((m) => /incomplete|fill in every field/i.test(m)), all.join(' | '));
+  const routeSrc = readFileSync(new URL('../routes/faculty.ts', import.meta.url), 'utf8');
+  check('R8: the publish route has no generic "draft is incomplete" path left', !/draft is incomplete|fill in every field/i.test(routeSrc));
+
+  // Item 2: the paper's own submission line is replaced by the chosen type's.
+  const lms = 'Save the document as a PDF, and then upload it to the LMS.';
+  const r = replaceSubmissionLines({ problem_statement: `Answer the questions on NumPy and Pandas. ${lms}`, type_notes: '', grader_notes: '', submission_type: 'notebook' });
+  check('R8: LMS/PDF line leaves the task, the .ipynb line is added, the original is in grader notes',
+    !/LMS|PDF/.test(r.problem_statement) && /\.ipynb/.test(r.problem_statement) && (r.grader_notes ?? '').includes(lms), JSON.stringify(r));
+  const keep = [
+    ['Build a chatbot. Users upload a PDF and ask questions about it. Convert the PDF to text chunks.', 'github'],
+    ['Export your dashboard as a PDF and write three insights.', 'dashboard'],
+    ['Submit one Jupyter notebook (.ipynb) with outputs saved.', 'notebook'],
+  ] as const;
+  check('R8: task lines that are not about handing in the paper stay', keep.every(([t, ty]) => replaceSubmissionLines({ problem_statement: t, type_notes: '', grader_notes: '', submission_type: ty }).removed.length === 0));
+  const nb = findTemplate('notebook-churn')!.draft;
+  const conv = convertToDraftDoc(
+    { ...nb, problem_statement: `Data Toolkit. ${lms}`, grader_notes: '', dataset: { file_name: '', columns: [], rows: [], value_checks: [] },
+      document_is_assignment: true, rubric_from_document: false, sample_data_from_document: false, document_total_marks: null, document_marks: [] } as never,
+    { doc: { kind: 'pdf', name: 'Data Toolkit Assignment.pdf', size: 1, buffer: Buffer.alloc(0), content: '', text: '' } as never, submission_type: 'notebook', total_marks: nb.total_marks, domain: 'DS' },
+  );
+  check('R8: an upload draft (convertToDraftDoc) has no PDF/LMS line in the student task', !/LMS|as a PDF/.test(conv.problem_statement) && /\.ipynb/.test(conv.problem_statement) && (conv.grader_notes ?? '').includes(lms), conv.problem_statement);
 }
 
 async function templateSqlCheck() {
@@ -297,6 +362,8 @@ async function apiChecks(startedAt: Date) {
 
   const fixed = await fa('PUT', `/faculty/assignments/${id}/draft`, draft);
   check('fixed draft saves with no problems', fixed.status === 200 && fixed.body.problems.length === 0);
+
+  await round8Api(fa, da.id, future);
 
   // Audit P0-2: a model answer's output in the task text blocks publishing, with a clear message.
   const run = await fa('POST', `/faculty/assignments/${id}/check-sql`);
@@ -389,6 +456,30 @@ async function apiChecks(startedAt: Date) {
 
 /** Cleanup: everything faculty A/B created during this run (and the files they uploaded). Only is_test rows,
  *  so a live user's work in the same minutes is never touched. */
+/** Round 8: the 35-question draft publishes; a draft over a limit is refused field by field, never generically. */
+async function round8Api(fa: ReturnType<typeof client>, cohortId: string, deadline: string) {
+  const mk = await fa('POST', '/faculty/assignments/drafts', { source: 'template', template_id: 'notebook-churn' });
+  const id = mk.body.id;
+  const saved35 = await fa('PUT', `/faculty/assignments/${id}/draft`, toolkitDraft());
+  check('R8 API: the 35-question draft saves with no problems', saved35.status === 200 && saved35.body.problems.length === 0, JSON.stringify(saved35.body.problems ?? saved35.body));
+
+  const tooMany = await fa('PUT', `/faculty/assignments/${id}/draft`, toolkitDraft(MAX_QUESTIONS + 1));
+  check('R8 API: autosave over the limit is refused with the field named', tooMany.status === 400 && tooMany.body.details?.problems?.[0]?.startsWith('Questions:'), JSON.stringify(tooMany.body));
+
+  // A stored draft over the limit (as the old generator could make): written directly, as only the server could.
+  await pool.query(`update public.assignments set draft = $2 where id = $1 and is_test`, [id, toolkitDraft(MAX_QUESTIONS + 1)]);
+  const got = await fa('GET', `/faculty/assignments/${id}`);
+  check('R8 API: the editor checks list names the limit (no green tick)', got.body.problems?.some((p: string) => p.startsWith('Questions:')), JSON.stringify(got.body.problems));
+  const refused = await fa('POST', `/faculty/assignments/${id}/publish`, { cohort_ids: [cohortId], deadline, late_policy: 'penalty' });
+  check('R8 API: publish refuses it with a specific field error, not the generic one',
+    refused.status === 400 && refused.body.details?.problems?.[0]?.startsWith(`Questions: the draft has ${MAX_QUESTIONS + 1} questions`) && !/incomplete|fill in every field/i.test(refused.body.error),
+    JSON.stringify(refused.body));
+
+  await fa('PUT', `/faculty/assignments/${id}/draft`, toolkitDraft());
+  const pub = await fa('POST', `/faculty/assignments/${id}/publish`, { cohort_ids: [cohortId], deadline, late_policy: 'penalty' });
+  check('R8 API: the 35-question, total-10, 2-level draft publishes', pub.status === 200 && pub.body.students > 0, JSON.stringify(pub.body));
+}
+
 async function cleanup(startedAt: Date) {
   const { rows: files } = await pool.query(
     `select p as path from public.assignments a

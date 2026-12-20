@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { getVisibleCohortIds } from '../middleware/roles.js';
-import { DOMAINS, SUBMISSION_TYPES, answerLeaks, draftDocSchema, draftProblems, rubricTotal, sqlCheckRows, type DraftDoc } from '../assignments/draft.js';
+import { DOMAINS, SUBMISSION_TYPES, answerLeaks, draftDocSchema, draftProblems, rubricTotal, schemaProblems, sqlCheckRows, type DraftDoc } from '../assignments/draft.js';
 import { TEMPLATES, findTemplate } from '../assignments/templates.js';
 import { convertDocument, generateDraft } from '../assignments/generate.js';
 import { checkReferenceQueries, type SqlCheck } from '../assignments/sqlcheck.js';
@@ -414,7 +414,10 @@ facultyRouter.get('/faculty/assignments/:id/submissions', async (req, res) => {
 facultyRouter.put('/faculty/assignments/:id/draft', async (req, res) => {
   const a = await loadOwn(req, req.params.id);
   if (a.status !== 'draft') throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
-  const draft = parse(draftDocSchema, req.body, true);
+  // Round 8: a draft over a limit is refused field by field, and the editor's checks list shows why.
+  const bad = schemaProblems(req.body);
+  if (bad.length) throw new HttpError(400, `Not saved. ${bad[0]}`, { problems: bad });
+  const draft = draftDocSchema.parse(req.body);
   // origin is set by the server only. One exception (round 3 P0): the faculty settles a marks conflict by picking
   // one of the two totals; the editor then sends the origin without it.
   const stored = a.draft?.origin;
@@ -457,7 +460,9 @@ facultyRouter.post('/faculty/assignments/:id/regenerate', async (req, res) => {
 facultyRouter.post('/faculty/assignments/:id/check-sql', async (req, res) => {
   const a = await loadOwn(req, req.params.id);
   if (a.status !== 'draft') throw new HttpError(409, 'This assignment is published, so it can no longer be edited.');
-  const draft = parse(draftDocSchema, a.draft, true);
+  const bad = schemaProblems(a.draft);
+  if (bad.length) throw new HttpError(400, bad[0], { problems: bad });
+  const draft = draftDocSchema.parse(a.draft);
   if (draft.submission_type !== 'sql') throw new HttpError(400, 'Only SQL assignments have reference queries to check.');
   const check = (await sqlCheckFor(draft))!;
   await pool.query(
@@ -476,6 +481,9 @@ function editorProblems(draft: DraftDoc, sqlCheck: unknown): string[] {
     needsDataset(draft.submission_type) && !draft.dataset && MENTIONS_DATA.test(`${draft.problem_statement}\n${draft.type_notes ?? ''}`)
       ? [`${NO_DATASET} the task talks about a dataset, but students have no file to download. Add one under Dataset.`]
       : [];
+  // Round 8: the stored-draft limits too, so a green list means publish really works.
+  const limits = schemaProblems(draft);
+  if (limits.length) return [...conflict, ...limits, ...missing];
   try {
     return [...conflict, ...draftProblems(draft), ...answerLeaks(draft, sqlCheckRows(sqlCheck as never)), ...missing, ...hintProblems(draft)];
   } catch {
@@ -504,7 +512,9 @@ facultyRouter.post('/faculty/assignments/:id/dataset', async (req, res) => {
   if (!req.file) throw new HttpError(400, 'Choose an .xlsx or .csv file.');
   const original = req.file.originalname || 'dataset';
   if (!/\.(xlsx|csv)$/i.test(original)) throw new HttpError(400, 'Upload the dataset as .xlsx or .csv.');
-  const draft = parse(draftDocSchema, a.draft, true);
+  const bad = schemaProblems(a.draft);
+  if (bad.length) throw new HttpError(400, bad[0], { problems: bad });
+  const draft = draftDocSchema.parse(a.draft);
   if (!needsDataset(draft.submission_type)) throw new HttpError(400, 'Only Excel, dashboard and notebook assignments have a dataset.');
   let table;
   try {
@@ -572,14 +582,15 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
   if (a.status !== 'draft') return alreadyPublished();
   const body = parse(publishInput, req.body);
 
-  const draftParsed = draftDocSchema.safeParse(a.draft);
-  if (!draftParsed.success) throw new HttpError(400, 'The draft is incomplete. Open it again and fill in every field.');
-  const draft = draftParsed.data;
+  // Round 8: never a generic "incomplete" again: every limit and rule is named, field by field (the editor points at it).
+  const schemaBad = schemaProblems(a.draft);
+  if (schemaBad.length) throw new HttpError(400, `Fix these before publishing: ${schemaBad.join(' ')}`, { problems: schemaBad });
+  const draft = draftDocSchema.parse(a.draft);
   const problems = draftProblems(draft);
   // Round 3 P0: never publish while the document and the form disagree on the total.
   const mc = draft.origin?.marks_conflict;
   if (mc) problems.unshift(`The document says ${mc.document} marks, the form says ${mc.form}. Pick one in the editor.`);
-  if (problems.length) throw new HttpError(400, `Fix these before publishing: ${problems.join(' ')}`);
+  if (problems.length) throw new HttpError(400, `Fix these before publishing: ${problems.join(' ')}`, { problems });
 
   // Server-side scope check: only cohorts this faculty member teaches.
   const mine = new Set(await getVisibleCohortIds(req.user!));
@@ -592,13 +603,14 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
     sqlRun = await checkReferenceQueries(draft.sql_schema, draft.sql_seed, draft.questions.map((q) => q.reference_query));
     const failed = sqlRun.check.results.findIndex((r) => r.status === 'error');
     if (failed !== -1) {
-      throw new HttpError(400, `Q${failed + 1}'s reference query fails: ${sqlRun.check.results[failed].message} Fix it, then publish.`);
+      const msg = `Q${failed + 1}'s reference query fails: ${sqlRun.check.results[failed].message} Fix it, then publish.`;
+      throw new HttpError(400, msg, { problems: [msg] });
     }
   }
 
   // Audit P0-2: the task text may not give away a model answer (full outputs here, not only the first rows).
   const leaks = answerLeaks(draft, sqlRun?.outputs.map((o) => (o.ok ? o.rows : undefined)));
-  if (leaks.length) throw new HttpError(400, `Fix these before publishing: ${leaks.join(' ')}`);
+  if (leaks.length) throw new HttpError(400, `Fix these before publishing: ${leaks.join(' ')}`, { problems: leaks });
 
   const deadline = new Date(body.deadline);
   if (deadline.getTime() < Date.now() + 5 * 60_000) throw new HttpError(400, 'Pick a deadline at least a few minutes in the future.');

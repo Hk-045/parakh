@@ -60,6 +60,15 @@ export const aiConvertSchema = aiDraftSchema.extend({
 });
 export type AiConvert = z.infer<typeof aiConvertSchema>;
 
+/**
+ * Round 8: the most questions a draft may have. One number for the generator, autosave, the editor's checks and
+ * publish. It was 30 while the generator had no limit, so a 35-question paper converted fine and then could never
+ * be published. Real question papers run past 30, so the limit is now 60.
+ */
+export const MAX_QUESTIONS = 60;
+export const MAX_CRITERIA = 15;
+export const MAX_LEVELS = 6;
+
 /** The editable draft stored in assignments.draft. Lenient so autosave works mid-edit. */
 export const draftDocSchema = aiDraftSchema.extend({
   /** The stored dataset (set by the server only, never by autosave). */
@@ -72,18 +81,18 @@ export const draftDocSchema = aiDraftSchema.extend({
   total_marks: z.number().min(0).max(1000),
   questions: z
     .array(z.object({ prompt: z.string().max(4000), reference_query: z.string().max(8000), order_matters: z.boolean() }))
-    .max(30),
+    .max(MAX_QUESTIONS),
   rubric: z
     .array(
       z.object({
         name: z.string().max(200),
         description: z.string().max(1000),
         max_marks: z.number().min(0).max(1000),
-        levels: z.array(z.object({ label: z.string().max(100), description: z.string().max(500), marks: z.number().min(0) })).max(6),
+        levels: z.array(z.object({ label: z.string().max(100), description: z.string().max(500), marks: z.number().min(0) })).max(MAX_LEVELS),
         category: z.enum(CATEGORIES).optional(),
       }),
     )
-    .max(15),
+    .max(MAX_CRITERIA),
   sql_schema: z.string().max(50_000),
   sql_seed: z.string().max(200_000),
   /** Excel: answers the code looks for in the workbook. Dashboards: KPI values the AI reading is cross-checked with. Optional. */
@@ -109,6 +118,106 @@ export const draftDocSchema = aiDraftSchema.extend({
     .optional(),
 });
 export type DraftDoc = z.infer<typeof draftDocSchema>;
+
+const FIELD_LABEL: Record<string, string> = {
+  title: 'Title',
+  problem_statement: 'Task description',
+  type_notes: 'Type notes',
+  grader_notes: 'Grader notes',
+  domain: 'Domain',
+  submission_type: 'Submission type',
+  total_marks: 'Total marks',
+  sql_schema: 'SQL schema',
+  sql_seed: 'SQL sample data',
+  value_checks: 'Value checks',
+  origin: 'Draft source',
+  dataset: 'Dataset',
+};
+const SUB_LABEL: Record<string, string> = {
+  prompt: 'question text',
+  reference_query: 'model answer',
+  order_matters: 'row order setting',
+  name: 'name',
+  description: 'description',
+  max_marks: 'marks',
+  levels: 'levels',
+  category: 'category',
+  label: 'label',
+  marks: 'marks',
+};
+
+/** One zod issue in words: "is longer than 4,000 characters", "is missing". */
+function issueDetail(i: z.core.$ZodIssue): string {
+  const n = (v: unknown) => Number(v).toLocaleString('en-IN');
+  if (i.code === 'too_big') {
+    const o = (i as { origin?: string }).origin;
+    if (o === 'string') return `is longer than ${n(i.maximum)} characters`;
+    if (o === 'array') return `has more than ${n(i.maximum)}`;
+    return `is more than ${n(i.maximum)}`;
+  }
+  if (i.code === 'too_small') {
+    const o = (i as { origin?: string }).origin;
+    if (o === 'string') return 'is empty';
+    if (o === 'array') return 'is empty';
+    return `must be at least ${n(i.minimum)}`;
+  }
+  if (i.code === 'invalid_type') return /received undefined/.test(i.message) ? 'is missing' : 'has the wrong type';
+  if (i.code === 'invalid_value') return 'is not one of the allowed values';
+  return `is not valid (${i.message})`;
+}
+
+/**
+ * Round 8: the stored-draft schema's limits as field-specific problems ("Q12: model answer is longer than
+ * 8,000 characters", "Questions: 61 questions; the most is 60"). Each starts with the field it is about, so the
+ * editor can point at it. Empty when the draft fits the schema.
+ */
+export function schemaProblems(d: unknown): string[] {
+  const r = draftDocSchema.safeParse(d);
+  if (r.success) return [];
+  const doc = (d && typeof d === 'object' ? d : {}) as { questions?: unknown[]; rubric?: { name?: unknown; levels?: unknown[] }[] };
+  const out: string[] = [];
+  for (const i of r.error.issues) {
+    const [top, idx, sub, li, lf] = i.path as (string | number)[];
+    let m: string;
+    if (top === 'questions' && idx === undefined) {
+      m = i.code === 'too_big'
+        ? `Questions: the draft has ${doc.questions?.length ?? 'too many'} questions; the most is ${MAX_QUESTIONS}. Merge or remove some.`
+        : `Questions: the list ${issueDetail(i)}.`;
+    } else if (top === 'questions' && typeof idx === 'number') {
+      m = `Q${idx + 1}: ${SUB_LABEL[String(sub)] ?? 'question'} ${issueDetail(i)}.`;
+    } else if (top === 'rubric' && idx === undefined) {
+      m = i.code === 'too_big'
+        ? `Rubric: ${doc.rubric?.length ?? 'too many'} criteria; the most is ${MAX_CRITERIA}. Merge some criteria.`
+        : `Rubric: the list ${issueDetail(i)}.`;
+    } else if (top === 'rubric' && typeof idx === 'number') {
+      const name = typeof doc.rubric?.[idx]?.name === 'string' && String(doc.rubric[idx].name).trim() ? ` (${String(doc.rubric[idx].name).trim()})` : '';
+      const head = `Criterion ${idx + 1}${name}:`;
+      if (sub === 'levels' && li === undefined) {
+        m = i.code === 'too_big' ? `${head} ${doc.rubric?.[idx]?.levels?.length ?? 'too many'} levels; the most is ${MAX_LEVELS}.` : `${head} levels ${issueDetail(i)}.`;
+      } else if (sub === 'levels' && typeof li === 'number') {
+        m = `${head} level ${li + 1} ${SUB_LABEL[String(lf)] ?? 'value'} ${issueDetail(i)}.`;
+      } else {
+        m = `${head} ${SUB_LABEL[String(sub)] ?? String(sub)} ${issueDetail(i)}.`;
+      }
+    } else {
+      const label = FIELD_LABEL[String(top)] ?? String(top ?? 'Draft');
+      const rest = i.path.length > 1 ? ` (${i.path.slice(1).map((x) => (typeof x === 'number' ? x + 1 : x)).join(' ')})` : '';
+      m = `${label}${rest}: ${issueDetail(i)}.`;
+    }
+    if (!out.includes(m)) out.push(m);
+  }
+  return out;
+}
+
+/**
+ * Round 8: everything that stops a publish, field by field: the stored-draft schema's limits first, then the rules.
+ * The generator, the editor's "Checked before you publish" list and the publish route all use this.
+ */
+export function publishProblems(d: unknown): string[] {
+  const schema = schemaProblems(d);
+  if (schema.length) return schema;
+  return draftProblems(draftDocSchema.parse(d));
+}
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 export const rubricTotal = (d: Pick<DraftDoc, 'rubric'>) => round2(d.rubric.reduce((s, c) => s + (c.max_marks || 0), 0));

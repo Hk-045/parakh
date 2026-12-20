@@ -25,7 +25,8 @@ declare global {
 }
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  /** Round 8: details goes to the client as is (e.g. { problems: [...] } for a refused publish). */
+  constructor(public status: number, message: string, public details?: Record<string, unknown>) {
     super(message);
   }
 }

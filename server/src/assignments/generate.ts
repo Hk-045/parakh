@@ -2,7 +2,7 @@ import { moveHintsToGraderNotes } from './hints.js';
 import { categoryFor } from '../lib/categories.js';
 import type Anthropic from '@anthropic-ai/sdk';
 import { generateStructured, AiError, type AiMeta } from '../lib/ai.js';
-import { aiConvertSchema, aiDraftSchema, draftProblems, type AiConvert, type AiDraft, type DraftDoc, type SubmissionType } from './draft.js';
+import { aiConvertSchema, aiDraftSchema, publishProblems, type AiConvert, type AiDraft, type DraftDoc, type SubmissionType } from './draft.js';
 import { datasetProblems, needsDataset, type AiDataset } from './dataset.js';
 import { findTemplate } from './templates.js';
 import { hasOuterOrderBy } from '../engines/sql/compare.js';
@@ -140,6 +140,7 @@ function mockDataset(type: string): AiDataset {
   };
 }
 
+// Round 8: the AI's draft must pass the same checks publish runs (publishProblems), limits included, or it is retried.
 export async function generateDraft(i: GenerateInput): Promise<{ draft: DraftDoc; meta: AiMeta; dataset: AiDataset }> {
   const { data, meta } = await generateStructured({
     task: 'assignment.generate',
@@ -147,7 +148,7 @@ export async function generateDraft(i: GenerateInput): Promise<{ draft: DraftDoc
     user: userMessage(i),
     schema: aiDraftSchema,
     maxTokens: 32000,
-    check: (d) => [...draftProblems(toDraftDoc(d, i)), ...datasetProblems(i.submission_type, d.dataset, d.questions.map((q) => q.prompt))],
+    check: (d) => [...publishProblems(toDraftDoc(d, i)), ...datasetProblems(i.submission_type, d.dataset, d.questions.map((q) => q.prompt))],
     mock: () => mockAnswer(i),
   });
   return { draft: toDraftDoc(data, i), meta, dataset: data.dataset };
@@ -182,7 +183,8 @@ A faculty member uploaded an existing assignment document (a PDF, or a Word file
 - sql: if the document gives the tables and sample data, convert them to SQLite (sample_data_from_document = true). If it does not, create a SQLite schema and realistic sample data that fit the questions, so every reference query returns rows (sample_data_from_document = false). Each question still needs a reference query.
 - For non-SQL types, sample_data_from_document is false.
 - type_notes: the type-specific details from the document (datasets, required features, sheets or visuals) that students need; add what is missing if the document is silent.
-- grader_notes: hints, solution notes, answer keys and "Q4 should use ..." lines from the document go here (never into the student-facing fields), plus your own notes on the expected approach and edge cases.`;
+- grader_notes: hints, solution notes, answer keys and "Q4 should use ..." lines from the document go here (never into the student-facing fields), plus your own notes on the expected approach and edge cases.
+- Submission instructions: the submission type is set by the faculty form, not by the document. Drop the document's own lines on how, where or in what format to submit (for example "Save the document as a PDF and upload it to the LMS", "email it to ...", "submit a Word file") from problem_statement, type_notes and questions, and say instead how to submit the chosen type. Note the dropped line in grader_notes as "Original submission line: ...".`;
 
 function convertBlocks(i: ConvertInput): Anthropic.Beta.BetaContentBlockParam[] {
   const settings = `Submission type: ${i.submission_type} (${TYPE_LABEL[i.submission_type]})
@@ -220,6 +222,61 @@ export function documentTotal(ai: Pick<AiConvert, 'document_total_marks' | 'docu
   return t !== null && Number.isFinite(t) && t >= 1 && t <= 200 && Math.round(t * 2) === t * 2 ? t : null;
 }
 
+/** Round 8: how to submit each type, said once in the student task when the document's own line is replaced. */
+const SUBMIT_LINE: Record<SubmissionType, { line: string; present: RegExp }> = {
+  sql: { line: 'Write one query per question in the answer boxes.', present: /answer box/i },
+  excel: { line: 'Submit one Excel workbook (.xlsx).', present: /\.xlsx|excel workbook/i },
+  notebook: { line: 'Submit one Jupyter notebook (.ipynb) with every cell run and all outputs saved.', present: /\.ipynb|jupyter notebook/i },
+  github: { line: 'Submit the link to your public GitHub repository.', present: /github/i },
+  dashboard: { line: 'Submit your dashboard as a PDF export or screenshots, with your key insights.', present: /pdf export|screenshot/i },
+  code: { line: 'Submit your code files (.py, .js, .sql or a .zip), or paste the code.', present: /\.zip|code files/i },
+};
+
+/** A sentence that tells students how to hand in the paper in some other way (LMS, a PDF or Word file, email). */
+function isOtherSubmissionLine(sentence: string, type: SubmissionType): boolean {
+  if (/\bLMS\b|\bmoodle\b|google classroom/i.test(sentence)) return true;
+  // The format is what the file is saved or handed in AS ("save it as a PDF"), not a PDF the task works on
+  // ("upload a PDF and ask questions", "convert the PDF to text"). Dashboards are handed in as PDF, so only Word there.
+  const fmt = type === 'dashboard' ? '(?:word|docx?)' : '(?:pdf|word|docx?)';
+  if (new RegExp(`\\b(?:save|export|convert|print)\\b[^.]*\\b(?:as|to|into)\\s+(?:an?\\s+)?${fmt}\\b`, 'i').test(sentence)) return true;
+  if (new RegExp(`\\b(?:submit|upload|send|hand in)\\b[^.]*\\b(?:as|in)\\s+(?:an?\\s+)?${fmt}\\b`, 'i').test(sentence)) return true;
+  if (/\be-?mail\b[^.]*\b(?:faculty|instructor|trainer|teacher|mentor|@)/i.test(sentence)) return true;
+  return false;
+}
+
+/**
+ * Round 8: the uploaded paper's own submission line ("Save the document as a PDF, and then upload it to the LMS.")
+ * contradicts the type the faculty picked. Code takes it out of the student task (in case the AI kept it), notes it
+ * for graders, and says how to submit the chosen type. Exported for tests.
+ */
+export function replaceSubmissionLines(d: Pick<DraftDoc, 'problem_statement' | 'type_notes' | 'grader_notes' | 'submission_type'>) {
+  const removed: string[] = [];
+  const clean = (text: string) =>
+    text
+      .split(/(\n+)/)
+      .map((part) => {
+        if (/^\n+$/.test(part)) return part;
+        const sentences = part.split(/(?<=[.!?])\s+/);
+        const keep = sentences.filter((x) => {
+          const drop = x.trim() !== '' && isOtherSubmissionLine(x, d.submission_type);
+          if (drop) removed.push(x.trim());
+          return !drop;
+        });
+        return keep.join(' ');
+      })
+      .join('')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  const problem_statement = clean(d.problem_statement);
+  const type_notes = clean(d.type_notes);
+  if (!removed.length) return { problem_statement: d.problem_statement, type_notes: d.type_notes, grader_notes: d.grader_notes, removed };
+  const want = SUBMIT_LINE[d.submission_type];
+  const withLine = want.present.test(`${problem_statement}\n${type_notes}`) ? problem_statement : `${problem_statement} ${want.line}`.trim();
+  const note = `Original submission line in the document (replaced by the chosen type): ${removed.map((r) => `"${r}"`).join(' ')}`;
+  const grader_notes = d.grader_notes?.trim() ? `${d.grader_notes.trim()}\n\n${note}` : note;
+  return { problem_statement: withLine, type_notes, grader_notes, removed };
+}
+
 export function convertToDraftDoc(ai: AiConvert, i: ConvertInput): DraftDoc {
   const { document_is_assignment: _a, rubric_from_document, sample_data_from_document, document_total_marks: _t, document_marks: _m, ...draft } = ai;
   // Round 3 P0: the document's own marks win over the form's default; a total the faculty typed that differs is a
@@ -229,8 +286,12 @@ export function convertToDraftDoc(ai: AiConvert, i: ConvertInput): DraftDoc {
   const conflict = docTotal !== null && i.total_marks_explicit && docTotal !== i.total_marks ? { document: docTotal, form: i.total_marks } : undefined;
   const base = toDraftDoc(draft, { ...i, total_marks: total, prompt: '' });
   const sql = i.submission_type === 'sql';
+  const submit = replaceSubmissionLines(base);
   return {
     ...base,
+    problem_statement: submit.problem_statement,
+    type_notes: submit.type_notes,
+    grader_notes: submit.grader_notes,
     // The editor numbers questions itself, so drop the document's own "Q1." / "1)" / "Question 1:" prefix.
     questions: base.questions.map((q) => ({ ...q, prompt: q.prompt.replace(/^\s*(?:q(?:uestion)?\s*)?\d+\s*[.):-]\s*/i, '') })),
     origin: {
@@ -272,7 +333,7 @@ export async function convertDocument(i: ConvertInput): Promise<{ draft: DraftDo
     schema: aiConvertSchema,
     maxTokens: 32000,
     // Not an assignment -> accept the answer (no retry) and report it below.
-    check: (d) => (d.document_is_assignment ? [...draftProblems(convertToDraftDoc(d, i)), ...datasetProblems(i.submission_type, d.dataset, d.questions.map((q) => q.prompt))] : []),
+    check: (d) => (d.document_is_assignment ? [...publishProblems(convertToDraftDoc(d, i)), ...datasetProblems(i.submission_type, d.dataset, d.questions.map((q) => q.prompt))] : []),
     mock: () => mockConvert(i),
   });
   if (!data.document_is_assignment) {

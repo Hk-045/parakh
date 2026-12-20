@@ -167,3 +167,10 @@
 @media (prefers-reduced-motion: reduce) {
   .pk-live, .pk-pop { animation: none; }
 }
+
+/* Round 8: the field a publish problem is about, outlined for a moment. */
+.pk-field-flash {
+  outline: 2px solid var(--color-warning-icon);
+  outline-offset: 2px;
+  border-radius: 8px;
+}

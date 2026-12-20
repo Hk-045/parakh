@@ -124,7 +124,7 @@ function RubricCard({
   const levelsOver = c.levels.some((l) => l.marks > c.max_marks)
   const n = index + 1
   return (
-    <li className="flex flex-col gap-2 rounded-lg border bg-card p-3">
+    <li data-field={`c-${index}`} className="flex flex-col gap-2 rounded-lg border bg-card p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="w-5 shrink-0 text-[13px] font-semibold text-muted-foreground tabular-nums">{n}.</span>
         <Input aria-label={`Criterion ${n} name`} value={c.name} onChange={(e) => onChange({ name: e.target.value })} className="h-8 min-w-40 flex-1 font-medium" placeholder="Criterion name" readOnly={readOnly} />

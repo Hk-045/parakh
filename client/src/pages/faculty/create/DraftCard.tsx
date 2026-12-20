@@ -22,9 +22,9 @@ const NOTES_LABEL: Record<DraftDoc['submission_type'], string> = {
   code: 'Required behaviour and sample inputs',
 }
 
-function Block({ title, tag, hint, action, children }: { title: string; tag?: ReactNode; hint?: string; action?: ReactNode; children: ReactNode }) {
+function Block({ title, tag, hint, action, field, children }: { title: string; tag?: ReactNode; hint?: string; action?: ReactNode; field?: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-2.5 border-t px-5 py-4">
+    <div data-field={field} className="flex flex-col gap-2.5 border-t px-5 py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h3 className="text-sm font-semibold">{title}</h3>
@@ -136,6 +136,7 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
 
         <Block
           title="Questions"
+          field="questions"
           hint={sql ? 'Model answer for each' : undefined}
           action={
             sql && !readOnly && onCheckQueries ? (
@@ -148,7 +149,7 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
         >
           <ol className="flex flex-col gap-3">
             {doc.questions.map((q, i) => (
-              <li key={i} className="flex flex-col gap-2 rounded-lg border p-3">
+              <li key={i} data-field={`q-${i}`} className="flex flex-col gap-2 rounded-lg border p-3">
                 <div className="flex items-start gap-2">
                   <span className="w-7 pt-2 font-semibold tabular-nums">Q{i + 1}</span>
                   <Textarea
@@ -335,6 +336,7 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
 
         <Block
           title="Rubric"
+          field="rubric"
           tag={
             origin?.rubric_ai_suggested && !readOnly ? (
               <span title="Your document had no rubric, so the AI suggested this one. Edit it as needed.">

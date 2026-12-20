@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ExternalLink, Loader2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Bell, ExternalLink, Loader2, TriangleAlert } from 'lucide-react'
 import { ApiError, api } from '@/lib/api'
 import { TYPE_LABEL, formatBytes } from '@/lib/assignments'
 import { MANUAL_REVIEW_TEXT, formatWhen, type Receipt } from '@/lib/student'
@@ -220,30 +220,32 @@ function StepsCard({ pipeline, events, isLatest, loading, error }: { pipeline: P
   const end = running ? now : pipeline.lastAt ? new Date(pipeline.lastAt).getTime() : now
   const time = start ? elapsed(end - start) : null
   const n = pipeline.steps.length
+  // Round 6 §5: the count is of steps actually finished (real states, no estimate).
+  const completed = pipeline.steps.filter((x) => x.state === 'done').length
   const pill =
     pipeline.phase === 'done'
       ? 'All steps done'
       : pipeline.phase === 'stopped'
-        ? `Stopped at step ${pipeline.position} of ${n}`
+        ? `Stopped · ${completed} of ${n} completed`
         : pipeline.phase === 'waiting'
-          ? `Step ${pipeline.position} of ${n} · waiting`
+          ? `${completed} of ${n} completed · waiting`
           : pipeline.releaseAt
-            ? `Step ${pipeline.position} of ${n} · results open on ${formatWhen(pipeline.releaseAt)}`
+            ? `${completed} of ${n} completed · results open on ${formatWhen(pipeline.releaseAt)}`
           : pipeline.phase === 'review'
-            ? `Step ${pipeline.position} of ${n} · with your faculty`
-          : `Step ${pipeline.position} of ${n}${time ? ` · ${time}` : ''}`
+            ? `${completed} of ${n} completed · with your faculty`
+          : `${completed} of ${n} completed${time ? ` · ${time}` : ''}`
   const [title, sub] =
     pipeline.phase === 'stopped'
       ? ["We couldn't finish checking your work", 'Nothing is lost: your faculty reviews it by hand.']
       : pipeline.phase === 'waiting'
-        ? ['Your work was read', `Read in ${time ?? 'a moment'}. Waiting for AI evaluation, then your faculty reviews it. You can leave this page.`]
+        ? ['Your work was read', `Read in ${time ?? 'a moment'}. Waiting for AI evaluation, then your faculty reviews it.`]
         : pipeline.releaseAt
           ? ['Reviewed', `Results open on ${formatWhen(pipeline.releaseAt)}. You'll get a notification then.`]
         : pipeline.phase === 'review'
           ? ['AI draft ready', 'Your faculty checks it next. Your marks appear here once they release them.']
           : pipeline.phase === 'done'
             ? ['Your result is released', 'Your marks and feedback are ready.']
-          : ['Your work is being checked', 'This usually takes about a minute. You can leave this page.']
+          : ['Your work is being checked', 'This usually takes about a minute.']
   return (
     <section className="rounded-xl border bg-card px-4 py-5 sm:px-7 sm:py-6" aria-live="polite">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -253,6 +255,12 @@ function StepsCard({ pipeline, events, isLatest, loading, error }: { pipeline: P
         </div>
         {!loading && <StatusBadge label={pill} tone="neutral" className="h-7 px-3 text-[13px] font-semibold tabular-nums" />}
       </div>
+      {isLatest && !loading && pipeline.phase !== 'done' && pipeline.phase !== 'stopped' && (
+        // Round 6 §5: said once, plainly, where it can't be missed.
+        <p className="mb-5 flex items-center gap-2 rounded-lg bg-status-neutral-bg px-3 py-2 text-[13px] font-medium text-status-neutral-fg">
+          <Bell className="size-4 shrink-0" aria-hidden /> You can leave this page — we'll notify you.
+        </p>
+      )}
       {loading ? (
         <div className="text-meta flex items-center gap-2">
           <Loader2 className="size-4 animate-spin" /> Loading the steps…

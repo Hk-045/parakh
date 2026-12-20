@@ -1,4 +1,4 @@
-import { Check, Clock3, Minus, TriangleAlert } from 'lucide-react'
+import { Check, Clock3, Loader2, Minus, TriangleAlert } from 'lucide-react'
 import { clock, type Step } from '@/lib/pipeline'
 import { cn } from '@/lib/utils'
 
@@ -13,11 +13,12 @@ export default function PipelineTimeline({ steps, mini = false }: { steps: Step[
           <li key={s.key} className={cn('flex', mini ? 'gap-2.5' : 'gap-4')} aria-current={s.state === 'running' || s.state === 'waiting' ? 'step' : undefined}>
             <div className="flex flex-col items-center pt-0.5">
               <Dot state={s.state} mini={mini} />
-              {!last && <span className={cn('w-0.5 flex-1', mini ? 'min-h-3' : 'min-h-7', s.state === 'done' ? 'bg-primary' : 'bg-border')} />}
+              {!last && <span className={cn('w-0.5 flex-1', mini ? 'min-h-3' : 'min-h-7', s.state === 'done' ? 'bg-verified' : 'bg-border')} />}
             </div>
             <div className={cn('min-w-0 flex-1', last ? '' : mini ? 'pb-2.5' : 'pb-4')}>
               <div className={cn('font-semibold', dim && 'text-[#475249]', s.state === 'stopped' && 'text-status-warning-fg')}>
                 {s.label}
+                {s.state === 'running' && !mini && <span className="ml-2 text-[12px] font-medium text-primary">In progress</span>}
                 <span className="sr-only"> ({STATE_TEXT[s.state]})</span>
               </div>
               {(s.detail || s.at) && !(mini && dim) && (
@@ -50,15 +51,16 @@ function Dot({ state, mini }: { state: Step['state']; mini: boolean }) {
   const size = mini ? 'size-5' : 'size-6'
   if (state === 'done') {
     return (
-      <span className={cn(size, 'flex shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground')}>
+      // Round 6 §5: done = green check; a short pop when it appears (none with reduced motion).
+      <span className={cn(size, 'pk-pop flex shrink-0 items-center justify-center rounded-full bg-verified text-white')}>
         <Check className={mini ? 'size-3' : 'size-3.5'} strokeWidth={3} />
       </span>
     )
   }
   if (state === 'running') {
     return (
-      <span className={cn(size, 'pk-live flex shrink-0 items-center justify-center rounded-full border-2 border-primary bg-card')}>
-        <span className="size-2 rounded-full bg-primary" />
+      <span className={cn(size, 'flex shrink-0 items-center justify-center rounded-full border-2 border-primary bg-card text-primary')}>
+        <Loader2 className={cn(mini ? 'size-3' : 'size-3.5', 'motion-safe:animate-spin')} strokeWidth={2.5} />
       </span>
     )
   }

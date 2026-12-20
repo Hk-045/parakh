@@ -307,7 +307,8 @@ function Row({ a, now }: { a: StudentListItem; now: number }) {
         </span>
         <span className="text-meta">{meta.join(" · ")}</span>
       </Link>
-      <div className="flex items-center gap-2">
+      {/* Round 6 §8: wraps on a phone (a long status such as "Reviewed · results open on …" ran 10px off screen). */}
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         {!a.latest && !a.closed && (
           <StatusBadge label={due.text} tone={due.tone} />
         )}
@@ -316,13 +317,13 @@ function Row({ a, now }: { a: StudentListItem; now: number }) {
             {a.result.total} / {a.total_marks}
           </span>
         ) : (
-          <StatusBadge label={state.label} tone={state.tone} />
+          <StatusBadge label={state.label} tone={state.tone} className="h-auto min-h-[22px] py-0.5 whitespace-normal" />
         )}
         <Button
           asChild
           size="sm"
           variant={state.action === "Submit" ? "default" : "outline"}
-          className="min-w-20"
+          className="min-w-20 max-sm:h-11"
         >
           <Link to={to}>
             {state.action}

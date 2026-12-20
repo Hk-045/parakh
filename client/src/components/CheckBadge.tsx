@@ -1,4 +1,4 @@
-import { Check, Info, Minus, ShieldCheck, Sparkles, TriangleAlert, X, type LucideIcon } from 'lucide-react'
+import { Check, FileSearch, Info, Minus, ShieldCheck, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
@@ -10,7 +10,7 @@ const STATIC_TIP = `${AI_READ_TIP} Before that, code read the files for common p
 
 const INFO = {
   verified: { label: 'Verified', icon: ShieldCheck, className: 'bg-status-success-bg text-status-success-fg', tip: VERIFIED_TIP },
-  ai_read: { label: 'Read by AI', icon: Sparkles, className: 'bg-status-ai-bg text-status-ai-fg', tip: AI_READ_TIP },
+  ai_read: { label: 'Read by AI', icon: FileSearch, className: 'bg-status-ai-bg text-status-ai-fg', tip: AI_READ_TIP },
 } as const
 
 export default function CheckBadge({
@@ -47,14 +47,14 @@ export default function CheckBadge({
 
 /**
  * Round 6 §2: one chip for every check result in the app. One meaning per colour:
- * green = passed / checked by code, violet = read by AI, grey = not run, red = failed, amber = needs a look.
+ * green = passed / checked by code, slate blue-grey = read by AI, grey = not run, red = failed, amber = needs a look.
  * The label text is the caller's (unchanged wording); the icon says the same thing for anyone who can't see colour.
  * With a tip, the chip is focusable and the tip opens from the keyboard too.
  */
 export type VerifyKind = 'passed' | 'ai_read' | 'not_run' | 'failed' | 'warning' | 'info'
 const KIND: Record<VerifyKind, { icon: LucideIcon; className: string; iconClass?: string }> = {
   passed: { icon: Check, className: 'bg-status-success-bg text-status-success-fg', iconClass: 'text-verified' },
-  ai_read: { icon: Sparkles, className: 'bg-status-ai-bg text-status-ai-fg' },
+  ai_read: { icon: FileSearch, className: 'bg-status-ai-bg text-status-ai-fg' },
   not_run: { icon: Minus, className: 'bg-status-neutral-bg text-status-neutral-fg' },
   failed: { icon: X, className: 'bg-status-error-bg text-status-error-fg' },
   warning: { icon: TriangleAlert, className: 'bg-status-warning-bg text-status-warning-fg', iconClass: 'text-warning-icon' },

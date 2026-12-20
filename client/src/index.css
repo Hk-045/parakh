@@ -46,13 +46,13 @@
     --color-status-neutral-bg: #EEF2EF;
     --color-status-neutral-fg: #34403A;
     /* Round 6 tokens. One meaning each, everywhere: green = passed/verified, amber = needs review,
-       red = failed, grey = not run, violet = read by AI. The bright shades are for icons and bars only
+       red = failed, grey = not run, slate blue-grey = read by AI. The bright shades are for icons and bars only
        (under 4.5:1 on white); badge text uses the -fg shades above (AA). */
     --color-verified: #16A34A;
     --color-warning-icon: #D97706;
     --color-critical: #B91C1C;
-    --color-status-ai-bg: #F3F0FA;
-    --color-status-ai-fg: #5B3FA8;
+    --color-status-ai-bg: #EEF2F6;
+    --color-status-ai-fg: #334E68; /* 7.7:1 on its background (AA) */
     --shadow-card: 0 1px 2px rgba(21, 37, 29, 0.05), 0 1px 1px rgba(21, 37, 29, 0.03);
 
     /* Dark sidebar */
@@ -98,7 +98,7 @@
     --input: #DCE5DD;
     --ring: #14532D;
 
-    /* Charts: accent green first, no purple */
+    /* Charts: accent green first */
     --chart-1: #317A58;
     --chart-2: #163D30;
     --chart-3: #8DB8A0;

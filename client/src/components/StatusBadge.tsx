@@ -10,7 +10,7 @@ const toneClass: Record<Tone, string> = {
   // Only for real errors (our failures, destructive actions). Never for low marks.
   error: 'bg-status-error-bg text-status-error-fg',
   neutral: 'bg-status-neutral-bg text-status-neutral-fg',
-  // Round 6: the AI's own number or reading (violet), next to what faculty or code decided.
+  // Round 6: the AI's own number or reading (slate blue-grey), next to what faculty or code decided.
   ai: 'bg-status-ai-bg text-status-ai-fg',
 }
 

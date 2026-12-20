@@ -75,6 +75,11 @@ test('Empty queue clears the panel; scheduled release shows "results open on" to
     // Round 7: the last step is a date (calendar), not "In progress".
     await expect(sp.getByText(/Scheduled · opens \d{1,2} \w{3}, \d{2}:\d{2} IST/).first()).toBeVisible()
     await expect(sp.getByText('In progress')).toHaveCount(0)
+    // Round 7 #12: at 375px the "N of M completed · results open on …" chip wraps instead of running off screen.
+    await sp.setViewportSize({ width: 375, height: 812 })
+    await expect(sp.getByText(/of \d+ completed · results open on/).first()).toBeVisible()
+    const over = await sp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(over).toBeLessThanOrEqual(0)
     await sp.close()
   } finally {
     fixture('drop', fx.assignment)

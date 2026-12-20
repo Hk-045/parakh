@@ -679,7 +679,7 @@ function FeedbackEditor({ label, items, aiItems, disabled, onChange }: { label: 
             setFocusAt(items.length)
             onChange((cur) => [...cur, ''])
           }}
-          className="inline-flex w-fit items-center gap-1 text-[13px] font-medium text-accent hover:underline"
+          className="inline-flex w-fit items-center gap-1 text-[13px] font-medium text-link hover:underline"
         >
           <Plus className="size-3.5" /> Add a point
         </button>

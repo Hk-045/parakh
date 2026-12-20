@@ -98,7 +98,7 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
               {checkCount && (
                 <div className="flex flex-wrap gap-1.5">
                   {checkCount.passed > 0 && <VerifyChip kind="passed" label={`${checkCount.passed} ${checkCount.passed === 1 ? 'check' : 'checks'} passed`} className="tabular-nums" />}
-                  {checkCount.attention > 0 && <VerifyChip kind="warning" label={`${checkCount.attention} need attention`} className="tabular-nums" />}
+                  {checkCount.attention > 0 && <VerifyChip kind="warning" label={`${checkCount.attention} ${checkCount.attention === 1 ? 'needs' : 'need'} attention`} className="tabular-nums" />}
                 </div>
               )}
             </div>
@@ -143,6 +143,7 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
                   {fmt(c.marks)} / {fmt(c.max_marks)}
                 </span>
               </div>
+              <MarksBar marks={c.marks} max={c.max_marks} />
               {c.faculty_note && (
                 <p className="rounded-lg bg-muted px-3 py-2 text-[13px] leading-relaxed">
                   <span className="font-semibold">Your faculty:</span> {c.faculty_note}
@@ -502,5 +503,17 @@ function BoldFirst({ text, full, lost }: { text: string; full: boolean; lost?: s
       <span className="font-semibold text-foreground">{head}</span>
       {rest && ` ${rest}`}
     </>
+  )
+}
+
+// Round 7 #10: a small marks bar per criterion (CSS only). ≥80% green, 50–79% amber, under 50% red.
+function MarksBar({ marks, max }: { marks: number; max: number }) {
+  if (!(max > 0)) return null
+  const pct = Math.max(0, Math.min(100, (marks / max) * 100))
+  const color = pct >= 80 ? 'bg-verified' : pct >= 50 ? 'bg-warning-icon' : 'bg-critical'
+  return (
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
+      <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
+    </div>
   )
 }

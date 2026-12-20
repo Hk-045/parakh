@@ -133,6 +133,12 @@ export interface Glance {
 }
 
 export const DAY_OPTIONS = [7, 30, 90] as const
+
+/** Round 7 #11: the reporting period in words, IST dates: "Last 30 days · 20 Nov – 20 Dec". */
+export function periodText(days: number, now = new Date()): string {
+  const fmt = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
+  return `Last ${days} days · ${fmt(new Date(now.getTime() - days * 86_400_000))} – ${fmt(now)}`
+}
 export const pctText = (n: number | null) => (n === null ? '–' : `${Math.round(n)}%`)
 
 /**

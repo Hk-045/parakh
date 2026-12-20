@@ -44,7 +44,7 @@ export function OriginalWorkLinks({ sub }: { sub: OriginalWork }) {
         ))}
         {sub.github_url && (
           <li className="flex flex-wrap items-center gap-x-1.5">
-            <a href={sub.commit_sha ? `${sub.github_url.replace(/\/$/, '')}/tree/${sub.commit_sha}` : sub.github_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium text-accent hover:underline">
+            <a href={sub.commit_sha ? `${sub.github_url.replace(/\/$/, '')}/tree/${sub.commit_sha}` : sub.github_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium text-link hover:underline">
               <ExternalLink className="size-3.5" />
               {sub.github_url.replace(/^https?:\/\/(www\.)?github\.com\//, '')}
             </a>
@@ -53,7 +53,7 @@ export function OriginalWorkLinks({ sub }: { sub: OriginalWork }) {
         )}
         {sub.deployed_url && (
           <li>
-            <a href={sub.deployed_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-accent hover:underline">
+            <a href={sub.deployed_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-link hover:underline">
               <ExternalLink className="size-3.5" /> Deployed app
             </a>
           </li>

@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Info } from 'lucide-react'
 import { api } from '@/lib/api'
-import { DAY_OPTIONS, pctText, scoreTone, shareText, type Accuracy, type CohortRow, type HeatCell, type Overview } from '@/lib/head'
+import { DAY_OPTIONS, pctText, periodText, scoreTone, shareText, type Accuracy, type CohortRow, type HeatCell, type Overview } from '@/lib/head'
 import PageHeader from '@/components/PageHeader'
 import StatCard from '@/components/StatCard'
 import StatusBadge from '@/components/StatusBadge'
@@ -99,7 +99,7 @@ export default function HeadHome() {
     <>
       <PageHeader
         title="Command center"
-        subtitle={`${scopeText} · last ${f.days} days · read-only${d?.scope.is_demo ? ' · demo data' : ''}`}
+        subtitle={`${scopeText} · ${periodText(f.days)} · read-only${d?.scope.is_demo ? ' · demo data' : ''}`}
         actions={<HeadFilters domains={d?.scope.kind === 'org' ? d.scope.domains : []} />}
       />
       {q.isPending ? (
@@ -132,6 +132,10 @@ function Body({ d, days, qs }: { d: Overview; days: number; qs: string }) {
         </p>
       )}
       <SummaryCard d={d} pendingTo={list('pending')} />
+      {/* Round 7 #11: the period the KPI cards below cover, said plainly. */}
+      <p className="-mb-2 text-[13px] font-medium text-muted-foreground">
+        Reporting period: <span className="text-foreground tabular-nums">{periodText(days)}</span>
+      </p>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         <StatCard label="Assignments" definition="Assignments published to cohorts in scope in this period." value={k.assignments} trend={<Trend value={d.trends.assignments} unit="" days={days} />} hint={`in ${days} days`} to={list('assignments')} />
         {/* The trend is in points of the submission rate, so the card leads with the rate. */}

@@ -253,7 +253,7 @@ function StepsCard({ pipeline, events, isLatest, loading, error }: { pipeline: P
           <h2 className="text-lg font-semibold">{isLatest ? title : 'Earlier submission'}</h2>
           <span className="text-meta">{isLatest ? sub : 'Only your latest submission is evaluated.'}</span>
         </div>
-        {!loading && <StatusBadge label={pill} tone="neutral" className="h-7 px-3 text-[13px] font-semibold tabular-nums" />}
+        {!loading && <StatusBadge label={pill} tone="neutral" className="h-auto min-h-7 max-w-full whitespace-normal px-3 py-1 text-[13px] leading-snug font-semibold tabular-nums" />}
       </div>
       {isLatest && !loading && pipeline.phase !== 'done' && pipeline.phase !== 'stopped' && (
         // Round 6 §5: said once, plainly, where it can't be missed.

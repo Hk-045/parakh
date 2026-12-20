@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { formatWhen } from '@/lib/student'
-import { LIST_TITLE, pctText, type AtRiskStudent, type ListKind, type ListRow } from '@/lib/head'
+import { LIST_TITLE, pctText, periodText, type AtRiskStudent, type ListKind, type ListRow } from '@/lib/head'
 import PageHeader from '@/components/PageHeader'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
@@ -77,9 +77,13 @@ export function HeadList() {
       <PageHeader
         title={LIST_TITLE[k]}
         subtitle={
-          <Link to={`/head?${f.qs}`} className="text-link hover:underline">
-            ← Command center · last {f.days} days
-          </Link>
+          <span>
+            <Link to={`/head?${f.qs}`} className="text-link hover:underline">
+              ← Command center
+            </Link>
+            {/* Round 7 #11: the reporting period, with dates. */}
+            <span className="tabular-nums"> · Reporting period: {periodText(f.days)}</span>
+          </span>
         }
       />
       {q.isPending ? (

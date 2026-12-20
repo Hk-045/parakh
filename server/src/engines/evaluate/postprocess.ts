@@ -389,6 +389,29 @@ export function evidenceProblem(e: Evidence, index: EvidenceIndex): string | nul
   return null;
 }
 
+/**
+ * Round 9: one normalisation for every quote check. Small characters an AI copies differently do not count:
+ * case, whitespace, quote marks, arrow forms (→ ⇒ -> =>), markdown marks (* _ # `) and the ellipsis.
+ */
+export function squashQuote(t: string): string {
+  return t
+    .toLowerCase()
+    .replace(/->|=>|[→⇒➔➜⟶]/g, '>')
+    .replace(/[\u2010-\u2015]/g, '-')
+    .replace(/[\s"'`“”‘’*_#]+/g, '');
+}
+
+/** The quote's pieces worth checking (split at "..." / "…"; pieces under 6 characters are ignored). */
+const quotePieces = (quote: string) => quote.split(/\.{3}|…/).map(squashQuote).filter((p) => p.length >= 6);
+
+/** "12| text" lines of a file or cell, as [line number, text]. */
+function numberedLines(text: string): [number, string][] {
+  return text
+    .split('\n')
+    .map((l) => [Number(l.match(/^\s*(\d+)\|/)?.[1]), l.replace(/^\s*\d+\|\s?/, '')] as [number, string])
+    .filter(([n]) => Number.isFinite(n) && n > 0);
+}
+
 /** A quote that is not on the cited lines (±2) of a file or cell the evaluator saw. Short or "…"-only quotes pass. */
 export function quoteMissing(e: Evidence, index: EvidenceIndex): boolean {
   if (!e.quote || e.file === undefined) return false;
@@ -396,19 +419,48 @@ export function quoteMissing(e: Evidence, index: EvidenceIndex): boolean {
   if (!text) return false;
   const a = Math.max(1, (e.line_start ?? 1) - 2);
   const b = (e.line_end ?? e.line_start ?? 1) + 2;
-  const window = text
-    .split('\n')
-    .filter((l) => {
-      const n = Number(l.match(/^\s*(\d+)\|/)?.[1]);
-      return n >= a && n <= b;
-    })
-    .map((l) => l.replace(/^\s*\d+\|\s?/, ''))
-    .join(' ');
-  const squash = (t: string) => t.toLowerCase().replace(/[\s"'`“”‘’]+/g, '');
-  const hay = squash(window);
-  const pieces = e.quote.split(/\.{3}|…/).map(squash).filter((p) => p.length >= 6);
+  const hay = squashQuote(numberedLines(text).filter(([n]) => n >= a && n <= b).map(([, t]) => t).join(' '));
+  const pieces = quotePieces(e.quote);
   if (!pieces.length) return false;
   return !pieces.some((p) => hay.includes(p));
+}
+
+/** The smallest run of lines (up to 12) in this text that holds the piece, or null: the first line it ends on,
+ * then the latest line it can start on. */
+function findPiece(text: string, piece: string): { start: number; end: number } | null {
+  const lines = numberedLines(text).map(([n, t]) => [n, squashQuote(t)] as [number, string]);
+  for (let j = 0; j < lines.length; j++) {
+    for (let i = j; i >= Math.max(0, j - 11); i--) {
+      const joined = lines.slice(i, j + 1).map(([, t]) => t).join('');
+      if (joined.includes(piece)) return { start: lines[i][0], end: lines[j][0] };
+    }
+  }
+  return null;
+}
+
+/**
+ * Round 9: the quote is right but the location is not (the AI cited cell 17:1, the text is on cell 17:5).
+ * Look in the cited file or cell first, then in every other one; return the citation moved to where the quote
+ * really is, or null when it is nowhere in the submission (then it stays an "AI claim not in the submission").
+ */
+export function relocateQuote(e: Evidence, index: EvidenceIndex): Evidence | null {
+  if (!e.quote || e.file === undefined || !index.lines) return null;
+  const pieces = quotePieces(e.quote);
+  if (!pieces.length) return null;
+  // The longest piece pins the place; every piece must be in that same file or cell.
+  const key = [...pieces].sort((x, y) => y.length - x.length)[0];
+  const order = [e.file, ...Object.keys(index.lines).filter((f) => f !== e.file)];
+  for (const file of order) {
+    const text = index.lines[file];
+    if (!text) continue;
+    const at = findPiece(text, key);
+    if (!at) continue;
+    const all = squashQuote(numberedLines(text).map(([, t]) => t).join(' '));
+    if (!pieces.every((p) => all.includes(p))) continue;
+    const { line_start: _a, line_end: _b, ...rest } = e;
+    return { ...rest, file, line_start: at.start, ...(at.end !== at.start ? { line_end: at.end } : {}) };
+  }
+  return null;
 }
 
 const normCell = (c: string) => c.replace(/\$/g, '').toUpperCase();
@@ -534,7 +586,14 @@ export function postprocess(input: PostprocessInput): StoredResult {
       const problem = evidenceProblem(e, index);
       if (problem) removed.push(problem);
       else if (quoteMissing(e, index)) {
-        // The cited lines exist, but the quoted text is not on them: keep the citation, drop the made-up quote.
+        // Round 9: the right text at the wrong line (or in another cell/file) is moved there quietly, no flag.
+        const moved = relocateQuote(e, index);
+        if (moved) {
+          console.info(`[postprocess] "${r.name}": quote moved from ${e.file}:${e.line_start ?? 1} to ${moved.file}:${moved.line_start}`);
+          kept.push(moved);
+          continue;
+        }
+        // The quoted text is nowhere in the submission: keep the citation, drop the made-up quote, flag it.
         misquoted.push(`${e.file}:${e.line_start ?? 1}`);
         const { quote: _q, ...rest } = e;
         kept.push(rest);

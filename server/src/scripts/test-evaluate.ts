@@ -20,7 +20,7 @@ const { levelFor, withLevel, headlineFor } = await import('../engines/evaluate/p
 const { postprocess, criterionFamilies, normalizeEvidence, evidenceProblem, doubleDeductions } = await import('../engines/evaluate/postprocess.js');
 const { workFacts, staleCells } = await import('../engines/evaluate/index.js');
 const { sqlAnswerFacts, sqlFactsBlock, ungroundedSqlClaims, schemaColumns } = await import('../engines/sql/facts.js');
-const { quoteMissing } = await import('../engines/evaluate/postprocess.js');
+const { quoteMissing, relocateQuote } = await import('../engines/evaluate/postprocess.js');
 const { renderBundle } = await import('../engines/evaluate/render.js');
 const { AiError, mapApiError } = await import('../lib/ai.js');
 const Anthropic = (await import('@anthropic-ai/sdk')).default;
@@ -291,6 +291,38 @@ CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER, order_da
       rubric: RUBRIC, index: idx, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0,
     });
     check('made-up quote: citation kept without the quote, criterion low, flagged', mq.criteria[0].evidence.length === 1 && !mq.criteria[0].evidence[0].quote && mq.criteria[0].confidence === 'low' && mq.flags.some((f) => f.type === 'ungrounded_claim'));
+
+    // Round 9: the live Data Toolkit case (Riya): the quote is on cell 17 line 5, the AI cited 17:1.
+    const nbIdx = {
+      ...INDEX,
+      files: { ...INDEX.files, 'cell 9': 3, 'cell 17': 5 },
+      lines: {
+        'cell 9': '=== cell 9 (markdown) ===\n1| 9. Static vs interactive plots\n2| \n3| Ans.-- Matplotlib draws static charts; Plotly charts can be zoomed and hovered.',
+        'cell 17': '=== cell 17 (markdown) ===\n1| 17. Explain the difference between apply() and map() in Pandas\n2| \n3| Ans.-- map() → works on Series\n4| \n5| apply() → works on DataFrame rows/columns',
+      },
+    };
+    const theory = (evidence: { file: string; line_start: number; quote: string }[]) =>
+      postprocess({
+        ai: ai({ criteria: [{ criterion_id: 'c1', marks: 2.5, max_marks: 4, reason: 'Q17 says apply() only works on DataFrames.', evidence, confidence: 'high' }, { criterion_id: 'c2', marks: 2, max_marks: 2, reason: 'Clear.', evidence: [{ file: 'cell 9', line_start: 3 }], confidence: 'high' }] }),
+        rubric: RUBRIC, index: nbIdx, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0,
+      });
+    // (a) right text, wrong line, with a typed "->" for the arrow: no flag, moved to line 5, quote kept.
+    const ra = theory([{ file: 'cell 17', line_start: 1, quote: 'apply() -> works on DataFrame rows/columns' }]);
+    check('R9 (a) right text, wrong line in the same cell → no flag, location fixed to cell 17:5, quote kept',
+      !ra.flags.some((f) => f.type === 'ungrounded_claim') && ra.criteria[0].evidence[0].file === 'cell 17' && ra.criteria[0].evidence[0].line_start === 5 && !!ra.criteria[0].evidence[0].quote && ra.criteria[0].confidence !== 'low',
+      JSON.stringify({ ev: ra.criteria[0].evidence, flags: ra.flags }));
+    // (b) right text, other cell: moved there, no flag.
+    const rb = theory([{ file: 'cell 9', line_start: 1, quote: 'map() → works on Series' }]);
+    check('R9 (b) right text in another cell → moved to cell 17:3, no flag',
+      !rb.flags.some((f) => f.type === 'ungrounded_claim') && rb.criteria[0].evidence[0].file === 'cell 17' && rb.criteria[0].evidence[0].line_start === 3,
+      JSON.stringify({ ev: rb.criteria[0].evidence, flags: rb.flags }));
+    // (c) text nowhere: the safety net stays.
+    const rc = theory([{ file: 'cell 17', line_start: 1, quote: 'apply() is vectorised and faster than map()' }]);
+    check('R9 (c) text nowhere in the submission → still "AI claim not in the submission", criterion low, quote dropped',
+      rc.flags.some((f) => f.type === 'ungrounded_claim' && /AI claim not in the submission/.test(f.detail)) && rc.criteria[0].confidence === 'low' && !rc.criteria[0].evidence[0].quote,
+      JSON.stringify(rc.flags));
+    check('R9 a quote split by "…" must have every piece in the same cell',
+      !relocateQuote({ file: 'cell 9', line_start: 1, quote: 'map() → works on Series … Plotly charts can be zoomed' }, nbIdx));
   }
   const secretsRubric = [{ id: 's', name: 'No committed secrets', description: 'No API keys or passwords in the code.', category: 'code_quality', max_marks: 2 }];
   const secretsPp = postprocess({

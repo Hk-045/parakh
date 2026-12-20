@@ -33,6 +33,20 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
   const canRaise = (cid: string | null) => r.concerns_open && !r.concerns.some((c) => c.criterion_id === cid && c.status !== 'resolved')
   const hiddenUntil = r.answers_hidden_until && Date.now() < Date.parse(r.answers_hidden_until) ? r.answers_hidden_until : null
   const crossKpi = r.checks_title === 'Dashboard numbers checked'
+  // Round 6 §4: the top answers three questions from data already here: the score, the biggest gap (the
+  // existing headline of the criterion with the lowest share of its marks) and how the code checks went.
+  const pct = r.max_total > 0 ? Math.round((r.total_after_penalty / r.max_total) * 100) : null
+  const gap = r.off_topic
+    ? undefined
+    : [...r.criteria].filter((c) => c.max_marks > 0 && c.marks < c.max_marks && c.reason).sort((a, b) => a.marks / a.max_marks - b.marks / b.max_marks)[0]
+  const gapHead = gap
+    ? (({ head, rest }) => wholeHeadline(head, rest).head)(reasonHeadline(noDeadlineLine(gap.reason!), false, gap.lost_because && noDeadlineLine(gap.lost_because)))
+    : null
+  const checkCount = r.sql
+    ? { passed: r.sql.matched, attention: r.sql.total - r.sql.matched }
+    : r.checks && r.checks.length > 0
+      ? { passed: r.checks.filter((c) => c.status === 'pass').length, attention: r.checks.filter((c) => c.status !== 'pass').length }
+      : null
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
       {/* Round 5 P2-16: off-topic work says so first, before any score or praise. */}
@@ -51,9 +65,12 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
       )}
       {/* Score */}
       <section className="flex flex-wrap items-center gap-4 rounded-xl border bg-card px-5 py-5 sm:gap-6 sm:px-6" aria-label="Your score">
-        <div className="flex items-baseline gap-1">
-          <span className="text-[44px] leading-none font-semibold tracking-tight tabular-nums sm:text-[48px]">{fmt(r.total_after_penalty)}</span>
-          <span className="text-xl text-muted-foreground tabular-nums">/ {fmt(r.max_total)}</span>
+        <div className="flex flex-col gap-1">
+          <div className="flex items-baseline gap-1">
+            <span className="text-[44px] leading-none font-semibold tracking-tight tabular-nums sm:text-[48px]">{fmt(r.total_after_penalty)}</span>
+            <span className="text-xl text-muted-foreground tabular-nums">/ {fmt(r.max_total)}</span>
+          </div>
+          {pct !== null && <span className="text-[13px] font-medium text-muted-foreground tabular-nums">{pct}%</span>}
         </div>
         <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -67,11 +84,25 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
             {late ? <StatusBadge status="late" label={`Late · −${r.penalty_pct}% penalty`} /> : <StatusBadge label="On time · no penalty" tone="neutral" />}
           </div>
           <span className="text-[13px] text-muted-foreground">
-            {r.reviewed ? 'Reviewed and released' : 'Released'}
-            {by ? ` by ${by}` : ''} on {day(r.released_at)}.
-            {r.rereleased_at && ` Updated by your faculty on ${formatIst(r.rereleased_at)}.`}
-            {r.cohort_average !== null && ` Cohort average: ${fmt(r.cohort_average)}`}
+            {r.reviewed && by ? `Reviewed by ${by} · Released ${day(r.released_at)}` : `Released${by ? ` by ${by}` : ''} ${day(r.released_at)}`}
+            {r.rereleased_at && ` · Updated by your faculty on ${formatIst(r.rereleased_at)}`}
+            {r.cohort_average !== null && <span className="tabular-nums"> · Cohort average {fmt(r.cohort_average)}</span>}
           </span>
+          {(gapHead || checkCount) && (
+            <div className="mt-1 flex flex-col gap-1.5">
+              {gapHead && gap && (
+                <p className="text-sm">
+                  <span className="font-semibold">Biggest gap:</span> {gap.name} — {gapHead}
+                </p>
+              )}
+              {checkCount && (
+                <div className="flex flex-wrap gap-1.5">
+                  {checkCount.passed > 0 && <VerifyChip kind="passed" label={`${checkCount.passed} ${checkCount.passed === 1 ? 'check' : 'checks'} passed`} className="tabular-nums" />}
+                  {checkCount.attention > 0 && <VerifyChip kind="warning" label={`${checkCount.attention} need attention`} className="tabular-nums" />}
+                </div>
+              )}
+            </div>
+          )}
           {late && (
             <span className="text-[13px] text-muted-foreground tabular-nums">
               {fmt(r.total)} marks − {fmt(r.penalty_applied)} late penalty ({r.penalty_pct}%) = {fmt(r.total_after_penalty)}
@@ -119,9 +150,8 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
               )}
               {c.reason &&
                 (!c.adjusted ? (
-                  <p className="leading-relaxed text-[#34403A]">
-                    <BoldFirst text={noDeadlineLine(c.reason)} full={c.marks >= c.max_marks} lost={c.lost_because && noDeadlineLine(c.lost_because)} />
-                  </p>
+                  // Round 6 §4: the headline stays in view; the full reason and the evidence are one click away.
+                  <HeadlineAndDetail text={noDeadlineLine(c.reason)} full={c.marks >= c.max_marks} lost={c.lost_because && noDeadlineLine(c.lost_because)} evidence={c.evidence} />
                 ) : c.marks === 0 && !c.faculty_note ? (
                   // Round 5 P1-11: set to 0 with no note: the AI's first reading (which may name credit) stays folded.
                   <details className="group text-[#34403A]">
@@ -138,7 +168,7 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
                     </p>
                   </div>
                 ))}
-              {c.evidence.length > 0 && <EvidenceLine evidence={c.evidence} />}
+              {c.evidence.length > 0 && (c.adjusted || !c.reason) && <EvidenceLine evidence={c.evidence} />}
               <ConcernSlot
                 concern={latest(c.criterion_id)}
                 canRaise={canRaise(c.criterion_id)}
@@ -431,6 +461,39 @@ function ConcernForm({ submissionId, criterionId, name, r, onDone }: { submissio
 }
 
 /** The first sentence of a reason in bold, the rest as normal text. */
+/**
+ * Round 6 §4: a headline cut inside brackets ("… not just 2024 (e.g.") takes the text up to the closing bracket
+ * and the end of that sentence, so the line in view always reads whole. Display only.
+ */
+function wholeHeadline(head: string, rest: string): { head: string; rest: string } {
+  const open = (head.match(/\(/g) ?? []).length - (head.match(/\)/g) ?? []).length
+  if (open <= 0 || !rest) return { head, rest }
+  const m = rest.match(/^[^)]*\)[^.!?]*[.!?]?/)
+  if (!m) return { head, rest }
+  return { head: `${head} ${m[0]}`.trim(), rest: rest.slice(m[0].length).trim() }
+}
+
+function HeadlineAndDetail({ text, full, lost, evidence }: { text: string; full: boolean; lost?: string | null; evidence: ResultEvidence[] }) {
+  const { head, rest } = (({ head, rest }) => wholeHeadline(head, rest))(reasonHeadline(text, full, lost))
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="leading-relaxed font-semibold text-foreground">{head}</p>
+      {(rest || evidence.length > 0) && (
+        <details className="group">
+          <summary className="w-fit cursor-pointer rounded text-[13px] font-medium text-link hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            <span className="group-open:hidden">View evidence</span>
+            <span className="hidden group-open:inline">Hide evidence</span>
+          </summary>
+          <div className="mt-1.5 flex flex-col gap-1.5">
+            {rest && <p className="leading-relaxed text-[#34403A]">{rest}</p>}
+            {evidence.length > 0 && <EvidenceLine evidence={evidence} />}
+          </div>
+        </details>
+      )}
+    </div>
+  )
+}
+
 function BoldFirst({ text, full, lost }: { text: string; full: boolean; lost?: string | null }) {
   const { head, rest } = reasonHeadline(text, full, lost)
   // When the headline was taken from later in the reason, the full reason follows it.

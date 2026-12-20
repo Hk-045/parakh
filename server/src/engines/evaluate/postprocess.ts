@@ -552,7 +552,8 @@ export function postprocess(input: PostprocessInput): StoredResult {
       flags.push({ type: 'ungrounded_claim', detail: `AI claim not in the submission: "${r.name}": ${ungrounded.join('; ')}.`.slice(0, 500), source: 'code' });
     }
     if (removed.length) {
-      notes.push(`${removed.length} evidence ${removed.length === 1 ? 'item' : 'items'} removed (${removed.join('; ')})`);
+      // Round 6 P0: internal bookkeeping, for the server log only (faculty saw "check … does not exist").
+      console.info(`[postprocess] "${r.name}": ${removed.length} evidence ${removed.length === 1 ? 'item' : 'items'} removed (${removed.join('; ')})`);
       confidence = 'low';
     }
     if (kept.length === 0 && confidence !== 'low') {

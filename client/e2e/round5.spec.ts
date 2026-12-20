@@ -59,6 +59,8 @@ test('Empty queue clears the panel; scheduled release shows "results open on" to
     await page.getByRole('button', { name: /^Release and next/ }).click()
     await page.getByRole('button', { name: 'Release after the deadline' }).click()
     await expect(page.getByText(/^Release scheduled for /).first()).toBeVisible({ timeout: 15_000 })
+    // Round 6 P3: the panel line shows at once, no reload.
+    await expect(page.getByText(/Release scheduled for .* IST\. Saved changes go out with it\./)).toBeVisible({ timeout: 15_000 })
     await page.close()
 
     const sp = await browser.newPage()

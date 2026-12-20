@@ -838,7 +838,10 @@ function ReasonBlock({ ai, max }: { ai: AiCriterion; max: number }) {
         <div className="mt-1 flex flex-col gap-1">
           {rest && <p>{rest}</p>}
           {ai.ai_reason && <p className="text-meta">AI's own reading ({fmt(ai.ai_marks ?? 0)} / {fmt(max)}): {ai.ai_reason}</p>}
-          {ai.notes.length > 0 && <p className="text-meta">Checked by code: {ai.notes.join('; ')}</p>}
+          {/* Round 6 P0: "N evidence items removed" is internal (older results still carry it); not shown. */}
+          {ai.notes.filter((n) => !/^\d+ evidence items? removed/.test(n)).length > 0 && (
+            <p className="text-meta">Checked by code: {ai.notes.filter((n) => !/^\d+ evidence items? removed/.test(n)).join('; ')}</p>
+          )}
           <button type="button" onClick={() => setOpen(false)} className="self-start text-[12px] text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
             Show less
           </button>

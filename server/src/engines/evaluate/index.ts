@@ -381,6 +381,8 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
 
   if (excelCheck) rendered.index.checks = excelCheck.checks.map((c) => c.label);
   if (staticCheck) rendered.index.checks = staticCheck.checks.map((c) => c.label);
+  // Round 6 P0: the cleaning fact is a code check too, so evidence citing it is valid (it was removed as "does not exist").
+  if (cleaning) rendered.index.checks = [...(rendered.index.checks ?? []), 'Data cleaning', 'Data cleaning (code)'];
   // What each SQL answer contains (tables, joins, WHERE, GROUP BY), so reasons describe only what is there (audit P0-4).
   const tables = s.type === 'sql' ? schemaTables(a.sql_schema ?? '') : [];
   const answerFacts = s.type === 'sql'

@@ -523,7 +523,8 @@ function SubmissionReview({ id, onPrev, onNext, onSaved }: { id: string; onPrev:
         await Promise.all([
           qc.invalidateQueries({ queryKey: ['review', 'queue'] }),
           qc.invalidateQueries({ queryKey: ['faculty', 'assignments'] }),
-          next ? Promise.resolve() : review.refetch(),
+          // Round 6 P3: a scheduled release refreshes this panel too, so "Release scheduled for …" shows at once.
+          next && out.status !== 'scheduled' ? Promise.resolve() : review.refetch(),
         ])
         onSaved(next)
       } catch (e) {

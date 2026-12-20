@@ -11,9 +11,9 @@ import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
 import { PageSkeleton } from '@/components/LoadingSkeleton'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import StableInput from '@/components/StableInput'
+import StableTextarea, { flushStableTextareas } from '@/components/StableTextarea'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import QuickChecks from './submit/QuickChecks'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import FilePicker from './submit/FilePicker'
@@ -387,7 +387,14 @@ function SubmitPanel({
   // Final audit P2: after the deadline, replacing an on-time submission with a late one needs a clear yes.
   const onTime = a.submissions.find((x) => x.is_latest && !x.is_late)
   const [confirmLate, setConfirmLate] = useState(false)
-  function submit() {
+  // Round 6 P0: hand the last keystrokes of every box up first, then run the submit of the render that has them.
+  const submitNow = useRef<() => void>(() => undefined)
+  async function submit() {
+    if (submitting) return
+    await flushStableTextareas()
+    submitNow.current()
+  }
+  submitNow.current = () => {
     if (submitting) return
     if (past && penalty.pct > 0 && onTime && !a.resubmit_request) {
       setConfirmLate(true)
@@ -482,20 +489,15 @@ function SubmitPanel({
             <div className="flex flex-col gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="gh-url">GitHub repository link</Label>
-                <Input
-                  id="gh-url"
-                  inputMode="url"
-                  placeholder="https://github.com/your-name/your-project"
-                  value={githubUrl}
-                  onChange={(e) => setGithubUrl(e.target.value)}
-                />
+                {/* Round 6 P0: uncontrolled, so a re-render (quick checks) can never drop a typed character. */}
+                <StableInput id="gh-url" inputMode="url" placeholder="https://github.com/your-name/your-project" value={githubUrl} onValue={setGithubUrl} />
                 <p className="text-meta">The repo must be public. We evaluate the latest commit at the time you submit.</p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="gh-deployed">
                   Deployed link <span className="font-normal text-muted-foreground">(optional)</span>
                 </Label>
-                <Input id="gh-deployed" inputMode="url" placeholder="https://your-app.example.com" value={deployedUrl} onChange={(e) => setDeployedUrl(e.target.value)} />
+                <StableInput id="gh-deployed" inputMode="url" placeholder="https://your-app.example.com" value={deployedUrl} onValue={setDeployedUrl} />
                 <p className="text-meta">Checked after you submit: we confirm it responds. Only public http(s) links are opened.</p>
               </div>
               {genai && <SamplePairs pairs={pairs} onChange={setPairs} disabled={submitting} />}
@@ -518,7 +520,7 @@ function SubmitPanel({
                   })()}
                 </span>
               </Label>
-              <Textarea id="insights" rows={4} value={insights} onChange={(e) => setInsights(e.target.value)} placeholder="What does the dashboard show? Three findings backed by numbers." />
+              <StableTextarea id="insights" rows={4} value={insights} onValue={setInsights} placeholder="What does the dashboard show? Three findings backed by numbers." />
             </div>
           )}
           {type === 'code' && (
@@ -526,7 +528,7 @@ function SubmitPanel({
               <Label htmlFor="pasted">
                 Or paste your code <span className="font-normal text-muted-foreground">(optional)</span>
               </Label>
-              <Textarea id="pasted" rows={5} value={pasted} onChange={(e) => setPasted(e.target.value)} spellCheck={false} className="font-mono text-[13px]" />
+              <StableTextarea id="pasted" rows={5} value={pasted} onValue={setPasted} spellCheck={false} className="font-mono text-[13px]" />
             </div>
           )}
 
@@ -607,8 +609,9 @@ const emptyPair = (): PairDraft => ({ input: '', output: '', image: null })
 const SAMPLE_PAIRS = 3
 const threePairs = () => Array.from({ length: SAMPLE_PAIRS }, emptyPair)
 
-function SamplePairs({ pairs, onChange, disabled }: { pairs: PairDraft[]; onChange: (p: PairDraft[]) => void; disabled: boolean }) {
-  const set = (i: number, patch: Partial<PairDraft>) => onChange(pairs.map((p, k) => (k === i ? { ...p, ...patch } : p)))
+function SamplePairs({ pairs, onChange, disabled }: { pairs: PairDraft[]; onChange: React.Dispatch<React.SetStateAction<PairDraft[]>>; disabled: boolean }) {
+  // Functional update: two boxes flushed in the same tick (submit) must not overwrite each other.
+  const set = (i: number, patch: Partial<PairDraft>) => onChange((prev) => prev.map((p, k) => (k === i ? { ...p, ...patch } : p)))
   return (
     <fieldset className="flex flex-col gap-3">
       <legend className="mb-1 text-sm font-medium">Sample inputs and outputs</legend>
@@ -626,11 +629,11 @@ function SamplePairs({ pairs, onChange, disabled }: { pairs: PairDraft[]; onChan
           <Label htmlFor={`pair-in-${i}`} className="text-[13px]">
             Input
           </Label>
-          <Textarea id={`pair-in-${i}`} rows={2} value={p.input} onChange={(e) => set(i, { input: e.target.value })} placeholder="What you asked the app" disabled={disabled} />
+          <StableTextarea id={`pair-in-${i}`} rows={2} value={p.input} onValue={(v) => set(i, { input: v })} placeholder="What you asked the app" disabled={disabled} />
           <Label htmlFor={`pair-out-${i}`} className="text-[13px]">
             Output
           </Label>
-          <Textarea id={`pair-out-${i}`} rows={2} value={p.output} onChange={(e) => set(i, { output: e.target.value })} placeholder="What the app answered" disabled={disabled} />
+          <StableTextarea id={`pair-out-${i}`} rows={2} value={p.output} onValue={(v) => set(i, { output: v })} placeholder="What the app answered" disabled={disabled} />
           <div className="flex flex-wrap items-center gap-2">
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium text-primary">
               <ImageIcon className="size-4" />

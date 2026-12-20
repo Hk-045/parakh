@@ -6,6 +6,7 @@ import StatusBadge from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import StableInput from '@/components/StableInput'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -84,7 +85,7 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
         <div className="flex flex-col gap-3 px-5 pb-4">
           <div className="space-y-1.5">
             <Label htmlFor="d-title">Title</Label>
-            <Input id="d-title" value={doc.title} onChange={(e) => onChange({ title: e.target.value })} className="font-medium" />
+            <StableInput id="d-title" value={doc.title} onValue={(v) => onChange({ title: v })} className="font-medium" />
           </div>
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1.5">

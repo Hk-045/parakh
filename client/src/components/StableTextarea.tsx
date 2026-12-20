@@ -4,6 +4,13 @@ import { Textarea } from '@/components/ui/textarea'
 /** Every mounted box's flush, so an action (save, release) can collect the last keystrokes first (round 3 P1-3a). */
 const mounted = new Set<() => void>()
 /** Hands every box's pending text to its owner now, then waits a tick so React has rendered it. */
+/** Lets another uncontrolled box (StableInput) join the same flush (round 6 P0). */
+export function registerStableFlush(f: () => void) {
+  mounted.add(f)
+  return () => {
+    mounted.delete(f)
+  }
+}
 export async function flushStableTextareas() {
   mounted.forEach((f) => f())
   await new Promise((r) => setTimeout(r, 0))

@@ -99,6 +99,19 @@ export default function ReviewWorkspace() {
     })
   }, [queue.data, statusFilter, confFilter])
 
+  // Round 7: a deep link (a concern, a list) to a submission the default "To review" filter hides — already
+  // reviewed, scheduled or released — opens with a filter that shows it. Once, on load; filter changes after that are the faculty's.
+  const deepLinkDone = useRef(false)
+  useEffect(() => {
+    if (deepLinkDone.current || !queue.data) return
+    deepLinkDone.current = true
+    const id = params.get('s')
+    const it = id ? queue.data.items.find((r) => r.id === id) : undefined
+    if (!it || statusFilter !== 'to_review' || (TO_REVIEW.includes(it.status) && !it.release_at)) return
+    setStatusFilter(it.status === 'released' || it.status === 'reviewed' || it.release_at ? 'reviewed' : 'all')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queue.data])
+
   const selected = params.get('s') ?? items[0]?.id ?? queue.data?.items[0]?.id ?? null
   const select = useCallback(
     (id: string | null) => {

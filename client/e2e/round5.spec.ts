@@ -65,10 +65,16 @@ test('Empty queue clears the panel; scheduled release shows "results open on" to
 
     const sp = await browser.newPage()
     await student3Login(sp)
+    // Round 7 #2: student home shows it under "Results scheduled", apart from "With faculty".
+    await expect(sp.getByText('Results scheduled').first()).toBeVisible({ timeout: 30_000 })
+    await expect(sp.getByText('With faculty').first()).toBeVisible()
     await sp.goto(`/student/submissions/${fx.submission}`)
     await expect(sp.getByText(/Reviewed · results open on \d{1,2} \w{3}, \d{2}:\d{2} IST/).first()).toBeVisible({ timeout: 30_000 })
     await expect(sp.getByText('Your faculty is reviewing it')).toHaveCount(0)
     await expect(sp.getByText(/Results open on \d{1,2} \w{3}, \d{2}:\d{2} IST/).first()).toBeVisible()
+    // Round 7: the last step is a date (calendar), not "In progress".
+    await expect(sp.getByText(/Scheduled · opens \d{1,2} \w{3}, \d{2}:\d{2} IST/).first()).toBeVisible()
+    await expect(sp.getByText('In progress')).toHaveCount(0)
     await sp.close()
   } finally {
     fixture('drop', fx.assignment)
@@ -88,6 +94,9 @@ test('Re-release: faculty line keeps "Released" and adds "Updated"; the student 
 
     await page.goto(`/faculty/review/${fx.assignment}?s=${fx.submission}`)
     await expect(page.getByText(/^Released /).first()).toBeVisible({ timeout: 30_000 })
+    // Round 7 #4: a deep link to a released submission opens with a filter that shows it (not an empty queue).
+    await expect(page.getByLabel('Status')).toHaveValue('reviewed')
+    await expect(page.getByText('No submissions match these filters.')).toHaveCount(0)
     await page.getByRole('button', { name: 'Edit marks' }).click()
     await mark.fill(String(fx.first_max))
     await page.getByRole('button', { name: 'Save changes' }).click()

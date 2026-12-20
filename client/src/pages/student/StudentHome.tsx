@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
 import { api } from "@/lib/api";
 import { cohortList } from "@/lib/greeting";
-import { calendarDays } from "@/lib/deadline";
+import { calendarDays, formatIst } from "@/lib/deadline";
 import { TYPE_LABEL } from "@/lib/assignments";
 import {
   LIVE,
@@ -138,6 +138,9 @@ export default function StudentHome() {
     .sort((x, y) =>
       y.latest!.submitted_at.localeCompare(x.latest!.submitted_at),
     )[0];
+  const scheduled = assignments
+    .filter((a) => a.latest && WAITING.includes(a.latest.status) && a.latest.release_at)
+    .sort((x, y) => x.latest!.release_at!.localeCompare(y.latest!.release_at!))
   const myCohorts = cohorts.filter((c) =>
     assignments.some((a) => a.cohorts.some((x) => x.id === c.id)),
   );
@@ -159,11 +162,20 @@ export default function StudentHome() {
             value={dueCount}
             to="?show=due"
           />
+          {/* Round 7: a reviewed result waiting for its release date is not "with faculty" any more. */}
           <StatCard
-            label="Waiting for review"
-            value={stats.waiting_for_review}
+            label="With faculty"
+            value={stats.waiting_for_review - scheduled.length}
             to="?show=waiting"
           />
+          {scheduled.length > 0 && (
+            <StatCard
+              label="Results scheduled"
+              value={scheduled.length}
+              hint={`Opens ${formatIst(scheduled[0].latest!.release_at!)}`}
+              to="?show=waiting"
+            />
+          )}
           {stats.results_released > 0 && (
             <StatCard label="Results released" value={stats.results_released} to="/student/results" action="See results" />
           )}

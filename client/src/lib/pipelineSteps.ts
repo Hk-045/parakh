@@ -18,6 +18,8 @@ export interface Step {
   detail?: string
   /** Extra lines (ingest findings) */
   items?: string[]
+  /** Round 7: the release is scheduled (a date, not work in progress) */
+  scheduled?: boolean
 }
 
 export interface Pipeline {
@@ -162,7 +164,7 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
     scheduled
       ? { key: 'review', label: 'Faculty review', done: true, started: true, detail: `Reviewed · results open on ${formatIst(releaseAt!)}`, hint: '' }
       : { key: 'review', label: 'Faculty review', done: released, started: status === 'under_review' || status === 'ai_draft_ready' || status === 'reviewed', hint: 'Your faculty checks it and may adjust marks', runningText: 'Your faculty is reviewing it' },
-    { key: 'released', label: 'Released to you', done: released, started: released, hint: scheduled ? `Results open on ${formatIst(releaseAt!)}` : 'Marks, feedback and next steps appear here', ...(scheduled ? { runningText: `Results open on ${formatIst(releaseAt!)}` } : {}) },
+    { key: 'released', label: 'Released to you', done: released, started: released, hint: scheduled ? `Results open on ${formatIst(releaseAt!)}` : 'Marks, feedback and next steps appear here', ...(scheduled ? { runningText: `Scheduled · opens ${formatIst(releaseAt!)}` } : {}) },
   )
 
   // Everything before a done step is done too (e.g. after release), except optional steps that never ran.
@@ -193,7 +195,7 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
         items: d.items?.length ? d.items : undefined,
       }
     if (waiting) return { key: d.key, label: d.label, state: 'waiting', detail: 'Waiting for AI evaluation' }
-    return { key: d.key, label: d.label, state: 'running', at: d.at, detail: d.runningText ?? d.hint, items: d.items?.length ? d.items : undefined }
+    return { key: d.key, label: d.label, state: 'running', at: d.at, detail: d.runningText ?? d.hint, items: d.items?.length ? d.items : undefined, ...(scheduled && d.key === 'released' ? { scheduled: true } : {}) }
   })
   return {
     steps,

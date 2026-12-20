@@ -147,6 +147,9 @@ export interface AssignmentListItem {
   drafts_ready?: number
   /** Flagged, low confidence or manual review, among to_review */
   needs_attention?: number
+  /** Round 7: reviewed and scheduled to release (not in to_review), and the earliest release time */
+  scheduled?: number
+  scheduled_at?: string | null
 }
 
 export interface TemplateSummary {

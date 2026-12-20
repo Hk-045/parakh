@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ClipboardList, Plus } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
 import { api } from '@/lib/api'
+import { formatIst } from '@/lib/deadline'
 import type { AssignmentListItem } from '@/lib/assignments'
 import PageHeader from '@/components/PageHeader'
 import CohortTable from '@/components/CohortTable'
@@ -78,6 +79,12 @@ function ToReview({ rows }: { rows: AssignmentListItem[] }) {
   const count = waiting.reduce((n, a) => n + (a.to_review ?? 0), 0)
   const attention = waiting.reduce((n, a) => n + (a.needs_attention ?? 0), 0)
   const first = waiting[0]
+  // Round 7: reviewed work scheduled to release is done for now; said on its own line, not counted above.
+  const scheduled = rows.filter((a) => a.status === 'published').reduce((n, a) => n + (a.scheduled ?? 0), 0)
+  const scheduledAt = rows
+    .map((a) => a.scheduled_at)
+    .filter((x): x is string => !!x)
+    .sort()[0]
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -90,6 +97,11 @@ function ToReview({ rows }: { rows: AssignmentListItem[] }) {
                 ? `${attention ? `${attention} need a closer look · ` : ''}${waiting.length} ${waiting.length === 1 ? 'assignment' : 'assignments'}`
                 : 'Nothing is waiting for you'}
             </span>
+            {scheduled > 0 && scheduledAt && (
+              <span className="text-meta tabular-nums">
+                {scheduled} scheduled to release {formatIst(scheduledAt)}
+              </span>
+            )}
           </div>
           {first && (
             <Button asChild size="lg" className="h-11 px-6 text-[15px]">

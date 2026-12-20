@@ -254,15 +254,24 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
               where ac.assignment_id = a.id)::int as students,
             (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest)::int as submitted,
             -- Review work in my cohorts: waiting for a person, AI drafts ready, and how many of those are flagged or low confidence.
+            -- Round 7: a review already done and scheduled to release (release_at set) is not waiting for anyone.
             (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
-                and s.status in ('ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review'))::int as to_review,
+                and s.status in ('ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review')
+                and not exists (select 1 from public.evaluations se where se.submission_id = s.id and se.release_at is not null and se.released_at is null))::int as to_review,
             (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
-                and s.status = 'ai_draft_ready')::int as drafts_ready,
+                and s.status = 'ai_draft_ready' and not exists (select 1 from public.evaluations se where se.submission_id = s.id and se.release_at is not null and se.released_at is null))::int as drafts_ready,
             (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
-                and s.status in ('needs_manual_review', 'manual_review'))::int as manual_review,
+                and s.status in ('needs_manual_review', 'manual_review') and not exists (select 1 from public.evaluations se where se.submission_id = s.id and se.release_at is not null and se.released_at is null))::int as manual_review,
+            (select count(*) from public.submissions s join public.evaluations e on e.submission_id = s.id
+              where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
+                and e.release_at is not null and e.released_at is null)::int as scheduled,
+            (select min(e.release_at) from public.submissions s join public.evaluations e on e.submission_id = s.id
+              where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
+                and e.release_at is not null and e.released_at is null) as scheduled_at,
             (select count(*) from public.submissions s left join public.evaluations e on e.submission_id = s.id
               where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
                 and s.status in ('ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review')
+                and e.release_at is null
                 and (e.confidence = 'low' or jsonb_path_exists(coalesce(e.flags, '[]'::jsonb), '$[*] ? (@.type != "partial_match")') or s.status in ('needs_manual_review', 'manual_review')))::int as needs_attention
        from public.assignments a
       where (a.created_by = $1

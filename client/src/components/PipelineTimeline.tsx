@@ -1,4 +1,4 @@
-import { Check, Clock3, Loader2, Minus, TriangleAlert } from 'lucide-react'
+import { CalendarClock, Check, Clock3, Loader2, Minus, TriangleAlert } from 'lucide-react'
 import { clock, type Step } from '@/lib/pipeline'
 import { cn } from '@/lib/utils'
 
@@ -12,19 +12,19 @@ export default function PipelineTimeline({ steps, mini = false }: { steps: Step[
         return (
           <li key={s.key} className={cn('flex', mini ? 'gap-2.5' : 'gap-4')} aria-current={s.state === 'running' || s.state === 'waiting' ? 'step' : undefined}>
             <div className="flex flex-col items-center pt-0.5">
-              <Dot state={s.state} mini={mini} />
+              {s.scheduled ? <ScheduledDot mini={mini} /> : <Dot state={s.state} mini={mini} />}
               {!last && <span className={cn('w-0.5 flex-1', mini ? 'min-h-3' : 'min-h-7', s.state === 'done' ? 'bg-verified' : 'bg-border')} />}
             </div>
             <div className={cn('min-w-0 flex-1', last ? '' : mini ? 'pb-2.5' : 'pb-4')}>
               <div className={cn('font-semibold', dim && 'text-[#475249]', s.state === 'stopped' && 'text-status-warning-fg')}>
                 {s.label}
-                {s.state === 'running' && !mini && <span className="ml-2 text-[12px] font-medium text-primary">In progress</span>}
-                <span className="sr-only"> ({STATE_TEXT[s.state]})</span>
+                {s.state === 'running' && !s.scheduled && !mini && <span className="ml-2 text-[12px] font-medium text-primary">In progress</span>}
+                <span className="sr-only"> ({s.scheduled ? 'scheduled' : STATE_TEXT[s.state]})</span>
               </div>
               {(s.detail || s.at) && !(mini && dim) && (
                 <div className={cn('text-[13px]', dim ? 'text-[#66726B]' : 'text-muted-foreground')}>
-                  {s.at && s.state !== 'upcoming' && !mini && <span className="tabular-nums">{clock(s.at)}</span>}
-                  {s.at && s.detail && s.state !== 'upcoming' && !mini && ' · '}
+                  {s.at && s.state !== 'upcoming' && !s.scheduled && !mini && <span className="tabular-nums">{clock(s.at)}</span>}
+                  {s.at && s.detail && s.state !== 'upcoming' && !s.scheduled && !mini && ' · '}
                   {s.detail}
                 </div>
               )}
@@ -42,6 +42,15 @@ export default function PipelineTimeline({ steps, mini = false }: { steps: Step[
         )
       })}
     </ol>
+  )
+}
+
+/** Round 7: a scheduled release is a date to wait for, not work in progress: a calendar, no spinner. */
+function ScheduledDot({ mini }: { mini: boolean }) {
+  return (
+    <span className={cn(mini ? 'size-5' : 'size-6', 'flex shrink-0 items-center justify-center rounded-full border-2 border-primary bg-card text-primary')}>
+      <CalendarClock className={mini ? 'size-3' : 'size-3.5'} aria-hidden />
+    </span>
   )
 }
 

@@ -42,9 +42,18 @@
     --color-status-warning-bg: #FEF3C7;
     --color-status-warning-fg: #92400E;
     --color-status-error-bg: #FEE2E2;
-    --color-status-error-fg: #991B1B;
+    --color-status-error-fg: #B91C1C;
     --color-status-neutral-bg: #EEF2EF;
     --color-status-neutral-fg: #34403A;
+    /* Round 6 tokens. One meaning each, everywhere: green = passed/verified, amber = needs review,
+       red = failed, grey = not run, violet = read by AI. The bright shades are for icons and bars only
+       (under 4.5:1 on white); badge text uses the -fg shades above (AA). */
+    --color-verified: #16A34A;
+    --color-warning-icon: #D97706;
+    --color-critical: #B91C1C;
+    --color-status-ai-bg: #F3F0FA;
+    --color-status-ai-fg: #5B3FA8;
+    --shadow-card: 0 1px 2px rgba(21, 37, 29, 0.05), 0 1px 1px rgba(21, 37, 29, 0.03);
 
     /* Dark sidebar */
     --color-sidebar: #163D30;
@@ -65,29 +74,29 @@
 :root {
     --radius: 8px;
 
-    --background: #F6F8F5;
-    --foreground: #17221D;
+    --background: #F7F8F5;
+    --foreground: #15251D;
     --card: #FFFFFF;
-    --card-foreground: #17221D;
+    --card-foreground: #15251D;
     --popover: #FFFFFF;
-    --popover-foreground: #17221D;
+    --popover-foreground: #15251D;
 
-    --primary: #163D30;
-    --primary-hover: #0F2C22;
+    --primary: #14532D;
+    --primary-hover: #0F3F22;
     --primary-foreground: #FFFFFF;
 
     --secondary: #EEF2EF;
-    --secondary-foreground: #17221D;
+    --secondary-foreground: #15251D;
     --muted: #EEF2EF;
     --muted-foreground: #56625B;
     /* shadcn "accent" = hover surface of menus and ghost buttons */
     --accent: #EEF2EF;
-    --accent-foreground: #17221D;
-    --destructive: #991B1B;
+    --accent-foreground: #15251D;
+    --destructive: #B91C1C;
 
     --border: #DCE5DD;
     --input: #DCE5DD;
-    --ring: #317A58;
+    --ring: #14532D;
 
     /* Charts: accent green first, no purple */
     --chart-1: #317A58;
@@ -95,6 +104,13 @@
     --chart-3: #8DB8A0;
     --chart-4: #D59A2B;
     --chart-5: #56625B;
+}
+
+/* Round 6: white cards (rounded-xl + border + bg-card) share one subtle shadow. */
+@layer components {
+  .rounded-xl.border.bg-card {
+    box-shadow: var(--shadow-card);
+  }
 }
 
 /* Secondary text: 13px */

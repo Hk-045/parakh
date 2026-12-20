@@ -350,6 +350,13 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
       ev.total_final = target.final.total_after_penalty;
       ev.penalty_applied = target.final.penalty_applied;
       ev.updated_at = resolved!.toISOString();
+      // Round 7: a concern that changed marks re-releases the result, with its own dated event (as review.ts does).
+      ev.rereleased_at = resolved!.toISOString();
+      ev.rereleased_by = target.faculty;
+      events.push({
+        submission_id: target.subId, stage: 'rereleased', message: 'Marks updated by faculty. Open your result to see the new marks and feedback.',
+        level: 'success', created_at: resolved!.toISOString(),
+      });
       overrides.push({
         evaluation_id: target.evalId, faculty_id: target.faculty, criterion_id: crit.criterion_id, ai_marks: crit.ai_marks, final_marks: after,
         ai_reason: crit.reason, faculty_note: c.reply, source: 'concern', concern_id: id, created_at: resolved!.toISOString(),
@@ -390,7 +397,7 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
     `id uuid, submission_id uuid, ai_result jsonb, final_result jsonb, total_ai numeric, total_final numeric, penalty_applied numeric, confidence text,
      badge text, flags jsonb, ingestion_report jsonb, model text, input_tokens int, output_tokens int, cache_read_tokens int, cache_write_tokens int,
      cost_usd numeric, seconds numeric, fallback_used boolean, created_at timestamptz, updated_at timestamptz, released_at timestamptz, released_by uuid,
-     review_version int, reviewed_at timestamptz, reviewed_by uuid, concerns_close_at timestamptz`);
+     review_version int, reviewed_at timestamptz, reviewed_by uuid, concerns_close_at timestamptz, rereleased_at timestamptz, rereleased_by uuid`);
   await insert('evaluation_events', events.sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))),
     `submission_id uuid, stage text, message text, level text, created_at timestamptz`);
   await insert('concerns', concerns,

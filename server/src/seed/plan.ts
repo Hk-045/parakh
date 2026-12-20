@@ -167,9 +167,9 @@ export const CONCERNS: ConcernStory[] = [
   {
     student: 'Ishita Verma', assignment: 'dash', criterion: 'Choice of visuals', outcome: 'changed', change: 0.5, raisedDaysAgo: 2.5, resolvedDaysAgo: 2,
     message:
-      'The product bar chart already compares the products, so the pie is only there to show each product\'s share of revenue. ' +
-      'I kept all 12 products in it so no product is hidden.',
-    reply: 'Fair point: the bar chart covers the comparison, so the pie only adds the share view. I have raised Choice of visuals by half a mark. Twelve slices are still hard to read: group the small ones as "Other" next time.',
+      'The monthly line chart on page 1 already shows the trend, so the "Revenue share by month" pie is only there to show each month\'s share of the year. ' +
+      'I kept all 12 months in it so no month is hidden.',
+    reply: 'Fair point: the line chart covers the monthly trend, so the monthly revenue share pie only adds the share view. I have raised Choice of visuals by half a mark. Twelve month slices are still hard to compare: show the share as quarters, or as a bar chart, next time.',
   },
   {
     student: 'Dev Malhotra', assignment: 'excel', criterion: 'Charts and layout', outcome: 'kept', raisedDaysAgo: 43, resolvedDaysAgo: 42,

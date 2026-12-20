@@ -57,7 +57,7 @@ export default function SubmissionReceiptPage() {
   const s = q.data
   const status = live.data?.status ?? s.status
   const reason = live.data?.manual_review_reason ?? s.manual_review_reason
-  const pipeline = buildPipeline(s.type, status, live.data?.events ?? [])
+  const pipeline = buildPipeline(s.type, status, live.data?.events ?? [], live.data?.release_at)
   const meta = [s.cohort_name, TYPE_LABEL[s.type], `${s.total_marks} marks`].filter(Boolean).join(' · ')
   const showTimeline = params.get('view') === 'timeline'
   // Off-topic warning (the server adds it only before the deadline): no marks, just a nudge to check the link or file.
@@ -96,7 +96,9 @@ export default function SubmissionReceiptPage() {
       {s.is_latest && status !== 'released' && status !== 'needs_manual_review' && (
         // By stage: while code and the AI check the work, then once the AI draft is with the faculty.
         <p className="mb-3 text-[15px] font-medium" aria-live="polite">
-          {pipeline.phase === 'review'
+          {pipeline.releaseAt
+            ? `Reviewed · results open on ${formatWhen(pipeline.releaseAt)}. You'll get a notification then.`
+            : pipeline.phase === 'review'
             ? `Your work is with ${s.faculty_name ?? 'your faculty'}. You'll get a notification when marks are released.`
             : pipeline.phase === 'waiting'
               ? "We've read your work. The AI check starts soon; you can leave this page."
@@ -141,7 +143,7 @@ export default function SubmissionReceiptPage() {
               </div>
             </section>
           )}
-          <StepsCard pipeline={pipeline} isLatest={s.is_latest} loading={!live.data && !live.error} error={live.error} />
+          <StepsCard pipeline={pipeline} events={live.data?.events ?? []} isLatest={s.is_latest} loading={!live.data && !live.error} error={live.error} />
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4">
@@ -206,7 +208,7 @@ export default function SubmissionReceiptPage() {
   )
 }
 
-function StepsCard({ pipeline, isLatest, loading, error }: { pipeline: Pipeline; isLatest: boolean; loading: boolean; error: Error | null }) {
+function StepsCard({ pipeline, events, isLatest, loading, error }: { pipeline: Pipeline; events: { id: number; stage: string; message: string; created_at: string }[]; isLatest: boolean; loading: boolean; error: Error | null }) {
   const running = pipeline.phase === 'running'
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -225,6 +227,8 @@ function StepsCard({ pipeline, isLatest, loading, error }: { pipeline: Pipeline;
         ? `Stopped at step ${pipeline.position} of ${n}`
         : pipeline.phase === 'waiting'
           ? `Step ${pipeline.position} of ${n} · waiting`
+          : pipeline.releaseAt
+            ? `Step ${pipeline.position} of ${n} · results open on ${formatWhen(pipeline.releaseAt)}`
           : pipeline.phase === 'review'
             ? `Step ${pipeline.position} of ${n} · with your faculty`
           : `Step ${pipeline.position} of ${n}${time ? ` · ${time}` : ''}`
@@ -233,6 +237,8 @@ function StepsCard({ pipeline, isLatest, loading, error }: { pipeline: Pipeline;
       ? ["We couldn't finish checking your work", 'Nothing is lost: your faculty reviews it by hand.']
       : pipeline.phase === 'waiting'
         ? ['Your work was read', `Read in ${time ?? 'a moment'}. Waiting for AI evaluation, then your faculty reviews it. You can leave this page.`]
+        : pipeline.releaseAt
+          ? ['Reviewed', `Results open on ${formatWhen(pipeline.releaseAt)}. You'll get a notification then.`]
         : pipeline.phase === 'review'
           ? ['AI draft ready', 'Your faculty checks it next. Your marks appear here once they release them.']
           : pipeline.phase === 'done'
@@ -254,8 +260,34 @@ function StepsCard({ pipeline, isLatest, loading, error }: { pipeline: Pipeline;
       ) : (
         <PipelineTimeline steps={pipeline.steps} />
       )}
+      <ResultHistory events={events} />
       {error && <p className="text-meta mt-3">Couldn't refresh the steps. Trying again in a few seconds.</p>}
     </section>
+  )
+}
+
+/** Round 5 P1-10: what happened after release: concerns, replies and re-releases, in order. */
+const HISTORY: Record<string, (at: string, message: string) => string> = {
+  released: (at) => `Released to you ${formatWhen(at)}`,
+  concern_raised: (at, m) => `${m} · ${formatWhen(at)}`,
+  concern_resolved: (at, m) => `${m} · ${formatWhen(at)}`,
+  rereleased: (at) => `Marks updated by faculty ${formatWhen(at)}`,
+}
+function ResultHistory({ events }: { events: { id: number; stage: string; message: string; created_at: string }[] }) {
+  const items = events.filter((e) => HISTORY[e.stage])
+  if (!items.some((e) => e.stage !== 'released')) return null
+  return (
+    <div className="mt-5 border-t pt-4">
+      <h3 className="mb-2 text-[13px] font-semibold">Result history</h3>
+      <ol className="flex flex-col gap-1.5 text-sm">
+        {items.map((e) => (
+          <li key={e.id} className="flex gap-2">
+            <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" />
+            <span className="min-w-0 break-words">{HISTORY[e.stage](e.created_at, e.message)}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
   )
 }
 

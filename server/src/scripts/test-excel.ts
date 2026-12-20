@@ -395,7 +395,7 @@ async function apiChecks(mistakes: { submissionId: string; assignmentId: string 
   const buf = Buffer.from(await dl.arrayBuffer());
   const sheet = dl.status === 200 ? (await readCells(buf)).sheets[0] : undefined;
   const n = sheet ? new Set(sheet.cells.map((c) => c.ref.replace(/^[A-Z]+/, ''))).size - 1 : -1;
-  check('student: assignment says dataset sales_data.xlsx; download is the raw orders (with duplicates)', a.dataset === 'sales_data.xlsx' && dl.status === 200 && buf.subarray(0, 2).toString() === 'PK' && n === cleanOrders().length + 6, `${a.dataset} ${dl.status} rows ${n}`);
+  check('student: dataset sales_data_<assignment>.xlsx with its row count and months; download is the raw orders (with duplicates)', /^sales_data_[a-z0-9_]+\.xlsx$/.test(a.dataset) && a.dataset_info?.rows === cleanOrders().length + 6 && /2024/.test(a.dataset_info?.dates ?? '') && dl.status === 200 && buf.subarray(0, 2).toString() === 'PK' && n === cleanOrders().length + 6, `${a.dataset} ${dl.status} rows ${n}`);
 }
 
 async function main() {

@@ -207,6 +207,11 @@ function TaskCard({ a }: { a: StudentAssignment }) {
           {a.dataset && (
             <button type="button" onClick={dataset} className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary hover:underline">
               <Download className="size-3.5" /> Download dataset ({a.dataset})
+              {a.dataset_info && (
+                <span className="font-normal text-muted-foreground tabular-nums">
+                  · {a.dataset_info.rows} rows{a.dataset_info.dates ? ` · ${a.dataset_info.dates}` : ''}
+                </span>
+              )}
             </button>
           )}
         </div>
@@ -504,7 +509,14 @@ function SubmitPanel({
           {type === 'dashboard' && (
             <div className="space-y-1.5">
               <Label htmlFor="insights">
-                Key insights <span className="font-normal text-muted-foreground">(optional)</span>
+                Key insights{' '}
+                <span className="font-normal text-muted-foreground">
+                  {/* Round 5 P1-7: optional to submit, but the rubric marks it */}
+                  {(() => {
+                    const c = a.rubric.find((r) => /insight/i.test(r.name))
+                    return c ? `(optional to submit · the ${c.name} criterion is worth ${c.max_marks} marks)` : '(optional)'
+                  })()}
+                </span>
               </Label>
               <Textarea id="insights" rows={4} value={insights} onChange={(e) => setInsights(e.target.value)} placeholder="What does the dashboard show? Three findings backed by numbers." />
             </div>

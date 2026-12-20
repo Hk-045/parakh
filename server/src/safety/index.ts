@@ -140,7 +140,7 @@ export function runSafety(type: string, bundle: any, extra: { sampleOutputs?: an
       }
     }
     d.text.replace(ZERO_WIDTH, '').split('\n').forEach((line, i) => {
-      for (const s of findSecrets(line)) {
+      for (const s of findSecrets(line, { knownOnly: d.mode === 'doc' })) {
         const { secretAt, where } = d.loc(i);
         if (secrets.some((x) => x.masked === s.masked && x.at === secretAt)) continue;
         secrets.push({ kind: s.kind, label: s.label, at: secretAt, where, masked: s.masked, advice: advice(s.label, secretAt) });

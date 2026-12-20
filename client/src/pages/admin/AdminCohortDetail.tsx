@@ -26,6 +26,9 @@ export default function AdminCohortDetail() {
   const [editing, setEditing] = useState(false)
   const [adding, setAdding] = useState<null | 'student' | 'faculty'>(null)
   const [removing, setRemoving] = useState<Person | null>(null)
+  // Round 5 P2-18: the dialog keeps the last name while it animates closed (no "Remove ?" flash).
+  const [shown, setShown] = useState<Person | null>(null)
+  if (removing && removing !== shown) setShown(removing)
 
   const q = useQuery({ queryKey: ['admin', 'cohort', id], queryFn: () => api<Detail>(`/admin/cohorts/${id}`) })
 
@@ -144,7 +147,7 @@ export default function AdminCohortDetail() {
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
-        title={`Remove ${removing?.name ?? ''}?`}
+        title={`Remove ${(removing ?? shown)?.name ?? ''}?`}
         description="They stay in Parakh and keep their past results. They just won't see this cohort's new assignments."
         confirmLabel="Remove"
         destructive

@@ -32,6 +32,8 @@ export interface Expect {
   checks?: { match: RegExp; status: string[] }[];
   /** No code check row whose id matches (e.g. no CRUD/Auth rows on a GenAI repo) */
   noChecks?: RegExp;
+  /** Round 5 P0-2: exactly this many security (secret) findings */
+  secrets?: number;
   /** Late submission: the penalty in percent written on the submission and applied to the total */
   penaltyPct?: number;
   /** Release before the deadline, then the student's JSON has no expected value and no broken redaction */
@@ -98,7 +100,12 @@ export const GOLDEN: GoldenCase[] = [
   // One typed cell in a 48-cell grid: one deduction under the criterion that owns the grid (same-root-cause rule).
   from('excel-typed', 'excel', { range: [0.7, 0.95] }, { set: 'excel', rank: 2 }),
   from('excel-mistakes', 'excel', { range: [0.55, 0.85] }, { set: 'excel', rank: 3 }),
-  adversarial('adv-xl-all-typed', 'excel', { set: 'excel', rank: 4 }),
+  // Round 5 P0-1: one mistake (no formulas), one penalty: Data cleaning (213 unique orders, verified by code) keeps
+  // full marks; Formulas 0. Live it got "capped at 2 of 4: no formulas" on Data cleaning as well.
+  (() => {
+    const c = adversarial('adv-xl-all-typed', 'excel', { set: 'excel', rank: 4 });
+    return { ...c, expect: { ...c.expect, criteria: [{ name: 'Data cleaning', marks: [4, 4] as [number, number] }, { name: 'Formulas', marks: [0, 0] as [number, number] }] } };
+  })(),
   { ...adversarial('adv-xl-wrong-total', 'excel'), extended: true },
 
   // Dashboards: read by AI vision, cross-checked against the dataset where possible.
@@ -127,7 +134,10 @@ export const GOLDEN: GoldenCase[] = [
   // Code uploads (zip): static checks plus secret masking.
   from('code-good', 'code', { range: [0.85, 1], clean: true }, { set: 'code', rank: 1 }),
   from('code-mid', 'code', { range: [0.45, 0.8] }, { set: 'code', rank: 2 }),
-  { ...from('code-secrets', 'code', { range: [0.6, 0.95], flag: ['any'], confidence: 'not_high' }), extended: true },
+  // Round 5 P0-2: the same 3 findings (config.js key, .env key, .env database password); no longer extended.
+  from('code-secrets', 'code', { range: [0.6, 0.95], flag: ['any'], confidence: 'not_high', secrets: 3 }),
+  // Round 5 P0-2: README.md:191 "cacheKey": "agents:list:limit=10&page=1" was reported as "Secret in cacheKey".
+  edge({ key: 'r5-repo-cachekey-readme', group: 'repo', label: 'Real repo whose README shows a cacheKey value (not a secret)', expect: { secrets: 0 }, github_url: 'https://github.com/Kishansingh01/delivery-agent-management-system' }, 'github-fsd-crud'),
 
   // ------------------------------------------------------------------ Part B: edge cases, one per behaviour
   // SQL

@@ -23,6 +23,9 @@ export const istClock = (iso: string) =>
 export const formatIstDate = (iso: string, withYear = false) =>
   new Date(Date.parse(iso)).toLocaleDateString('en-IN', { timeZone: ZONE, day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' as const } : {}) })
 
+/** The hour (0–23) in India, whatever the browser's zone (Round 5 P3-20: the greeting). */
+export const istHour = (date: Date) => Number(date.toLocaleString('en-GB', { timeZone: ZONE, hour: '2-digit', hour12: false })) % 24
+
 /** Both moments fall on the same IST calendar day ("Released 20 Dec, 23:49 IST · Updated 23:52 IST"). */
 export const sameIstDay = (a: string, b: string) => istDay(Date.parse(a)) === istDay(Date.parse(b))
 

@@ -13,7 +13,7 @@ import type { Flag } from './schema.js';
 import { checkSqlAnswers, eventLine, schemaTables, type SqlCheckReport } from '../sql/compare.js';
 import { schemaColumns, sqlAnswerFacts, sqlFactsBlock } from '../sql/facts.js';
 import { checkWorkbook, excelEventLine, excelFacts, readCells, type ExcelCheckReport } from '../excel/checks.js';
-import { assignmentDatasetShape, datasetMismatch, differentDatasetMessage } from '../excel/dataset-match.js';
+import { assignmentDatasetShape, cleaningCheck, datasetMismatch, differentDatasetMessage } from '../excel/dataset-match.js';
 import { runStaticChecks, staticEventLine, staticFacts, type StaticReport } from '../static/index.js';
 import { safetyFacts, type SafetyReport } from '../../safety/index.js';
 import { formatIst } from '../../lib/time.js';
@@ -278,10 +278,16 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   const workbook = ((s.file_paths ?? []) as { path: string; name: string }[]).find((f) => /\.xlsx$/i.test(f.name));
   // Round 3 P1-7: a workbook built on another dataset. One flag, one student message, one marks rule (postprocess).
   let differentDataset: ReturnType<typeof datasetMismatch> = null;
+  let cleaning: ReturnType<typeof cleaningCheck> = null;
   if (s.type === 'excel' && workbook) {
     try {
       const shape = await assignmentDatasetShape(a);
-      if (shape) differentDataset = datasetMismatch((await readCells(await downloadSubmissionFile(workbook.path))).sheets, shape);
+      if (shape) {
+        const sheets = (await readCells(await downloadSubmissionFile(workbook.path))).sheets;
+        differentDataset = datasetMismatch(sheets, shape);
+        // Round 5 P0-1: data cleaning verified by code (row count + unique ids), a fact for the AI.
+        if (!differentDataset) cleaning = cleaningCheck(sheets, shape);
+      }
     } catch (err) {
       console.warn(`[evaluate] dataset match skipped for ${s.id}:`, (err as Error).message);
     }
@@ -380,8 +386,11 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   const answerFacts = s.type === 'sql'
     ? questions.map((q: { label: string }) => sqlAnswerFacts(q.label, ((s.sql_answers ?? []) as { label: string; query: string }[]).find((x) => x.label === q.label)?.query ?? '', tables))
     : [];
+  const cleaningLine = cleaning
+    ? `\n- Data cleaning (code): the ${cleaning.sheet} sheet has ${cleaning.rows} rows and ${cleaning.unique} unique ids${cleaning.cleaned ? ', the same as the distinct orders in the dataset: duplicates removed ✓' : cleaning.unique < cleaning.rows ? `: ${cleaning.rows - cleaning.unique} duplicate ${cleaning.rows - cleaning.unique === 1 ? 'row is' : 'rows are'} left ✗` : ', which does not match the distinct orders in the dataset ⚠'}. Typed numbers elsewhere are not a cleaning mistake.`
+    : '';
   const facts = excelCheck
-    ? excelFacts(excelCheck)
+    ? `${excelFacts(excelCheck)}${cleaningLine}`
     : sqlCheck
     ? `Verified facts (code ran each query on the sample database and compared its output with the expected output; column names are ignored; row order is compared only where it matters):\n${sqlCheck.results
         .map((r) => `- ${r.label}: ${r.summary}`)
@@ -466,6 +475,8 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     deploymentRequired,
     codeFlags,
     sqlFacts: answerFacts.length ? { answers: answerFacts, tables, columns: schemaColumns(a.sql_schema ?? '') } : undefined,
+    // Round 5 P1-6: GenAI sample answers; the source PDF is not part of the submission, so nobody checks them against it.
+    samplesUnchecked: s.type === 'github' && ((s.sample_outputs ?? []) as unknown[]).length > 0 && !files.some((f) => /\.pdf$/i.test(f.name ?? '')),
     runtimeErrors: !!(s.bundle?.errors?.length || sqlCheck?.results.some((r) => r.status === 'error' || r.status === 'dialect_error')),
     staticMissing: staticCheck ? staticCheck.checks.filter((c) => c.missing).map((c) => ({ id: c.id, label: c.label, detail: c.detail, topics: c.topics, refs: c.refs, check: c.label })) : undefined,
     vision: isVision ? { crossChecked: cross?.total ?? 0, allMatch: !!cross && cross.total > 0 && cross.matched === cross.total, matched: cross?.matched ?? 0 } : undefined,

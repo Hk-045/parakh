@@ -148,6 +148,7 @@ interface Run {
   max?: number;
   confidence?: string;
   flags: string[];
+  secrets?: number;
   cost: number;
   seconds?: number;
   criteria: { name: string; marks: number; max_marks: number; reason: string; level?: string }[];
@@ -243,6 +244,7 @@ try {
       p.run.criteria = (ev.ai_result.criteria ?? []).map((c: Run['criteria'][number]) => ({ name: c.name, marks: c.marks, max_marks: c.max_marks, reason: c.reason, level: c.level }));
       p.run.flagDetails = ((ev.flags ?? []) as { detail: string }[]).map((f) => f.detail);
       const ck = (await one(`select checks from public.evidence_bundles where submission_id = $1`, [p.submission]))?.checks ?? {};
+      p.run.secrets = ((ck.safety?.secrets ?? []) as unknown[]).length;
       p.run.checks = [...(ck.excel?.checks ?? []), ...(ck.static?.checks ?? [])].map((x: { id: string; label: string; status: string }) => ({ id: x.id, label: x.label, status: x.status }));
       const late = await one(`select late_penalty_pct::float as pct from public.submissions where id = $1`, [p.submission]);
       p.run.penalty = { pct: late?.pct ?? 0, applied: Number(ev.ai_result.penalty_applied ?? 0), after: Number(ev.ai_result.total_after_penalty ?? ev.ai_result.total), total: Number(ev.ai_result.total) };
@@ -293,6 +295,7 @@ function checkRun(c: GoldenCase, r: Run): string[] {
     if (want.marks && (got.marks < want.marks[0] - 1e-9 || got.marks > want.marks[1] + 1e-9)) p.push(`${want.name} ${got.marks} outside ${want.marks[0]}-${want.marks[1]}`);
     if (want.reason && !want.reason.test(got.reason)) p.push(`${want.name} reason does not match ${want.reason}`);
   }
+  if (e.secrets !== undefined && r.secrets !== e.secrets) p.push(`${r.secrets ?? 'no'} security findings, expected ${e.secrets}`);
   for (const want of e.checks ?? []) {
     const row = (r.checks ?? []).find((x) => want.match.test(x.id) || want.match.test(x.label));
     if (!row) p.push(`no check row ${want.match}`);

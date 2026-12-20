@@ -51,6 +51,8 @@ export default function StudentHome() {
   const q = useQuery({
     queryKey: ["student", "assignments"],
     queryFn: () => api<StudentHomeData>("/student/assignments"),
+    // Round 5 P2-14: a submit in another tab shows here when this tab gets focus again.
+    refetchOnWindowFocus: "always",
   });
   // Use the server's clock for deadlines (the browser's may be off).
   const offset = useMemo(
@@ -337,7 +339,7 @@ function LiveCard({ a }: { a: StudentListItem }) {
   const latest = a.latest!;
   const live = useSubmissionEvents(latest.id);
   const p = live.data
-    ? buildPipeline(a.submission_type, live.data.status, live.data.events)
+    ? buildPipeline(a.submission_type, live.data.status, live.data.events, live.data.release_at)
     : null;
   // Compact: what is done so far, the current step, then one line for the rest.
   const steps = p

@@ -59,6 +59,33 @@ const pp = (a: Ai, over: Partial<Parameters<typeof postprocess>[0]> = {}) =>
   postprocess({ ai: a, rubric: RUBRIC, index: INDEX, latePenaltyPct: 0, engineRan: false, fallbackUsed: false, cutRatio: 0, ...over });
 
 function unitChecks() {
+  // Round 5 P0-1: one mistake (no formulas), one penalty. Data cleaning is not capped; a reason that hands the
+  // mistake to Formulas ("marked under Formulas") is not capped either; Formulas still gets 0.
+  const XL5 = [
+    { id: 'd', name: 'Data cleaning', description: 'The 6 duplicate orders are removed; every KPI uses the cleaned data.', max_marks: 4 },
+    { id: 'f', name: 'Formulas', description: 'KPIs are correct and use formulas; no typed numbers.', max_marks: 6 },
+    { id: 's', name: 'Revenue summary', description: 'Revenue by region and month (pivot or SUMIFS grid).', max_marks: 4 },
+  ];
+  const xlAi5 = (reasonS: string) => ai({
+    criteria: [
+      { criterion_id: 'd', marks: 4, max_marks: 4, reason: 'Full: duplicates removed. The KPIs being typed rather than calculated is marked under Formulas.', evidence: [{ sheet: 'Sales', cell: 'A1' }], confidence: 'high' },
+      { criterion_id: 'f', marks: 2, max_marks: 6, reason: 'Missing: every KPI is typed.', evidence: [{ sheet: 'Sales', cell: 'A1' }], confidence: 'high' },
+      { criterion_id: 's', marks: 4, max_marks: 4, reason: reasonS, evidence: [{ sheet: 'Sales', cell: 'A1' }], confidence: 'high' },
+    ],
+  });
+  const nf = pp(xlAi5('Full: the grid is complete.'), { rubric: XL5, work: { noFormulas: true } });
+  const by = (id: string) => nf.criteria.find((c) => c.criterion_id === id)!;
+  check('P0-1 no formulas: Data cleaning keeps 4/4, Formulas 0, Revenue summary capped at half', by('d').marks === 4 && by('f').marks === 0 && by('s').marks === 2, nf.criteria.map((c) => `${c.name} ${c.marks}`).join(', '));
+  const owned = pp(xlAi5('Full: the grid is complete; the typed numbers are marked under Formulas.'), { rubric: XL5, work: { noFormulas: true } });
+  check('P0-1 "marked under Formulas" → no second cap on that criterion', owned.criteria.find((c) => c.criterion_id === 's')!.marks === 4);
+
+  // Round 5 P1-6: GenAI sample answers not checked against the PDF → that criterion at most medium, and it says why.
+  const RAG = [{ id: 'e', name: 'Evidence it works', description: 'The 3 sample question/answer pairs are correct.', max_marks: 8 }, { id: 'r', name: 'Retrieval pipeline', max_marks: 10 }];
+  const ragAi = ai({ criteria: [{ criterion_id: 'e', marks: 8, max_marks: 8, reason: 'Full: all three answers cite pages.', evidence: [{ sample: 1 }], confidence: 'high' }, { criterion_id: 'r', marks: 9, max_marks: 10, reason: 'Full: chunking and top-k.', evidence: [{ file: 'src/app.js', line_start: 1, line_end: 3 }], confidence: 'high' }] });
+  const rag = pp(ragAi, { rubric: RAG, samplesUnchecked: true });
+  check('P1-6 samples not checked against the PDF: "Evidence it works" medium with the reason; overall not high',
+    rag.criteria[0].confidence === 'medium' && /not checked against the PDF \(PDF not submitted\)/.test(rag.criteria[0].reason) && rag.criteria[1].confidence === 'high' && rag.confidence !== 'high', `${rag.criteria[0].confidence} ${rag.confidence}`);
+
   // Round 3 P1-7: different dataset → correctness criteria 0 (AI's marks kept for faculty), others as marked.
   {
     const r = pp(ai(), { rubric: [{ id: 'c1', name: 'Formulas', max_marks: 4, category: 'correctness' }, { id: 'c2', name: 'Charts and layout', max_marks: 2, category: 'visuals' }], work: { differentDataset: '213 rows vs 40' }, codeFlags: [{ type: 'different_dataset', detail: 'Different dataset: the Data sheet has 213 rows; hr.xlsx has 40.', source: 'code' }] });

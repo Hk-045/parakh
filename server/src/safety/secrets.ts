@@ -41,16 +41,30 @@ const CONN_PLACEHOLDER = /^(<[^>]*>|\$\{[^}]*\}|\$\w+|\*+|x+|password|pass|pwd|y
 /** const API_KEY = "…", password: '…', "client_secret": "…" (quoted values in code and JSON) */
 const ASSIGNED = /\b([A-Za-z0-9_]*(?:key|secret|token|password|passwd|pwd)[A-Za-z0-9_]*)["']?\s*[:=]\s*(["'`])([^"'`\s]{16,})\2/gi;
 
-/** A value that looks like a real secret, not a placeholder or a reference to the environment. */
+/** Shannon entropy in bits per character. */
+const entropy = (v: string) => {
+  const n = new Map<string, number>();
+  for (const ch of v) n.set(ch, (n.get(ch) ?? 0) + 1);
+  return [...n.values()].reduce((h, k) => h - (k / v.length) * Math.log2(k / v.length), 0);
+};
+
+/**
+ * A value that looks like a real secret, not a placeholder or a reference to the environment. Round 5 P0-2: a
+ * secret-sounding name is not enough ("cacheKey": "agents:list:limit=10&page=1"): the value itself must be 20+
+ * characters, high-entropy, with no spaces or colons. Known prefixes (sk-, ghp_, AKIA …) are matched separately.
+ */
 export function looksSecret(v: string): boolean {
-  if (v.length < 12) return false;
+  if (v.length < 20 || /[\s:]/.test(v) || entropy(v) < 3.5) return false;
   if (/your|example|change|placeholder|dummy|sample|xxxx|<|\$\{|process\.env|os\.environ|getenv|import\.meta|^https?:|\/\//i.test(v)) return false;
   if (!/[A-Za-z]/.test(v) || !/\d/.test(v)) return false;
   return new Set(v).size >= 8;
 }
 
-/** Secrets on one line (private keys: the BEGIN line). */
-export function findSecrets(line: string): SecretHit[] {
+/**
+ * Secrets on one line (private keys: the BEGIN line). knownOnly (README / markdown): only known-prefix keys,
+ * private keys and connection strings with a password, never a value found by its variable name.
+ */
+export function findSecrets(line: string, opts: { knownOnly?: boolean } = {}): SecretHit[] {
   const out: SecretHit[] = [];
   const seen = new Set<string>();
   const add = (kind: string, label: string, masked: string, raw: string) => {
@@ -72,7 +86,7 @@ export function findSecrets(line: string): SecretHit[] {
     if (CONN_PLACEHOLDER.test(m[3])) continue;
     add('connection_string', 'Database password in a connection string', `${m[1]}${m[2]}:****@`, m[0]);
   }
-  for (const m of line.matchAll(ASSIGNED)) {
+  for (const m of opts.knownOnly ? [] : line.matchAll(ASSIGNED)) {
     const v = m[3];
     if (!looksSecret(v) || [...seen].some((s) => s.includes(v) || v.includes(s))) continue;
     add('assigned', `Secret in ${m[1]}`, maskValue(v), v);

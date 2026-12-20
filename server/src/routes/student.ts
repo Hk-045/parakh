@@ -3,7 +3,7 @@ import { hideTest } from '../lib/testData.js';
 import { answerSecrets, guardDeep, hideAnswers } from '../lib/answer-guard.js';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
-import { datasetBytes, datasetMime } from '../assignments/dataset.js';
+import { datasetBytes, datasetMime, readTable } from '../assignments/dataset.js';
 import { assignmentDatasetShape } from '../engines/excel/dataset-match.js';
 import { z } from 'zod';
 import { pool } from '../lib/db.js';
@@ -104,7 +104,8 @@ studentRouter.get('/student/assignments', async (req, res) => {
                from public.assignment_cohorts ac join public.cohorts c on c.id = ac.cohort_id
               where ac.assignment_id = a.id and ac.cohort_id = any($2)) as cohorts,
             (select json_build_object('id', s.id, 'status', s.status, 'submitted_at', s.submitted_at, 'is_late', s.is_late,
-                                      'receipt_code', s.receipt_code, 'late_penalty_pct', s.late_penalty_pct::float)
+                                      'receipt_code', s.receipt_code, 'late_penalty_pct', s.late_penalty_pct::float,
+                                      'release_at', (select e.release_at from public.evaluations e where e.submission_id = s.id and e.released_at is null))
                from public.submissions s where s.assignment_id = a.id and s.student_id = $1 and s.is_latest) as latest,
             (select json_build_object('total', e.total_final::float, 'released_at', e.released_at)
                from public.submissions s join public.evaluations e on e.submission_id = s.id
@@ -172,7 +173,9 @@ studentRouter.get('/student/assignments/:id', async (req, res) => {
     tables: sql && a.sql_schema ? describeTables(a.sql_schema) : [],
     question_file: file ? { name: file.name, mime: file.mime } : null,
     accepts: withLimits(a.submission_type === 'github' && a.domain === 'GenAI' ? GENAI_SCREENSHOTS : TYPE_FILES[a.submission_type]),
-    dataset: datasetFor(a)?.name ?? null,
+    // Round 5 P1-8: the file name carries the assignment (two assignments' sales_data.xlsx are told apart), with its size.
+    dataset: datasetFor(a) ? downloadName(datasetFor(a)!.name, a.title) : null,
+    dataset_info: datasetFor(a) ? await datasetInfo(datasetFor(a)!) : null,
     submissions: history.rows,
   });
 });
@@ -204,6 +207,37 @@ function datasetFor(a: StudentAssignment): { name: string; path?: string } | und
   return t?.draft.submission_type === a.submission_type && t.dataset ? { name: t.dataset } : undefined;
 }
 
+/** "sales_data.xlsx" + "Quarterly sales dashboard" → "sales_data_quarterly_sales_dashboard.xlsx" */
+export function downloadName(name: string, title: string): string {
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40).replace(/_+$/, '');
+  const m = name.match(/^(.*?)(\.[a-z0-9]+)$/i);
+  return slug ? `${m ? m[1] : name}_${slug}${m ? m[2] : ''}` : name;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const infoCache = new Map<string, { rows: number; dates: string | null }>();
+/** Rows in the file students download, and the span of its date column ("Jan–Jun 2024"); null when unreadable. */
+async function datasetInfo(file: { name: string; path?: string }): Promise<{ rows: number; dates: string | null } | null> {
+  const key = `${file.path ?? ''}|${file.name}`;
+  if (infoCache.has(key)) return infoCache.get(key)!;
+  try {
+    const t = await readTable(await datasetBytes(file, SAMPLES_DIR), file.name);
+    const iso = t.rows.flatMap((r) => r.filter((v): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)).map((v) => v.slice(0, 7))).sort();
+    let dates: string | null = null;
+    if (iso.length) {
+      const [y1, m1] = iso[0].split('-').map(Number);
+      const [y2, m2] = iso[iso.length - 1].split('-').map(Number);
+      dates = y1 === y2 ? (m1 === m2 ? `${MONTHS[m1 - 1]} ${y1}` : `${MONTHS[m1 - 1]}–${MONTHS[m2 - 1]} ${y1}`) : `${MONTHS[m1 - 1]} ${y1}–${MONTHS[m2 - 1]} ${y2}`;
+    }
+    const info = { rows: t.rows.length, dates };
+    if (infoCache.size > 200) infoCache.clear();
+    infoCache.set(key, info);
+    return info;
+  } catch {
+    return null;
+  }
+}
+
 studentRouter.get('/student/assignments/:id/dataset', async (req, res) => {
   const a = await loadForStudent(req, req.params.id);
   const file = datasetFor(a);
@@ -216,7 +250,7 @@ studentRouter.get('/student/assignments/:id/dataset', async (req, res) => {
     throw new HttpError(502, "Couldn't get the dataset. Try again.");
   }
   res.setHeader('Content-Type', datasetMime(file.name));
-  res.setHeader('Content-Disposition', `attachment; filename="${file.name}"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${downloadName(file.name, a.title)}"`);
   res.send(buf);
 });
 
@@ -598,6 +632,9 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
     checks: excel ?? cross ?? stat,
     checks_title: excel ? 'Checked with code' : cross ? 'Dashboard numbers checked' : stat ? 'Code checks (nothing was run)' : null,
     // Security findings (values masked at ingestion). Prompt-injection details stay with faculty.
+    // Round 5 P2-16: off-topic work leads with "Doesn't match the assignment" (before any praise).
+    off_topic: (f.relevance ?? ai.relevance) === 'off_topic',
+    off_topic_note: (f.relevance ?? ai.relevance) === 'off_topic' ? guard(String(f.relevance_note ?? ai.relevance_note ?? '')) || null : null,
     security: ((checks.safety?.secrets ?? []) as any[]).map((x) => ({ label: x.label, at: x.at, masked: x.masked, advice: x.advice })),
   };
   // Before the deadline, nothing in the response carries an expected value: evidence (the tooltips), chips,

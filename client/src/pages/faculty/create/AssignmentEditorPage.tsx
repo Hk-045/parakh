@@ -16,6 +16,7 @@ import {
   type AssignmentDetail,
   type DraftDoc,
   type FacultyCohort,
+  type SubmissionType,
   type SqlCheck,
   questionChecks,
   HINT_PREFIX,
@@ -39,6 +40,16 @@ import DatasetBlock from './DatasetBlock'
 import PublishBar, { defaultDeadline, type PublishSettings } from './PublishBar'
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error'
+
+/** Round 5 P3-19: the empty draft area says what the draft holds for the picked submission type. */
+const DRAFT_HINT: Record<SubmissionType, string> = {
+  sql: 'Title, questions, rubric, and a sample database with a model answer for each question. Everything stays editable.',
+  excel: 'Title, questions, rubric, a dataset students download, and the values code checks in their workbook. Everything stays editable.',
+  dashboard: 'Title, questions, rubric, a dataset students download, and the KPI values code compares with their dashboard. Everything stays editable.',
+  notebook: 'Title, questions, rubric, and a dataset for the notebook, with what to report (metrics, plots, conclusions). Everything stays editable.',
+  github: 'Title, the features the repo must have, and a rubric (structure, routes, auth, README, deployment). Everything stays editable.',
+  code: 'Title, what the script or code must do, and a rubric for correctness, structure and edge cases. Everything stays editable.',
+}
 
 const SAVE_LABEL: Record<SaveState, string> = {
   saved: 'Draft saved',
@@ -65,6 +76,7 @@ export default function AssignmentEditorPage() {
   })
 
   const [doc, setDoc] = useState<DraftDoc | null>(null)
+  const [newType, setNewType] = useState<SubmissionType>('sql')
   const [loadedId, setLoadedId] = useState<string | null>(null)
   const [problems, setProblems] = useState<string[]>([])
   const [ai, setAi] = useState<AiMeta | null>(null)
@@ -338,6 +350,7 @@ export default function AssignmentEditorPage() {
   )
 
   // ----- New assignment: source panel + placeholder -----
+  // (newType: Round 5 P3-19, the empty state names what the draft holds for the picked type)
   if (!id) {
     return (
       <>
@@ -350,11 +363,12 @@ export default function AssignmentEditorPage() {
             onGenerate={generateNew}
             onUpload={uploadDoc}
             onTemplate={fromTemplate}
+            onTypeChange={setNewType}
           />
           {busy ? <DraftingPlaceholder mode={placeholderMode(busy)} /> : (
             <section className="flex min-h-[320px] flex-col items-center justify-center rounded-xl border border-dashed bg-card px-6 text-center">
               <h2 className="font-semibold">The draft appears here</h2>
-              <p className="text-meta mt-1 max-w-sm">Title, questions, rubric and, for SQL, a sample database with a model answer for each question. Everything stays editable.</p>
+              <p className="text-meta mt-1 max-w-sm">{DRAFT_HINT[newType]}</p>
             </section>
           )}
         </div>

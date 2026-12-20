@@ -11,7 +11,7 @@ const { findTemplate } = await import('../assignments/templates.js');
 
 const one = async (sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows[0];
 
-async function create() {
+async function create(future = false) {
   const t = findTemplate('sql-joins-groupby')!;
   const fa = (await one(`select id from public.profiles where email = 'faculty.a@parakh.demo'`)).id;
   const s3 = (await one(`select id from public.profiles where email = 'student3@parakh.demo'`)).id;
@@ -19,8 +19,9 @@ async function create() {
   const a = await one(
     `insert into public.assignments (created_by, title, problem_statement, domain, submission_type, source, draft, total_marks,
         status, deadline, late_policy, late_penalty_pct_per_day, concern_window_days, type_config, sql_schema, sql_seed, published_at, is_demo, is_test)
-     values ($1, '[e2e-release] Sales SQL', $2, 'DA', 'sql', 'template', $3, $4, 'published', now() - interval '1 hour', 'allow', 10, 7, '{}', $5, $6, now() - interval '2 days', true, true) returning id`,
-    [fa, t.draft.problem_statement, t.draft, t.draft.total_marks, t.draft.sql_schema ?? '', t.draft.sql_seed ?? ''],
+     values ($1, '[e2e-release] Sales SQL', $2, 'DA', 'sql', 'template', $3, $4, 'published', now() + ($7 || ' hours')::interval, 'allow', 10, 7, '{}', $5, $6, now() - interval '2 days', true, true) returning id`,
+    // Round 5: --future puts the deadline 3 days ahead (for "Release after the deadline").
+    [fa, t.draft.problem_statement, t.draft, t.draft.total_marks, t.draft.sql_schema ?? '', t.draft.sql_seed ?? '', future ? '72' : '-1'],
   );
   const rubric: { id: string; name: string; max_marks: number }[] = [];
   for (const [i, c] of t.draft.rubric.entries()) {
@@ -56,7 +57,7 @@ async function create() {
 }
 
 try {
-  if (process.argv[2] === 'create') console.log(JSON.stringify(await create()));
+  if (process.argv[2] === 'create') console.log(JSON.stringify(await create(process.argv.includes('--future'))));
   else if (process.argv[2] === 'drop' && process.argv[3]) await (await import('./testCleanup.js')).deleteTestAssignments([process.argv[3]]);
   else throw new Error('Use: create | drop <assignment id>');
 } finally {

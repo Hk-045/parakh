@@ -11,6 +11,8 @@ export interface DatasetShape {
   name: string;
   rows: number;
   columns: string[];
+  /** Round 5: distinct ids in the dataset's id column (the cleaned row count), when the file was read */
+  unique_ids?: number;
 }
 
 const SAMPLES_DIR = new URL('../../../../samples/', import.meta.url);
@@ -24,13 +26,16 @@ export async function assignmentDatasetShape(a: { submission_type: string; draft
   if (!name) return null;
   try {
     const table = await readTable(await datasetBytes({ name, path: own?.path }, SAMPLES_DIR), name);
-    return { name, rows: table.rows.length, columns: table.columns };
+    const idCol = table.columns.findIndex((c) => ID_COLUMN.test(c));
+    const unique_ids = idCol >= 0 ? new Set(table.rows.map((r) => String(r[idCol] ?? ''))).size : undefined;
+    return { name, rows: table.rows.length, columns: table.columns, ...(unique_ids ? { unique_ids } : {}) };
   } catch {
     return null;
   }
 }
 
 type Sheets = Awaited<ReturnType<typeof readCells>>['sheets'];
+const ID_COLUMN = /^(?:[a-z]+_)?id$/i;
 const norm = (s: string) => s.trim().toLowerCase().replace(/[\s_]+/g, '_');
 const rowOf = (ref: string) => Number(ref.replace(/^[A-Z]+/, ''));
 
@@ -83,3 +88,25 @@ export function datasetMismatch(sheets: Sheets, shape: DatasetShape): { sheet: s
 /** The one student-facing sentence (pipeline, pre-submit warning), for a workbook sheet or a dashboard (Round 4). */
 export const differentDatasetMessage = (m: { sheet?: string; short: string }) =>
   `Your ${m.sheet ? `${m.sheet} sheet` : 'dashboard'} doesn't match the assignment dataset (${m.short}).`;
+
+/**
+ * Round 5 P0-1: is the student's data cleaned (duplicates removed)? Verified by code with both facts: every id in the
+ * sheet's id column is unique, and the row count equals the dataset's distinct ids (when known; else it is near the
+ * dataset's size). null when no sheet has the id column (nothing to verify).
+ */
+export function cleaningCheck(sheets: Sheets, shape: DatasetShape): { sheet: string; rows: number; unique: number; cleaned: boolean } | null {
+  const idName = shape.columns.find((c) => ID_COLUMN.test(norm(c)));
+  if (!idName) return null;
+  for (const s of sheets) {
+    const header = s.cells.find((c) => norm(String(c.value ?? '')) === norm(idName) && rowOf(c.ref) <= 5);
+    if (!header) continue;
+    const col = header.ref.replace(/\d+$/, '');
+    const ids = s.cells.filter((c) => c.ref.replace(/\d+$/, '') === col && rowOf(c.ref) > rowOf(header.ref) && c.value !== null && c.value !== undefined && String(c.value).trim() !== '').map((c) => String(c.value).trim());
+    if (!ids.length) continue;
+    const unique = new Set(ids).size;
+    const want = shape.unique_ids;
+    const cleaned = unique === ids.length && (want ? ids.length === want : rowsFit(ids.length, shape.rows));
+    return { sheet: s.name, rows: ids.length, unique, cleaned };
+  }
+  return null;
+}

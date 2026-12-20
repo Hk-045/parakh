@@ -668,6 +668,7 @@ interface PreviewView {
   strengths: string[]
   improvements: string[]
   note_to_student: string | null
+  off_topic?: boolean
 }
 
 /**
@@ -716,6 +717,9 @@ function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking 
             <p className="text-meta">Loading the preview…</p>
           ) : (
             <>
+              {v.off_topic && (
+                <p className="rounded-lg bg-status-warning-bg px-3 py-2 text-[13px] font-semibold text-status-warning-fg">Doesn't match the assignment</p>
+              )}
               {t.missing > 0 && <p className="text-meta">{t.missing} criteria have no marks yet.</p>}
               {v.penalty_applied > 0 && <p className="text-meta">Late penalty: −{fmt(v.penalty_applied)} marks.</p>}
               {v.strengths.length > 0 && (

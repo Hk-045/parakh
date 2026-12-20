@@ -51,6 +51,11 @@ export interface PostprocessInput {
    * the dataset and all of them match.
    */
   vision?: { crossChecked: number; allMatch: boolean; matched?: number };
+  /**
+   * Round 5 P1-6: the student's sample answers (GenAI repos) can't be checked against the source PDF (it was not
+   * submitted). The criterion that rests on them is at most medium confidence, and its reason says why.
+   */
+  samplesUnchecked?: boolean;
   /** The work itself shows an error (a notebook traceback, a SQL query that failed): a claim that a name is invalid may be backed by it. */
   runtimeErrors?: boolean;
   /**
@@ -107,6 +112,11 @@ export const OUTPUT_DEPENDENT = /metric|evaluat|result|score|\beda\b|explor|insi
 /** Excel criteria that a typed-in number cannot satisfy. */
 const FORMULA_CRITERION = /formula/i;
 const KPI_DEPENDENT = /\bkpis?\b|summar|total|pivot|sumifs|calculat/i;
+/** Round 5 P0-1: cleaning criteria are not about formulas (code verifies them from the row count and unique ids). */
+const CLEANING_CRITERION = /clean|duplicat|dedup/i;
+/** Round 5 P1-6: criteria that rest on the student's sample question/answer pairs. */
+const SAMPLE_CRITERION = /evidence it works|sample (?:question|input|output|answer|chat)|question\/answer pairs?/i;
+const SAMPLES_UNCHECKED = 'answers not checked against the PDF (PDF not submitted)';
 
 /** Applies the work caps to one criterion; returns the capped marks. Pure, unit-tested. */
 /** Criteria that credit values as correct (capped when the AI could not read the work). */
@@ -155,6 +165,17 @@ export function dependsOnUnreadable(r: { name: string }, got: { reason?: string;
   return mine.some((x) => refs.includes(x));
 }
 
+/** Other rubric criteria a reason hands a mistake to: "… is marked under Formulas", "deducted under 'Formulas'". */
+export function markedUnder(reason: string, rubric: { name: string }[]): string[] {
+  const out: string[] = [];
+  for (const m of reason.matchAll(/\b(?:marked|counted|deducted|penali[sz]ed|covered|assessed|handled|taken)\s+(?:under|in|by)\s+(?:the\s+)?["“'‘]?([^"”'’.,;:()]{2,60})/gi)) {
+    const said = m[1].trim().toLowerCase();
+    const hit = rubric.find((r) => said.startsWith(r.name.toLowerCase()));
+    if (hit) out.push(hit.name);
+  }
+  return out;
+}
+
 export function capForWork(r: { name: string; description?: string; max_marks: number }, marks: number, work: PostprocessInput['work'], notes: string[], readsUnreadable?: boolean): number {
   if (!work) return marks;
   const text = `${r.name} ${r.description ?? ''}`;
@@ -168,7 +189,7 @@ export function capForWork(r: { name: string; description?: string; max_marks: n
     if (FORMULA_CRITERION.test(r.name)) {
       cap = 0;
       why = 'the workbook has no formulas at all';
-    } else if (KPI_DEPENDENT.test(text)) {
+    } else if (KPI_DEPENDENT.test(text) && !CLEANING_CRITERION.test(r.name)) {
       cap = Math.min(cap, r.max_marks / 2);
       why = 'the workbook has no formulas, so nothing shows how these numbers were worked out';
     }
@@ -479,6 +500,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
   const unknownNameDoubts: string[] = [];
   const cappedNames: string[] = [];
   const unreadableCapped: string[] = [];
+  const samplesCapped: string[] = [];
 
   const unreadable = ai.flags.some((f) => f.type === 'unreadable');
   // Nothing confirmed: a dashboard with value checks where the cross-check matched none of them.
@@ -499,7 +521,10 @@ export function postprocess(input: PostprocessInput): StoredResult {
     if (clamped !== marks) notes.push(`marks clamped from ${marks} to ${clamped}`);
     marks = round2(clamped);
     const beforeCap = marks;
-    marks = capForWork(r, marks, work, notes, work?.unreadable ? dependsOnUnreadable(r, got, work) : undefined);
+    // Round 5 P0-1: the AI says this mistake is "marked under <Formulas>": the no-formulas cap belongs to that criterion,
+    // so it is not taken here a second time.
+    const ownedElsewhere = work?.noFormulas && !FORMULA_CRITERION.test(r.name) && markedUnder(`${got.reason} ${got.lost_because ?? ''}`, rubric).some((n) => FORMULA_CRITERION.test(n));
+    marks = capForWork(r, marks, ownedElsewhere ? { ...work, noFormulas: false } : work, notes, work?.unreadable ? dependsOnUnreadable(r, got, work) : undefined);
     const capped = marks < beforeCap;
     const kept: Evidence[] = [];
     const removed: string[] = [];
@@ -566,10 +591,17 @@ export function postprocess(input: PostprocessInput): StoredResult {
     }
     // The student reads why the marks are lower than the AI's words suggest.
     const capWhy = capped ? notes.find((n) => n.startsWith('capped by code'))?.split(': ').slice(1).join(': ') : '';
-    const body = capped ? `${got.reason} Marks capped at ${marks} of ${r.max_marks}: ${capWhy}.` : got.reason;
+    const body0 = capped ? `${got.reason} Marks capped at ${marks} of ${r.max_marks}: ${capWhy}.` : got.reason;
+    const body = input.samplesUnchecked && SAMPLE_CRITERION.test(`${r.name} ${r.description ?? ''}`) && !/not checked against the PDF/i.test(body0) ? `${body0} The answers were not checked against the PDF (PDF not submitted).` : body0;
     const level = levelFor(marks, r.levels);
     const reason = withLevel(body, level, r.levels);
     // The headline of a deduction (audit P1-9): the AI's own "lost because", or the code cap that took the marks.
+    // Round 5 P1-6: sample answers nobody could check against the PDF are never "high".
+    if (input.samplesUnchecked && SAMPLE_CRITERION.test(`${r.name} ${r.description ?? ''}`)) {
+      confidence = lower(confidence, 'medium');
+      notes.push(SAMPLES_UNCHECKED);
+      samplesCapped.push(r.name);
+    }
     const lostBecause = marks >= r.max_marks ? '' : (capped && capWhy ? `Marks capped by code: ${capWhy}.` : headlineFor(got.lost_because ?? '', got.reason));
     return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason, lost_because: lostBecause, evidence: kept, confidence, notes, ...(level ? { level } : {}), ...(capped ? { ai_marks: beforeCap } : {}) };
   });
@@ -694,6 +726,10 @@ export function postprocess(input: PostprocessInput): StoredResult {
   if (input.work?.outOfOrder && confidence === 'high') {
     confidence = 'medium';
     confidenceReasons.push('cells ran out of order, so the saved outputs may not come from the code as written');
+  }
+  if (samplesCapped.length && confidence === 'high') {
+    confidence = 'medium';
+    confidenceReasons.push('the sample answers were not checked against the PDF (PDF not submitted)');
   }
   if (staticDoubts.length && confidence === 'high') {
     confidence = 'medium';

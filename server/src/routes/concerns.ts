@@ -118,6 +118,11 @@ concernsRouter.post('/student/submissions/:id/concerns', async (req, res) => {
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [concernId, s.evaluation_id, s.student_id, body.criterion_id ?? null, criterionName, body.message, body.link || null, attachmentPath, file?.originalname.slice(0, 120) ?? null],
     );
+    // Round 5 P1-10: the result's history (release → concern → reply → re-release) on the timeline.
+    await pool.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'concern_raised', $2, 'info')`, [
+      s.id,
+      `You raised a concern on ${criterionName ?? 'the overall result'}`,
+    ]);
   } catch (e) {
     if (attachmentPath) await removeFrom(SUBMISSION_BUCKET, [attachmentPath]);
     if ((e as { code?: string }).code === '23505') {
@@ -436,6 +441,10 @@ concernsRouter.post('/faculty/concerns/:id/resolve', async (req, res) => {
         where id = $1`,
       [c.id, body.reply, !!change, change?.before ?? null, change?.after ?? null, change?.criterion_id ?? null, req.user!.id],
     );
+    await db.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'concern_resolved', $2, 'info')`, [
+      c0.submission_id,
+      `Your faculty replied to your concern${c0.criterion_name ? ` on ${c0.criterion_name}` : ''} · ${change ? `marks changed ${change.before} → ${change.after}` : 'marks kept'}`,
+    ]);
     await notify(
       db,
       [c.student_id],

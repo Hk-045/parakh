@@ -297,6 +297,8 @@ export interface Accuracy {
   kept_pct: number | null;
   avg_change: number | null;
   within_1_pct: number | null;
+  /** Round 5 P1-4: the exact count behind the share ("304 of 305 within 1 mark") */
+  within_1_count?: number;
   most_changed: { category: Category; label: string; changed_pct: number } | null;
 }
 export function accuracy(rows: CriterionRow[]): Accuracy {
@@ -324,6 +326,7 @@ export function accuracy(rows: CriterionRow[]): Accuracy {
     kept_pct: pct(withAi.filter((r) => !changed(r)).length, withAi.length),
     avg_change: Math.round(mean(withAi.map(diff))! * 100) / 100,
     within_1_pct: pct(withAi.filter((r) => diff(r) <= 1 + 1e-6).length, withAi.length),
+    within_1_count: withAi.filter((r) => diff(r) <= 1 + 1e-6).length,
     most_changed: most,
   };
 }
@@ -447,7 +450,11 @@ export async function headOverview(cohortIds: string[], days: number, now = new 
   ]);
   const kpis = kpisFrom(rows, concerns, now);
   const prev = kpisFrom(prevRows, prevConcerns, now);
+  // Round 5 P1-5: a submission reached through two cohorts counts once, in the cohort /head/list puts it in
+  // (uniqueWork), so the table's pending / late / missing add up to the KPI cards.
+  const unique = uniqueWork(rows);
   const cohortTable = cohorts.map((c) => {
+    const mine = unique.filter((r) => r.cohort_id === c.id);
     const k = kpisFrom(
       rows.filter((r) => r.cohort_id === c.id),
       concerns.filter((x) => x.cohort_id === c.id),
@@ -461,9 +468,9 @@ export async function headOverview(cohortIds: string[], days: number, now = new 
       students: c.students,
       assignments: k.assignments,
       submission_rate: k.submission_rate,
-      pending: k.pending_review,
-      late: k.late,
-      missing: k.missing,
+      pending: mine.filter(isPending).length,
+      late: mine.filter((r) => r.submission_id && r.is_late).length,
+      missing: mine.filter((r) => isMissing(r, now)).length,
       average: k.average,
       concerns_total: k.concerns_total,
       concerns_changed: k.concerns_changed,

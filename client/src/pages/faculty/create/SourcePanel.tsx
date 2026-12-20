@@ -40,6 +40,8 @@ interface Props {
   onGenerate: (input: PromptInput) => void
   onUpload: (input: UploadInput) => void
   onTemplate: (templateId: string) => void
+  /** Round 5 P3-19: the picked type, so the page's empty state can speak about it */
+  onTypeChange?: (t: SubmissionType) => void
 }
 
 const TABS: [SourceTab, string][] = [
@@ -69,7 +71,7 @@ const PROMPT_EXAMPLE: Record<SubmissionType, string> = {
 }
 
 /** Left panel: "Describe it" (AI), "Upload" (PDF/DOCX) or "Template". */
-export default function SourcePanel({ initial, initialTab = 'prompt', existing, busy, disabled, onGenerate, onUpload, onTemplate }: Props) {
+export default function SourcePanel({ initial, initialTab = 'prompt', existing, busy, disabled, onGenerate, onUpload, onTemplate, onTypeChange }: Props) {
   const [tab, setTab] = useState<SourceTab>(initialTab)
   const [input, setInput] = useState<PromptInput>(initial)
   const [marksText, setMarksText] = useState(String(initial.total_marks))
@@ -90,7 +92,13 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
       <div className="flex flex-wrap gap-3">
         <div className="min-w-[140px] flex-1 space-y-1.5">
           <Label htmlFor="src-type">Type</Label>
-          <Select value={input.submission_type} onValueChange={(v) => setInput({ ...input, submission_type: v as SubmissionType })}>
+          <Select
+            value={input.submission_type}
+            onValueChange={(v) => {
+              setInput({ ...input, submission_type: v as SubmissionType })
+              onTypeChange?.(v as SubmissionType)
+            }}
+          >
             <SelectTrigger id="src-type" className="w-full bg-card">
               <SelectValue />
             </SelectTrigger>

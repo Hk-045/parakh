@@ -6,7 +6,7 @@ import { Loader2, Paperclip } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import StableTextarea from '@/components/StableTextarea'
-import { ShieldAlert } from 'lucide-react'
+import { ShieldAlert, TriangleAlert } from 'lucide-react'
 import StatusBadge from '@/components/StatusBadge'
 import CheckBadge from '@/components/CheckBadge'
 import { cn } from '@/lib/utils'
@@ -31,8 +31,24 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
   const [form, setForm] = useState<string | null>(null) // criterion id, or 'overall'
   const latest = (cid: string | null) => [...r.concerns].reverse().find((c) => c.criterion_id === cid)
   const canRaise = (cid: string | null) => r.concerns_open && !r.concerns.some((c) => c.criterion_id === cid && c.status !== 'resolved')
+  const hiddenUntil = r.answers_hidden_until && Date.now() < Date.parse(r.answers_hidden_until) ? r.answers_hidden_until : null
+  const crossKpi = r.checks_title === 'Dashboard numbers checked'
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
+      {/* Round 5 P2-16: off-topic work says so first, before any score or praise. */}
+      {r.off_topic && (
+        <section className="flex gap-3 rounded-xl bg-status-warning-bg px-5 py-4 text-status-warning-fg sm:px-6" role="status">
+          <TriangleAlert className="mt-0.5 size-5 shrink-0" />
+          <div className="flex flex-col gap-1 text-sm">
+            <span className="text-[15px] font-semibold">Doesn't match the assignment</span>
+            {r.off_topic_note && <span>{r.off_topic_note}</span>}
+          </div>
+        </section>
+      )}
+      {/* Round 5 P2-17: one line for every value held back until the deadline (not repeated in each criterion). */}
+      {hiddenUntil && (
+        <p className="rounded-lg border bg-card px-4 py-2.5 text-[13px] text-muted-foreground">Expected values open after {formatIst(hiddenUntil)}.</p>
+      )}
       {/* Score */}
       <section className="flex flex-wrap items-center gap-4 rounded-xl border bg-card px-5 py-5 sm:gap-6 sm:px-6" aria-label="Your score">
         <div className="flex items-baseline gap-1">
@@ -101,12 +117,27 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
                   <span className="font-semibold">Your faculty:</span> {c.faculty_note}
                 </p>
               )}
-              {c.reason && (
-                <p className="leading-relaxed text-[#34403A]">
-                  {c.adjusted && <span className="text-[13px] font-medium text-muted-foreground">First reading: </span>}
-                  <BoldFirst text={c.reason} full={c.marks >= c.max_marks} lost={c.lost_because} />
-                </p>
-              )}
+              {c.reason &&
+                (!c.adjusted ? (
+                  <p className="leading-relaxed text-[#34403A]">
+                    <BoldFirst text={noDeadlineLine(c.reason)} full={c.marks >= c.max_marks} lost={c.lost_because && noDeadlineLine(c.lost_because)} />
+                  </p>
+                ) : c.marks === 0 && !c.faculty_note ? (
+                  // Round 5 P1-11: set to 0 with no note: the AI's first reading (which may name credit) stays folded.
+                  <details className="group text-[#34403A]">
+                    <summary className="cursor-pointer text-[13px] font-medium text-muted-foreground">AI's first reading — your faculty changed this mark</summary>
+                    <p className="mt-1 leading-relaxed">
+                      <BoldFirst text={noDeadlineLine(c.reason)} full={false} lost={c.lost_because && noDeadlineLine(c.lost_because)} />
+                    </p>
+                  </details>
+                ) : (
+                  <div className="flex flex-col gap-0.5 text-[#34403A]">
+                    <span className="text-[13px] font-medium text-muted-foreground">AI's first reading — your faculty changed this mark</span>
+                    <p className="leading-relaxed">
+                      <BoldFirst text={noDeadlineLine(c.reason)} full={c.marks >= c.max_marks} lost={c.lost_because && noDeadlineLine(c.lost_because)} />
+                    </p>
+                  </div>
+                ))}
               {c.evidence.length > 0 && <EvidenceLine evidence={c.evidence} />}
               <ConcernSlot
                 concern={latest(c.criterion_id)}
@@ -129,7 +160,20 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
 
       {r.sql && <SqlResults sql={r.sql} answers={s.sql_answers ?? []} deadline={s.deadline} />}
 
-      {r.checks && r.checks.length > 0 && <ChecksList title={r.checks_title ?? 'Checked with code'} checks={r.checks} deadline={s.deadline} kpi={r.checks_title === 'KPI cross-check'} />}
+      {r.checks && r.checks.length > 0 &&
+        (r.off_topic && crossKpi ? (
+          // Round 5 P2-16: off-topic dashboard: one summary, the KPI rows one click away.
+          <details className="rounded-xl border bg-card px-5 py-4 sm:px-6">
+            <summary className="cursor-pointer text-[15px] font-semibold">
+              {r.checks_title} <span className="text-meta font-normal">· {r.checks.filter((c) => c.status !== 'pass').length} of {r.checks.length} KPIs not found on the dashboard</span>
+            </summary>
+            <div className="mt-2">
+              <ChecksList title="" checks={r.checks} deadline={s.deadline} kpi={false} />
+            </div>
+          </details>
+        ) : (
+          <ChecksList title={r.checks_title ?? 'Checked with code'} checks={r.checks} deadline={s.deadline} kpi={false} />
+        ))}
 
       {r.security.length > 0 && (
         <section className="flex flex-col gap-2 rounded-xl border bg-card px-5 py-4 sm:px-6" aria-label="Security findings">
@@ -257,10 +301,18 @@ const MARK: Record<string, { mark: string; tone: 'success' | 'warning' | 'neutra
   unverified: { mark: '?', tone: 'neutral', label: 'Unverified' },
 }
 
+/** Round 5 P2-17: the "values open after the deadline" clause lives in one banner at the top, not in every reason. */
+function noDeadlineLine(text: string): string {
+  return text
+    .replace(/;\s*the exact (?:values|rows) open after the deadline\./g, '.')
+    .replace(/\s*(?:(?:Q\d+(?:(?:, | and )Q\d+)*): the|The) exact expected values open after the deadline\./g, '')
+    .trim()
+}
+
 function ChecksList({ title, checks, deadline, kpi }: { title: string; checks: { label: string; status: string; detail: string }[]; deadline: string; kpi: boolean }) {
   return (
     <section className="flex flex-col gap-2 rounded-xl border bg-card px-5 py-4 sm:px-6" aria-label={title}>
-      <h2 className="text-[15px] font-semibold">{title}</h2>
+      {title && <h2 className="text-[15px] font-semibold">{title}</h2>}
       <ul className="flex flex-col">
         {checks.map((c, i) => {
           const m = MARK[c.status] ?? { mark: '–', tone: 'neutral' as const, label: c.status }

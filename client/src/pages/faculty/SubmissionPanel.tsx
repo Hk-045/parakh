@@ -502,6 +502,14 @@ const CROSS_MARK = {
 
 /** Dashboards: KPI values the AI read, compared by code with the values computed from the dataset. */
 export function CrossChecks({ check, onOpen }: { check: CrossCheck; onOpen: (page: number) => void }) {
+  // Round 5 P1-9: another dataset: nothing was compared, so one line and no explanation of the comparison.
+  if (check.results.length && check.results.every((r) => r.status === 'not_run'))
+    return (
+      <section className="flex flex-col gap-1" aria-label="KPI cross-check">
+        <h3 className="text-[13px] font-semibold">KPI cross-check</h3>
+        <p className="text-meta">Not run: different dataset (see flag)</p>
+      </section>
+    )
   return (
     <section className="flex flex-col gap-2" aria-label="KPI cross-check">
       <div className="flex flex-wrap items-center justify-between gap-2">

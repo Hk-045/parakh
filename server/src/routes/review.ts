@@ -684,6 +684,8 @@ reviewRouter.post('/faculty/review/:id/preview', async (req, res) => {
     strengths: finalResult.strengths,
     improvements: finalResult.improvements,
     note_to_student: finalResult.note_to_student || null,
+    // Round 5 P2-16: the preview leads with the off-topic banner, like the student's page.
+    off_topic: (ai as { relevance?: string } | null)?.relevance === 'off_topic',
   };
   res.json(afterDeadline ? view : guardDeep(view, answerSecrets(rows[0]?.checks ?? {}, ai?.cross_check), s.type === 'sql'));
 });
@@ -738,9 +740,9 @@ reviewRouter.post('/faculty/review/:id/rerelease', async (req, res) => {
       [ev.id, JSON.stringify(finalResult), after, penalty, req.user!.id, body.version],
     );
     if (!upd.rowCount) throw new HttpError(409, 'Someone else changed this result a moment ago. Reload to see it.');
-    await db.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'released', $2, 'success')`, [
+    await db.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'rereleased', $2, 'success')`, [
       s.id,
-      'Your faculty updated your result. Open it to see the new marks and feedback.',
+      'Marks updated by faculty. Open your result to see the new marks and feedback.',
     ]);
     await db.query(`insert into public.notifications (user_id, type, title, link) values ($1, 'result_released', $2, $3)`, [
       s.student_id,

@@ -131,6 +131,11 @@ function secretUnits() {
   check('private key block: found and masked, lines kept', findSecrets(pem.split('\n')[0]).length >= 0 && hasRaw(pemMasked).length === 0 && pemMasked.split('\n').length === 4, pemMasked);
   const r = runSafety('code', { files: [numberLines('keys/server.pem', pem)] });
   check('private key reported as a security finding', r.report.secrets.some((s) => /private key/i.test(s.label)));
+  // Round 5 P0-2: a secret-sounding name with an ordinary value is not a secret, in code or in a README.
+  const cache = '  "cacheKey": "agents:list:limit=10&page=1",';
+  check('"cacheKey": "agents:list:limit=10&page=1" → no finding (code or README)', findSecrets(cache).length === 0 && runSafety('github', { files: [numberLines('README.md', `# API\n\n\`\`\`json\n{\n${cache}\n}\n\`\`\``)] }).report.secrets.length === 0);
+  check('README: a value found only by its name is not reported; a known-prefix key still is',
+    runSafety('github', { files: [numberLines('README.md', `JWT_SECRET: "${FAKE.assigned}"\nANTHROPIC_API_KEY=${FAKE.anthropic}`)] }).report.secrets.map((x) => x.kind).join() === 'anthropic');
   check('placeholders are not secrets', findSecrets('OPENAI_API_KEY="your-key-here"\nconst secret = process.env.JWT_SECRET;\npostgres://user:password@localhost/db').length === 0);
   const envHits = scanEnvFile(`# local\nOPENAI_API_KEY=${FAKE.openaiProj}\nDATABASE_URL=postgres://app:${FAKE.pass}@db.example.com/app\nJWT_SECRET=${FAKE.assigned}\nPORT=3000\nANTHROPIC_MODEL=claude-opus-5-5\n`);
   check('.env values: secret keys masked, PORT and model name left alone', envHits.length === 3 && envHits.every((h) => hasRaw(h.masked).length === 0) && envHits.map((h) => h.line).join(',') === '2,3,4', JSON.stringify(envHits));

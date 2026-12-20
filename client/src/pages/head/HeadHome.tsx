@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Info } from 'lucide-react'
 import { api } from '@/lib/api'
-import { DAY_OPTIONS, pctText, scoreTone, type Accuracy, type CohortRow, type HeatCell, type Overview } from '@/lib/head'
+import { DAY_OPTIONS, pctText, scoreTone, shareText, type Accuracy, type CohortRow, type HeatCell, type Overview } from '@/lib/head'
 import PageHeader from '@/components/PageHeader'
 import StatCard from '@/components/StatCard'
 import StatusBadge from '@/components/StatusBadge'
@@ -427,7 +427,8 @@ function AccuracyCard({ a, days, data }: { a: Accuracy; days: number; data: Over
             <span className="tabular-nums">{a.criteria}</span> criteria · last {days} days
           </p>
           <p className="text-meta tabular-nums">
-            Average change {a.avg_change} marks · {pctText(a.within_1_pct)} within 1 mark
+            Average change {a.avg_change} marks ·{' '}
+            {a.within_1_count !== undefined ? `${shareText(a.within_1_count, a.criteria)} within 1 mark (${a.within_1_count} of ${a.criteria})` : `${pctText(a.within_1_pct)} within 1 mark`}
             {a.most_changed && ` · most changed: ${a.most_changed.label} (${pctText(a.most_changed.changed_pct)} of its criteria)`}
           </p>
         </div>
@@ -438,6 +439,14 @@ function AccuracyCard({ a, days, data }: { a: Accuracy; days: number; data: Over
       )}
     </section>
   )
+}
+
+/** Round 5 P3-21: each summary line's link says where it goes. */
+const LINK_TEXT: Record<string, string> = {
+  cohorts: 'View cohorts →',
+  'weak-areas': 'View weak areas →',
+  'at-risk': 'View students →',
+  pending: 'View list →',
 }
 
 /** Plain-language summary from the numbers below (simple rules, no AI). Each line jumps to its section. */
@@ -468,7 +477,7 @@ function SummaryCard({ d, pendingTo }: { d: Overview; pendingTo: string }) {
               <span className={cn('mt-[7px] size-2 shrink-0 rounded-full', l.tone === 'warning' ? 'bg-status-warning-fg' : 'bg-link')} aria-hidden />
               {l.text}
               <span className="text-[13px] text-link opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-                {l.target === 'pending' ? 'Open list →' : 'Show →'}
+                {LINK_TEXT[l.target] ?? 'View list →'}
               </span>
             </button>
           </li>

@@ -346,7 +346,7 @@ async function apiChecks(mistakes: { submissionId: string; assignmentId: string 
 
   // Template extras: the dataset to download (sample answers are not served in the product).
   const a = JSON.parse(seen[3].text);
-  check('student: dataset offered, no sample answers in the API', a.dataset === 'sales_data.xlsx' && !('sample_kinds' in a) && !('samples_available' in a), a.dataset);
+  check('student: dataset offered, no sample answers in the API', /^sales_data_[a-z0-9_]+\.xlsx$/.test(a.dataset) && !('sample_kinds' in a) && !('samples_available' in a), a.dataset);
 }
 
 async function main() {

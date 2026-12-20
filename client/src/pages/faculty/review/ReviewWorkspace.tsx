@@ -82,6 +82,9 @@ export default function ReviewWorkspace() {
   const [params, setParams] = useSearchParams()
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('to_review')
   const [confFilter, setConfFilter] = useState<ConfFilter>('all')
+  // Round 5 P2-12: true once the faculty changes a filter, false again when they pick a submission. Only a filter
+  // change that matches nothing clears the panel; a submission that just left "To review" (saved) keeps it.
+  const [filterChanged, setFilterChanged] = useState(false)
   const [help, setHelp] = useState(false)
   const queue = useQuery({ queryKey: ['review', 'queue', assignmentId], queryFn: () => api<Queue>(`/faculty/review/assignments/${assignmentId}/queue`) })
 
@@ -97,7 +100,13 @@ export default function ReviewWorkspace() {
   }, [queue.data, statusFilter, confFilter])
 
   const selected = params.get('s') ?? items[0]?.id ?? queue.data?.items[0]?.id ?? null
-  const select = useCallback((id: string | null) => setParams(id ? { s: id } : {}, { replace: true }), [setParams])
+  const select = useCallback(
+    (id: string | null) => {
+      setFilterChanged(false)
+      setParams(id ? { s: id } : {}, { replace: true })
+    },
+    [setParams],
+  )
   const index = items.findIndex((r) => r.id === selected)
   const go = useCallback(
     (step: 1 | -1) => {
@@ -137,7 +146,8 @@ export default function ReviewWorkspace() {
     <>
       <PageHeader
         title={a ? `${a.title} · ${TYPE_LABEL[a.submission_type]}` : 'Review'}
-        subtitle={queue.data ? `${a!.cohorts.map((c) => c.name).join(', ')} · ${queue.data.left} of ${queue.data.total} left` : 'Loading the queue…'}
+        // Round 5 P2-15: an error replaces the loading line (never both at once).
+        subtitle={queue.data ? `${a!.cohorts.map((c) => c.name).join(', ')} · ${queue.data.left} of ${queue.data.total} left` : queue.isError ? undefined : 'Loading the queue…'}
         actions={
           <div className="hidden items-center gap-2 md:flex">
             <BulkRelease assignmentId={assignmentId} deadline={queue.data?.assignment.deadline ?? null} />
@@ -190,12 +200,19 @@ export default function ReviewWorkspace() {
               selected={selected}
               onSelect={select}
               statusFilter={statusFilter}
-              setStatusFilter={setStatusFilter}
+              setStatusFilter={(f) => {
+                setFilterChanged(true)
+                setStatusFilter(f)
+              }}
               confFilter={confFilter}
-              setConfFilter={setConfFilter}
+              setConfFilter={(f) => {
+                setFilterChanged(true)
+                setConfFilter(f)
+              }}
               position={index}
             />
-            {selected && (
+            {/* Round 5 P2-12: filters that match nothing clear the panel (no earlier student's review left on screen). */}
+            {selected && !(filterChanged && items.length === 0) && (
               <SubmissionReview
                 key={selected}
                 id={selected}
@@ -769,7 +786,14 @@ function BulkRelease({ assignmentId, deadline }: { assignmentId: string; deadlin
   })
   const high = useQuery(preview('high_confidence'))
   const reviewed = useQuery(preview('reviewed'))
-  const sel = open === 'high_confidence' ? high.data : open === 'reviewed' ? reviewed.data : undefined
+  // Round 5 P2-13: the preview is frozen when the dialog opens: a refetch after the release (or meanwhile) must not
+  // turn "Release 1 now" into "Release 0 now" while it is on screen. The ids sent are the ones shown.
+  const [frozen, setFrozen] = useState<BulkPreview | undefined>(undefined)
+  const openFor = (mode: BulkMode) => {
+    setFrozen(mode === 'high_confidence' ? high.data : reviewed.data)
+    setOpen(mode)
+  }
+  const sel = frozen
   const skipped = sel ? (Object.keys(SKIP_TEXT) as (keyof BulkPreview['skipped'])[]).filter((k) => sel.skipped[k] > 0).map((k) => SKIP_TEXT[k](sel.skipped[k])) : []
 
   async function run(when: 'now' | 'after_deadline' = 'now') {
@@ -792,12 +816,12 @@ function BulkRelease({ assignmentId, deadline }: { assignmentId: string; deadlin
   return (
     <>
       {!!high.data?.count && (
-        <Button size="sm" variant="outline" onClick={() => setOpen('high_confidence')}>
+        <Button size="sm" variant="outline" onClick={() => openFor('high_confidence')}>
           <Send className="size-4" /> Release all high-confidence ({high.data.count})
         </Button>
       )}
       {!!reviewed.data?.count && (
-        <Button size="sm" variant="outline" onClick={() => setOpen('reviewed')}>
+        <Button size="sm" variant="outline" onClick={() => openFor('reviewed')}>
           Release all reviewed ({reviewed.data.count})
         </Button>
       )}

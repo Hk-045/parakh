@@ -72,6 +72,7 @@ export interface Accuracy {
   kept_pct: number | null
   avg_change: number | null
   within_1_pct: number | null
+  within_1_count?: number
   most_changed: { category: Category; label: string; changed_pct: number } | null
 }
 export interface Overview {
@@ -133,6 +134,17 @@ export interface Glance {
 
 export const DAY_OPTIONS = [7, 30, 90] as const
 export const pctText = (n: number | null) => (n === null ? '–' : `${Math.round(n)}%`)
+
+/**
+ * Round 5 P1-4: a share that must not round up to 100%. Exactly 100% only when every one counts; above 99.5% one
+ * decimal, cut down (304 of 305 → 99.6%, never 100%); otherwise like pctText.
+ */
+export function shareText(n: number, total: number): string {
+  if (total <= 0) return '–'
+  if (n === total) return '100%'
+  const p = (n / total) * 100
+  return p > 99.5 ? `${(Math.floor(p * 10) / 10).toFixed(1)}%` : `${Math.min(99, Math.round(p))}%`
+}
 
 /** Heatmap / score cell colours: the same 60% and 70% lines as the cohort status rule (amber low, light green good). */
 export function scoreTone(pct: number): string {

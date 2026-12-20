@@ -21,6 +21,8 @@ export interface StudentListItem {
     is_late: boolean
     receipt_code: string
     late_penalty_pct: number
+    /** Round 5 P1-3: the faculty scheduled the release for this time */
+    release_at?: string | null
   }
   result: null | { total: number; released_at: string }
 }
@@ -73,6 +75,8 @@ export interface StudentAssignment {
   accepts: { exts: string[]; maxFiles: number; label: string; max_bytes?: Record<string, number> }
   /** File name of the dataset students download (template assignments), else null */
   dataset: string | null
+  /** Round 5 P1-8: rows and the date span of the dataset file ("45 rows · Jan–Jun 2024") */
+  dataset_info?: { rows: number; dates: string | null } | null
   submissions: HistoryItem[]
 }
 
@@ -176,6 +180,9 @@ export interface StudentResult {
   sql: { total: number; matched: number; expected_visible: boolean; results: StudentSqlResult[] } | null
   checks: ResultCheck[] | null
   checks_title: string | null
+  off_topic?: boolean
+  off_topic_note?: string | null
+  answers_hidden_until?: string | null
   security: { label: string; at: string; masked: string; advice: string }[]
   /** Inside the concern window (release + 7 days by default) */
   concerns_open: boolean
@@ -268,6 +275,7 @@ export function rowState(a: StudentListItem, now: number): {
   }
   if (a.latest) {
     // AI draft ready, under review, reviewed (or release scheduled): the work is with the faculty now.
+    if (a.latest.release_at && WITH_FACULTY.includes(a.latest.status)) return { label: `Reviewed · results open on ${formatIst(a.latest.release_at)}`, tone: 'neutral', action: 'Open' }
     const label = WITH_FACULTY.includes(a.latest.status) ? 'With faculty' : 'Submitted'
     return { label: a.latest.is_late ? `${label} · Late` : label, tone: a.latest.is_late ? 'warning' : 'neutral', action: 'Open' }
   }

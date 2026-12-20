@@ -1,6 +1,8 @@
-/** "Good morning" / "Good afternoon" / "Good evening" by local time. */
+import { istHour } from './deadline'
+
+/** "Good morning" / "Good afternoon" / "Good evening" by the time in India (Round 5 P3-20: never the browser's zone). */
 export function greeting(date = new Date()): string {
-  const h = date.getHours()
+  const h = istHour(date)
   if (h < 12) return 'Good morning'
   if (h < 17) return 'Good afternoon'
   return 'Good evening'

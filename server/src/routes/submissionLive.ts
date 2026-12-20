@@ -72,9 +72,14 @@ submissionLiveRouter.get('/submissions/:id/events', requireAuth, async (req, res
     const secrets = answerSecrets(g[0]?.checks ?? {}, g[0]?.cross_check);
     guardText = (t: string) => hideAnswers(t, secrets, g[0]?.type === 'sql');
   }
+  // Round 5 P1-3: a release scheduled for the deadline: the student sees "Reviewed · results open on <date>".
+  const sched = s.status !== 'released'
+    ? (await pool.query(`select release_at from public.evaluations where submission_id = $1 and released_at is null and release_at is not null`, [s.id])).rows[0]?.release_at ?? null
+    : null;
   res.json({
     status: s.status,
     is_latest: s.is_latest,
+    release_at: sched,
     manual_review_reason: s.manual_review_reason && (student ? studentSafe(s.manual_review_reason) : s.manual_review_reason),
     events: student ? visible.map((e) => ({ ...e, level: e.stage === 'eval_paused' ? 'info' : e.level, message: guardText(forStudent(e)) })) : rows,
   });

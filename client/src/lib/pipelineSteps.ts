@@ -1,6 +1,6 @@
 import type { SubmissionType } from './assignments'
 import type { PipelineEvent } from './student'
-import { istClock } from './deadline'
+import { formatIst, istClock } from './deadline'
 
 /**
  * The live pipeline (CLAUDE.md §5 Student, design/Pipeline). Built only from real events and the
@@ -29,6 +29,8 @@ export interface Pipeline {
   startedAt?: string
   /** Last event time (elapsed stops here when nothing is running) */
   lastAt?: string
+  /** Round 5 P1-3: reviewed; the result opens at this time */
+  releaseAt?: string
 }
 
 export interface EventsResponse {
@@ -36,17 +38,20 @@ export interface EventsResponse {
   is_latest: boolean
   manual_review_reason: string | null
   events: PipelineEvent[]
+  /** Round 5 P1-3: release scheduled by the faculty (not yet released) */
+  release_at?: string | null
 }
 
 const AFTER_REVIEW = ['ai_draft_ready', 'under_review', 'reviewed', 'released']
 const VERIFIED_TYPES: SubmissionType[] = ['sql', 'excel']
 const STATIC_TYPES: SubmissionType[] = ['github', 'notebook', 'code']
 
-export function buildPipeline(type: SubmissionType, status: string, events: PipelineEvent[]): Pipeline {
+export function buildPipeline(type: SubmissionType, status: string, events: PipelineEvent[], releaseAt?: string | null): Pipeline {
   const first = (stage: string) => events.find((e) => e.stage === stage)
   const all = (stage: string) => events.filter((e) => e.stage === stage)
   const released = status === 'released'
   const draftReady = AFTER_REVIEW.includes(status)
+  const scheduled = !!releaseAt && !released && draftReady
 
   type Def = {
     key: string
@@ -153,8 +158,11 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
       runningText: 'Scoring each rubric criterion, with a reason and evidence',
     },
     { key: 'draft', label: 'AI draft ready', done: draftReady, started: draftReady, hint: 'Your faculty gets the draft with all the evidence' },
-    { key: 'review', label: 'Faculty review', done: released, started: status === 'under_review' || status === 'ai_draft_ready' || status === 'reviewed', hint: 'Your faculty checks it and may adjust marks', runningText: 'Your faculty is reviewing it' },
-    { key: 'released', label: 'Released to you', done: released, started: released, hint: 'Marks, feedback and next steps appear here' },
+    // Round 5 P1-3: release scheduled → the review is finished; the result opens at that time.
+    scheduled
+      ? { key: 'review', label: 'Faculty review', done: true, started: true, detail: `Reviewed · results open on ${formatIst(releaseAt!)}`, hint: '' }
+      : { key: 'review', label: 'Faculty review', done: released, started: status === 'under_review' || status === 'ai_draft_ready' || status === 'reviewed', hint: 'Your faculty checks it and may adjust marks', runningText: 'Your faculty is reviewing it' },
+    { key: 'released', label: 'Released to you', done: released, started: released, hint: scheduled ? `Results open on ${formatIst(releaseAt!)}` : 'Marks, feedback and next steps appear here', ...(scheduled ? { runningText: `Results open on ${formatIst(releaseAt!)}` } : {}) },
   )
 
   // Everything before a done step is done too (e.g. after release), except optional steps that never ran.
@@ -193,6 +201,7 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
     phase: idx === -1 ? 'done' : stopped ? 'stopped' : waiting ? 'waiting' : draftReady ? 'review' : 'running',
     startedAt: events[0]?.created_at,
     lastAt: events[events.length - 1]?.created_at,
+    ...(scheduled ? { releaseAt: releaseAt! } : {}),
   }
 }
 
@@ -229,6 +238,7 @@ const STAGE_ORDER = [
   'crosscheck_detail', 'relevance_warning',
   'eval_paused', 'ai_started', 'ai_done',
   'retry', 'resubmission_requested', 'release_scheduled', 'released',
+  'concern_raised', 'concern_resolved', 'rereleased',
 ]
 const rank = (stage: string) => {
   const i = STAGE_ORDER.indexOf(stage)

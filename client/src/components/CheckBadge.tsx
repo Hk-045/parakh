@@ -1,4 +1,4 @@
-import { ShieldCheck, ScanText } from 'lucide-react'
+import { Check, Info, Minus, ShieldCheck, Sparkles, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
@@ -10,7 +10,7 @@ const STATIC_TIP = `${AI_READ_TIP} Before that, code read the files for common p
 
 const INFO = {
   verified: { label: 'Verified', icon: ShieldCheck, className: 'bg-status-success-bg text-status-success-fg', tip: VERIFIED_TIP },
-  ai_read: { label: 'Read by AI', icon: ScanText, className: 'bg-status-neutral-bg text-status-neutral-fg', tip: AI_READ_TIP },
+  ai_read: { label: 'Read by AI', icon: Sparkles, className: 'bg-status-ai-bg text-status-ai-fg', tip: AI_READ_TIP },
 } as const
 
 export default function CheckBadge({
@@ -35,11 +35,51 @@ export default function CheckBadge({
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span tabIndex={0} className={cn('inline-flex h-[22px] items-center gap-1 rounded-full px-2.5 text-xs font-medium', info.className, className)}>
-          <Icon className="size-3.5" strokeWidth={2} />
+        <span tabIndex={0} className={cn('inline-flex h-[22px] items-center gap-1 rounded-full px-2.5 text-xs font-medium whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', info.className, className)}>
+          <Icon className={cn('size-3.5', kind === 'verified' && 'text-verified')} strokeWidth={2} aria-hidden />
           {label ?? info.label}
         </span>
       </TooltipTrigger>
+      <TooltipContent className="max-w-64">{tip}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/**
+ * Round 6 §2: one chip for every check result in the app. One meaning per colour:
+ * green = passed / checked by code, violet = read by AI, grey = not run, red = failed, amber = needs a look.
+ * The label text is the caller's (unchanged wording); the icon says the same thing for anyone who can't see colour.
+ * With a tip, the chip is focusable and the tip opens from the keyboard too.
+ */
+export type VerifyKind = 'passed' | 'ai_read' | 'not_run' | 'failed' | 'warning' | 'info'
+const KIND: Record<VerifyKind, { icon: LucideIcon; className: string; iconClass?: string }> = {
+  passed: { icon: Check, className: 'bg-status-success-bg text-status-success-fg', iconClass: 'text-verified' },
+  ai_read: { icon: Sparkles, className: 'bg-status-ai-bg text-status-ai-fg' },
+  not_run: { icon: Minus, className: 'bg-status-neutral-bg text-status-neutral-fg' },
+  failed: { icon: X, className: 'bg-status-error-bg text-status-error-fg' },
+  warning: { icon: TriangleAlert, className: 'bg-status-warning-bg text-status-warning-fg', iconClass: 'text-warning-icon' },
+  info: { icon: Info, className: 'bg-status-neutral-bg text-status-neutral-fg' },
+}
+export function VerifyChip({ kind, label, tip, className }: { kind: VerifyKind; label: string; tip?: string; className?: string }) {
+  const k = KIND[kind]
+  const Icon = k.icon
+  const chip = (
+    <span
+      tabIndex={tip ? 0 : undefined}
+      className={cn(
+        'inline-flex h-[22px] items-center gap-1 rounded-full px-2 text-xs font-medium whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+        k.className,
+        className,
+      )}
+    >
+      <Icon className={cn('size-3.5 shrink-0', k.iconClass)} strokeWidth={2.25} aria-hidden />
+      {label}
+    </span>
+  )
+  if (!tip) return chip
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{chip}</TooltipTrigger>
       <TooltipContent className="max-w-64">{tip}</TooltipContent>
     </Tooltip>
   )

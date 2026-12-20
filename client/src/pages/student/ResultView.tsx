@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import StableTextarea from '@/components/StableTextarea'
 import { ShieldAlert, TriangleAlert } from 'lucide-react'
 import StatusBadge from '@/components/StatusBadge'
-import CheckBadge from '@/components/CheckBadge'
+import CheckBadge, { VerifyChip, type VerifyKind } from '@/components/CheckBadge'
 import { cn } from '@/lib/utils'
 import { formatWhen, type Receipt, type ResultEvidence, type StudentConcern, type StudentResult } from '@/lib/student'
 import { MiniTable, evidenceLabel, fmt } from '../faculty/SubmissionPanel'
@@ -260,11 +260,7 @@ function SqlResults({ sql, answers, deadline }: { sql: NonNullable<StudentResult
             onClick={() => setOpen(q.label)}
             className={cn('rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', open === q.label && 'ring-2 ring-primary/40')}
           >
-            <StatusBadge
-              label={`${q.label} ${q.status === 'match' ? '✓' : q.status === 'empty' ? '–' : '✗'}`}
-              tone={q.status === 'match' ? 'success' : q.status === 'empty' ? 'neutral' : 'warning'}
-              className="cursor-pointer"
-            />
+            <VerifyChip label={q.label} kind={q.status === 'match' ? 'passed' : q.status === 'empty' ? 'not_run' : 'failed'} className="cursor-pointer" />
           </button>
         ))}
       </div>
@@ -294,11 +290,11 @@ function SqlResults({ sql, answers, deadline }: { sql: NonNullable<StudentResult
   )
 }
 
-const MARK: Record<string, { mark: string; tone: 'success' | 'warning' | 'neutral'; label: string }> = {
-  pass: { mark: '✓', tone: 'success', label: 'Passed' },
-  warn: { mark: '⚠', tone: 'warning', label: 'Check' },
-  fail: { mark: '✗', tone: 'warning', label: 'Failed' },
-  unverified: { mark: '?', tone: 'neutral', label: 'Unverified' },
+const MARK: Record<string, { kind: VerifyKind; label: string }> = {
+  pass: { kind: 'passed', label: 'Passed' },
+  warn: { kind: 'warning', label: 'Check' },
+  fail: { kind: 'failed', label: 'Failed' },
+  unverified: { kind: 'not_run', label: 'Unverified' },
 }
 
 /** Round 5 P2-17: the "values open after the deadline" clause lives in one banner at the top, not in every reason. */
@@ -315,10 +311,10 @@ function ChecksList({ title, checks, deadline, kpi }: { title: string; checks: {
       {title && <h2 className="text-[15px] font-semibold">{title}</h2>}
       <ul className="flex flex-col">
         {checks.map((c, i) => {
-          const m = MARK[c.status] ?? { mark: '–', tone: 'neutral' as const, label: c.status }
+          const m = MARK[c.status] ?? { kind: 'not_run' as const, label: c.status }
           return (
             <li key={i} className="flex items-start gap-3 border-t py-2 text-sm first:border-t-0">
-              <StatusBadge label={`${m.mark} ${m.label}`} tone={m.tone} className="mt-0.5 shrink-0" />
+              <VerifyChip kind={m.kind} label={m.label} className="mt-0.5 shrink-0" />
               <span className="min-w-0">
                 <span className="font-medium">{c.label}</span> <span className="break-words text-muted-foreground">{c.detail}</span>
               </span>

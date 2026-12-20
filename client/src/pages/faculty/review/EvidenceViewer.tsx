@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import StatusBadge from '@/components/StatusBadge'
+import { VerifyChip, type VerifyKind } from '@/components/CheckBadge'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -284,7 +285,7 @@ function SqlText({ text }: { text: string }) {
   )
 }
 
-const QUESTION_TONE = (c?: QuestionCheck) => (!c ? 'neutral' : c.status === 'match' ? 'success' : c.status === 'empty' ? 'neutral' : 'warning')
+const QUESTION_KIND = (c?: QuestionCheck): VerifyKind => (!c ? 'info' : c.status === 'match' ? 'passed' : c.status === 'empty' ? 'not_run' : 'failed')
 
 function SqlViewer({ viewer, focus, checks }: { viewer: Extract<Viewer, { kind: 'sql' }>; focus: Focus; checks: QuestionCheck[] }) {
   const firstWrong = checks.find((c) => c.status !== 'match')?.label
@@ -308,7 +309,7 @@ function SqlViewer({ viewer, focus, checks }: { viewer: Extract<Viewer, { kind: 
               onClick={() => setLabel(x.label)}
               className={cn('rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', x.label === label && 'ring-2 ring-primary/50')}
             >
-              <StatusBadge label={`${x.label} ${!ck ? '' : ck.status === 'match' ? '✓' : `✗ ${chipText(ck.chip)}`}`.trim()} tone={QUESTION_TONE(ck)} className="cursor-pointer" />
+              <VerifyChip label={`${x.label}${!ck || ck.status === 'match' ? '' : ` ${chipText(ck.chip)}`}`} kind={QUESTION_KIND(ck)} className="cursor-pointer" />
             </button>
           )
         })}

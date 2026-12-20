@@ -7,7 +7,7 @@ import { TYPE_LABEL, formatBytes, type SubmissionType } from '@/lib/assignments'
 import { formatWhen } from '@/lib/student'
 import { clock, useSubmissionEvents } from '@/lib/pipeline'
 import StatusBadge from '@/components/StatusBadge'
-import CheckBadge from '@/components/CheckBadge'
+import CheckBadge, { VerifyChip, type VerifyKind } from '@/components/CheckBadge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -380,11 +380,11 @@ export interface ExcelCheckReport {
   formula_count: number
 }
 
-const EXCEL_MARK: Record<ExcelStatus, { mark: string; tone: 'success' | 'warning' | 'neutral'; label: string }> = {
-  pass: { mark: '✓', tone: 'success', label: 'Passed' },
-  warn: { mark: '⚠', tone: 'warning', label: 'Check' },
-  fail: { mark: '✗', tone: 'warning', label: 'Failed' },
-  skipped: { mark: '–', tone: 'neutral', label: 'Skipped' },
+const EXCEL_MARK: Record<ExcelStatus, { kind: VerifyKind; label: string }> = {
+  pass: { kind: 'passed', label: 'Passed' },
+  warn: { kind: 'warning', label: 'Check' },
+  fail: { kind: 'failed', label: 'Failed' },
+  skipped: { kind: 'not_run', label: 'Skipped' },
 }
 
 /** Workbook code checks: value checks, then structural checks, then the charts. */
@@ -396,7 +396,7 @@ export function ExcelChecks({ report }: { report: ExcelCheckReport }) {
   const errors = flagged('error_cells')
   const row = (c: ExcelCheckReport['checks'][number]) => (
     <li key={c.id} data-check={c.label.toLowerCase()} className="flex items-start gap-2 border-t px-3 py-2 first:border-t-0">
-      <StatusBadge label={`${EXCEL_MARK[c.status].mark} ${EXCEL_MARK[c.status].label}`} tone={EXCEL_MARK[c.status].tone} className="mt-0.5 shrink-0" />
+      <VerifyChip kind={EXCEL_MARK[c.status].kind} label={EXCEL_MARK[c.status].label} className="mt-0.5 shrink-0" />
       <div className="min-w-0 text-sm">
         <span className="font-medium">{c.label}</span>
         <p className="text-meta break-words">{c.detail}</p>
@@ -493,12 +493,12 @@ export function PageStrip({ pages, onOpen }: { pages: PagePicture[]; onOpen: (pa
   )
 }
 
-const CROSS_MARK = {
-  match: { label: '✓ Matches', tone: 'success' },
-  mismatch: { label: '✗ Differs', tone: 'warning' },
-  not_shown: { label: '– Not shown', tone: 'neutral' },
-  not_run: { label: '– Not run', tone: 'neutral' },
-} as const
+const CROSS_MARK: Record<CrossCheck['results'][number]['status'], { kind: VerifyKind; label: string; tip?: string }> = {
+  match: { kind: 'passed', label: 'Matches' },
+  mismatch: { kind: 'failed', label: 'Differs' },
+  not_shown: { kind: 'not_run', label: 'Not shown', tip: 'The dashboard does not show this value, so there was nothing to compare.' },
+  not_run: { kind: 'not_run', label: 'Not run', tip: 'Not compared: the dashboard was built from a different dataset (see the flag).' },
+}
 
 /** Dashboards: KPI values the AI read, compared by code with the values computed from the dataset. */
 export function CrossChecks({ check, onOpen }: { check: CrossCheck; onOpen: (page: number) => void }) {
@@ -522,7 +522,7 @@ export function CrossChecks({ check, onOpen }: { check: CrossCheck; onOpen: (pag
       <ul className="rounded-lg border">
         {check.results.map((r) => (
           <li key={r.label} className="flex items-start gap-2 border-t px-3 py-2 first:border-t-0">
-            <StatusBadge label={CROSS_MARK[r.status].label} tone={CROSS_MARK[r.status].tone} className="mt-0.5 shrink-0" />
+            <VerifyChip kind={CROSS_MARK[r.status].kind} label={CROSS_MARK[r.status].label} tip={CROSS_MARK[r.status].tip} className="mt-0.5 shrink-0" />
             <div className="min-w-0 text-sm">
               <span className="font-medium">{r.label}</span>
               <p className="text-meta break-words">
@@ -636,13 +636,14 @@ export interface NotebookCell {
   error: boolean
 }
 
-const STATIC_MARK: Record<StaticStatus, { mark: string; tone: 'success' | 'warning' | 'neutral'; label: string }> = {
-  pass: { mark: '✓', tone: 'success', label: 'Found' },
-  warn: { mark: '⚠', tone: 'warning', label: 'Check' },
-  fail: { mark: '✗', tone: 'warning', label: 'Problem' },
-  info: { mark: '·', tone: 'neutral', label: 'Info' },
-  na: { mark: '–', tone: 'neutral', label: 'Not applicable' },
-  unverified: { mark: '?', tone: 'neutral', label: 'Unverified' },
+// Static checks read files, they run nothing: a "Problem" is a hint for faculty (amber), not a proven failure (red).
+const STATIC_MARK: Record<StaticStatus, { kind: VerifyKind; label: string }> = {
+  pass: { kind: 'passed', label: 'Found' },
+  warn: { kind: 'warning', label: 'Check' },
+  fail: { kind: 'warning', label: 'Problem' },
+  info: { kind: 'info', label: 'Info' },
+  na: { kind: 'not_run', label: 'Not applicable' },
+  unverified: { kind: 'not_run', label: 'Unverified' },
 }
 const STATIC_GROUP: Record<string, string> = {
   structure: 'Structure',
@@ -686,7 +687,7 @@ export function StaticChecks({ report }: { report: StaticReport }) {
               .filter((c) => c.group === g)
               .map((c) => (
                 <li key={c.id} data-check={c.label.toLowerCase()} className="flex items-start gap-2 border-t px-3 py-2 first:border-t-0">
-                  <StatusBadge label={`${STATIC_MARK[c.status].mark} ${STATIC_MARK[c.status].label}`} tone={STATIC_MARK[c.status].tone} className="mt-0.5 shrink-0" />
+                  <VerifyChip kind={STATIC_MARK[c.status].kind} label={STATIC_MARK[c.status].label} className="mt-0.5 shrink-0" />
                   <div className="min-w-0 text-sm">
                     <span className="font-medium">{c.label}</span>
                     <p className="text-meta break-words">{c.detail}</p>

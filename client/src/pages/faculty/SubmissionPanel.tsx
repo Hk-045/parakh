@@ -394,12 +394,14 @@ export function ExcelChecks({ report }: { report: ExcelCheckReport }) {
   const flagged = (id: string) => report.checks.find((c) => c.id === id && c.status !== 'pass')?.cells ?? []
   const typed = flagged('typed_numbers')
   const errors = flagged('error_cells')
+  // Round 7: no formulas at all → "Typed numbers" has nothing to check (also for results stored before this rule).
+  const na = (c: ExcelCheckReport['checks'][number]) => c.id === 'typed_numbers' && report.formula_count === 0 && c.status !== 'warn'
   const row = (c: ExcelCheckReport['checks'][number]) => (
     <li key={c.id} data-check={c.label.toLowerCase()} className="flex items-start gap-2 border-t px-3 py-2 first:border-t-0">
-      <VerifyChip kind={EXCEL_MARK[c.status].kind} label={EXCEL_MARK[c.status].label} className="mt-0.5 shrink-0" />
+      <VerifyChip kind={na(c) ? 'not_run' : EXCEL_MARK[c.status].kind} label={na(c) ? 'Not applicable' : EXCEL_MARK[c.status].label} className="mt-0.5 shrink-0" />
       <div className="min-w-0 text-sm">
         <span className="font-medium">{c.label}</span>
-        <p className="text-meta break-words">{c.detail}</p>
+        <p className="text-meta break-words">{na(c) ? 'Not applicable: no formulas in the workbook' : c.detail}</p>
       </div>
     </li>
   )

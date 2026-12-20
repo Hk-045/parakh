@@ -557,7 +557,10 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
       }
     : null;
   const excel: Check[] | null = checks.excel
-    ? (checks.excel.checks as any[]).filter((c) => c.status !== 'skipped').map((c) => ({ label: c.label, status: c.status, detail: c.detail }))
+    ? (checks.excel.checks as any[])
+        // Round 7: with no formulas, "Typed numbers" checked nothing; it is not shown as passed (stored results too).
+        .filter((c) => c.status !== 'skipped' && !(c.id === 'typed_numbers' && checks.excel.formula_count === 0 && c.status === 'pass'))
+        .map((c) => ({ label: c.label, status: c.status, detail: c.detail }))
     : null;
   const stat: Check[] | null = checks.static
     ? (checks.static.checks as any[]).filter((c) => c.status !== 'na' && c.status !== 'info').map((c) => ({ label: c.label, status: c.status, detail: c.detail }))

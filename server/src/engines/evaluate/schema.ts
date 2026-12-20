@@ -121,7 +121,8 @@ export interface StoredResult {
   relevance: Relevance;
   relevance_note: string;
   /** Required features from the problem statement: found / missing, with evidence (citations checked by code). */
-  requirements: Requirement[];
+  /** Round 7: 'partly' is set by code (e.g. a formula asked for, but the workbook has no formulas). */
+  requirements: (Omit<Requirement, 'status'> & { status: Requirement['status'] | 'partly' })[];
   criteria: FinalCriterion[];
   total: number;
   max_total: number;

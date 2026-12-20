@@ -655,9 +655,12 @@ export function postprocess(input: PostprocessInput): StoredResult {
     }
   }
   // Required features: keep only citations to things the evaluator saw.
+  // Round 7: a requirement that asks for a formula or function (SUMIFS, COUNTIFS, a pivot…) is at most "partly" met
+  // when code found no formulas in the workbook: typed values may look like an answer, but not the method asked for.
+  const asksForFormula = /\b(?:formula|function|sumifs?|countifs?|averageifs?|[vx]lookup|index|match|sumproduct|pivot)/i
   const requirements = (ai.requirements ?? []).map((q) => ({
     requirement: q.requirement,
-    status: q.status,
+    status: (q.status === 'found' && input.work?.noFormulas && asksForFormula.test(q.requirement) ? 'partly' : q.status) as 'found' | 'missing' | 'partly',
     evidence: q.evidence.map(normalizeEvidence).filter((e) => !evidenceProblem(e, index)),
   }));
 

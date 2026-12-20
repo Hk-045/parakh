@@ -16,6 +16,8 @@ import { FLAG_LABEL, evidenceLabel, flagReason, fmt, type Detail, type Evidence 
 import { formatIst, istTime, sameIstDay } from '@/lib/deadline'
 
 /** Round 6 §3: every flag banner (injection, secrets, off-topic, AI vs code, other flags, manual review) in one style. */
+const ASKS_FOR_FORMULA = /\b(?:formula|function|sumifs?|countifs?|averageifs?|[vx]lookup|index|match|sumproduct|pivot)/i
+
 const FLAG_BANNER =
   'flex flex-col gap-1 rounded-lg border border-l-4 border-status-warning-fg/25 border-l-warning-icon bg-status-warning-bg px-3 py-2.5 text-[13px] text-status-warning-fg'
 
@@ -71,7 +73,7 @@ export interface ReviewData {
     ai_result: {
       relevance?: 'relevant' | 'partial' | 'off_topic'
       relevance_note?: string
-      requirements?: { requirement: string; status: 'found' | 'missing'; evidence: Evidence[] }[]
+      requirements?: { requirement: string; status: 'found' | 'missing' | 'partly'; evidence: Evidence[] }[]
       criteria: AiCriterion[]
       confidence: 'high' | 'medium' | 'low'
       confidence_reasons: string[]
@@ -197,6 +199,10 @@ export default function MarkingPanel({
   const safety = detail?.safety_check
   const disagree = (ai?.flags ?? []).filter((f) => f.type === 'ai_code_disagree')
   const offTopic = ai?.relevance === 'off_topic'
+  // Round 7: a requirement asking for a formula or function is "Partly" when code found no formulas in the workbook
+  // (the server sets this for new results; this keeps results stored before the rule consistent).
+  const reqStatus = (q: { requirement: string; status: 'found' | 'missing' | 'partly' }) =>
+    q.status === 'found' && detail?.excel_check?.formula_count === 0 && ASKS_FOR_FORMULA.test(q.requirement) ? 'partly' : q.status
   const otherFlags = (ai?.flags ?? []).filter((f) => !['ai_code_disagree', 'prompt_injection', 'off_topic'].includes(f.type))
   const manual = !ai
   const editingReleased = !!edit?.on && data.submission.status === 'released'
@@ -365,13 +371,17 @@ export default function MarkingPanel({
             {detail?.sql_check ? <span className="group-open:hidden">Show requirements</span> : null}
             <span className={detail?.sql_check ? 'hidden group-open:inline' : ''}>Requirements from the task</span>{' '}
             <span className="font-normal text-muted-foreground">
-              · {ai.requirements.filter((q) => q.status === 'found').length} of {ai.requirements.length} answered (read by AI)
+              · {ai.requirements.filter((q) => reqStatus(q) === 'found').length} of {ai.requirements.length} answered (read by AI)
             </span>
           </summary>
           <ul className="mt-1.5 flex flex-col gap-1">
             {ai.requirements.map((q, i) => (
               <li key={i} className="flex flex-wrap items-center gap-1.5">
-                <StatusBadge label={q.status === 'found' ? 'Answered' : 'Missing'} tone={q.status === 'found' ? 'success' : 'warning'} className="h-5 text-[11px]" />
+                <StatusBadge
+                  label={reqStatus(q) === 'found' ? 'Answered' : reqStatus(q) === 'partly' ? 'Partly' : 'Missing'}
+                  tone={reqStatus(q) === 'found' ? 'success' : 'warning'}
+                  className="h-5 text-[11px]"
+                />
                 <span>{q.requirement}</span>
                 {q.evidence.map((e, j) => (
                   <button

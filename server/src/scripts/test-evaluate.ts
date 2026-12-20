@@ -78,6 +78,15 @@ function unitChecks() {
   check('P0-1 no formulas: Data cleaning keeps 4/4, Formulas 0, Revenue summary capped at half', by('d').marks === 4 && by('f').marks === 0 && by('s').marks === 2, nf.criteria.map((c) => `${c.name} ${c.marks}`).join(', '));
   const owned = pp(xlAi5('Full: the grid is complete; the typed numbers are marked under Formulas.'), { rubric: XL5, work: { noFormulas: true } });
   check('P0-1 "marked under Formulas" → no second cap on that criterion', owned.criteria.find((c) => c.criterion_id === 's')!.marks === 4);
+  // Round 7 #5: a requirement asking for SUMIFS / a pivot is "partly" met when the workbook has no formulas.
+  const reqAi = { ...xlAi5('Full: the grid is complete.'), requirements: [
+    { requirement: 'Revenue by region with SUMIFS', status: 'found' as const, evidence: [] },
+    { requirement: 'Remove duplicate orders', status: 'found' as const, evidence: [] },
+  ] }
+  const rq = pp(reqAi, { rubric: XL5, work: { noFormulas: true } }).requirements
+  check('R7 no formulas: SUMIFS requirement → partly, cleaning requirement stays found', rq[0].status === 'partly' && rq[1].status === 'found', rq.map((q) => q.status).join(', '))
+  const rqF = pp(reqAi, { rubric: XL5, work: {} }).requirements
+  check('R7 with formulas: SUMIFS requirement stays found', rqF[0].status === 'found', rqF[0].status)
 
   // Round 5 P1-6: GenAI sample answers not checked against the PDF → that criterion at most medium, and it says why.
   const RAG = [{ id: 'e', name: 'Evidence it works', description: 'The 3 sample question/answer pairs are correct.', max_marks: 8 }, { id: 'r', name: 'Retrieval pipeline', max_marks: 10 }];

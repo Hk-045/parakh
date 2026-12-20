@@ -316,8 +316,13 @@ export async function checkWorkbook(buf: Buffer, valueChecks: ValueCheckInput[])
     id: 'typed_numbers',
     kind: 'structure',
     label: 'Typed numbers',
-    status: typed.length ? 'warn' : 'pass',
-    detail: typed.length ? `${typed.join(', ')} ${typed.length === 1 ? 'is a typed number' : 'are typed numbers'} in a formula column ⚠` : 'no typed numbers in formula columns ✓',
+    // Round 7: with no formulas at all there are no formula columns to check: "Not applicable", not "Passed".
+    status: typed.length ? 'warn' : formulas.length ? 'pass' : 'skipped',
+    detail: typed.length
+      ? `${typed.join(', ')} ${typed.length === 1 ? 'is a typed number' : 'are typed numbers'} in a formula column ⚠`
+      : formulas.length
+        ? 'no typed numbers in formula columns ✓'
+        : 'Not applicable: no formulas in the workbook',
     cells: typed,
   });
   const errors = all.filter((c) => c.type === 'e' || (c.value !== null && ERROR.test(c.value)));

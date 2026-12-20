@@ -73,14 +73,18 @@ export function HeadFilters({ domains, showDays = true }: { domains: string[]; s
 /** "↓ 4.4 pts": only when the server sent a trend (it does only when the previous period had data). The period is in the tooltip. */
 function Trend({ value, unit, days }: { value: number | undefined; unit: string; days: number }) {
   if (value === undefined) return null
-  if (value === 0) return <span title={`Same as the previous ${days} days`}>no change</span>
+  // Round 6 §6: one wording on every card: "<change> vs previous N days".
+  if (value === 0) return <span className="whitespace-nowrap">no change vs previous {days} days</span>
   const Icon = value > 0 ? ArrowUp : ArrowDown
   return (
-    <span className="inline-flex items-center gap-0.5 whitespace-nowrap" title={`${value > 0 ? 'Up' : 'Down'} ${Math.abs(value)}${unit} vs the previous ${days} days`}>
-      <Icon className="size-3.5" aria-hidden />
-      <span className="sr-only">{value > 0 ? 'Up' : 'Down'}</span>
-      {Math.abs(value)}
-      {unit}
+    <span className="inline-flex flex-wrap items-center gap-x-1">
+      <span className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-foreground">
+        <Icon className="size-3.5" aria-hidden />
+        <span className="sr-only">{value > 0 ? 'Up' : 'Down'}</span>
+        {Math.abs(value)}
+        {unit}
+      </span>
+      <span className="whitespace-nowrap">vs previous {days} days</span>
     </span>
   )
 }
@@ -129,17 +133,18 @@ function Body({ d, days, qs }: { d: Overview; days: number; qs: string }) {
       )}
       <SummaryCard d={d} pendingTo={list('pending')} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-        <StatCard label="Assignments" value={k.assignments} trend={<Trend value={d.trends.assignments} unit="" days={days} />} hint={`in ${days} days`} to={list('assignments')} />
+        <StatCard label="Assignments" definition="Assignments published to cohorts in scope in this period." value={k.assignments} trend={<Trend value={d.trends.assignments} unit="" days={days} />} hint={`in ${days} days`} to={list('assignments')} />
         {/* The trend is in points of the submission rate, so the card leads with the rate. */}
         <StatCard
           label="Submitted"
+          definition="Share of due submissions that came in, across cohorts in scope."
           value={k.submission_rate === null ? k.submissions : pctText(k.submission_rate)}
           trend={k.submission_rate === null ? undefined : <Trend value={d.trends.submission_rate} unit=" pts" days={days} />}
           hint={k.submission_rate === null ? `${k.submissions} submissions · no deadline yet` : `of ${k.expected_due} due`}
           to={list('submissions')}
         />
         <StatCard
-          label="Pending review"
+          label="Pending review" definition="Submissions with an AI draft or a review that is not released yet."
           value={k.pending_review}
           hint={
             [k.reviewed_not_released ? `${k.reviewed_not_released} reviewed, not released` : '', k.scheduled_release ? `${k.scheduled_release} release after deadline` : '']
@@ -149,21 +154,21 @@ function Body({ d, days, qs }: { d: Overview; days: number; qs: string }) {
           to={list('pending')}
         />
         <StatCard
-          label="Late or missing"
+          label="Late or missing" definition="Submitted after the deadline, or not submitted by a passed deadline."
           value={k.late_or_missing}
           trend={<Trend value={d.trends.late_or_missing} unit="" days={days} />}
           hint={<>{k.late} late · {k.missing} missing</>}
           to={list('late_missing')}
         />
         <StatCard
-          label="Average score"
+          label="Average score" definition="Mean final score of released results, as a share of total marks."
           value={pctText(k.average)}
           trend={<Trend value={d.trends.average} unit=" pts" days={days} />}
           hint={<>{k.released ? `${k.released} results` : 'No results yet'}</>}
           to={list('released')}
         />
         <StatCard
-          label="Concerns"
+          label="Concerns" definition="Concerns students raised on released results."
           value={k.concerns_total}
           trend={<Trend value={d.trends.concerns_total} unit="" days={days} />}
           hint={<>{k.concerns_open} open</>}
@@ -204,7 +209,26 @@ function CohortsTable({ rows, rule, qs }: { rows: CohortRow[]; rule: string; qs:
       ),
     },
     { key: 'faculty', header: 'Faculty', hideOnMobile: true, cell: (r) => r.faculty ?? '–' },
-    { key: 'rate', header: 'Submission rate', align: 'right', sortValue: (r) => r.submission_rate, cell: (r) => <span className="tabular-nums">{pctText(r.submission_rate)}</span> },
+    {
+      key: 'rate',
+      header: 'Submission rate',
+      align: 'right',
+      sortValue: (r) => r.submission_rate,
+      // Round 6 §6: a plain CSS bar beside the number (no chart library).
+      cell: (r) => (
+        <span className="inline-flex items-center justify-end gap-2">
+          {r.submission_rate !== null && (
+            <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-muted sm:block" aria-hidden>
+              <span
+                className={cn('block h-full rounded-full', r.status === 'on_track' ? 'bg-verified' : r.status === 'no_data' ? 'bg-muted-foreground/40' : 'bg-warning-icon')}
+                style={{ width: `${Math.max(0, Math.min(100, r.submission_rate))}%` }}
+              />
+            </span>
+          )}
+          <span className="tabular-nums">{pctText(r.submission_rate)}</span>
+        </span>
+      ),
+    },
     { key: 'pending', header: 'Pending', align: 'right', sortValue: (r) => r.pending, cell: (r) => <span className="tabular-nums">{r.pending}</span> },
     { key: 'late', header: 'Late', align: 'right', sortValue: (r) => r.late, cell: (r) => <span className="tabular-nums">{r.late}</span>, hideOnMobile: true },
     { key: 'average', header: 'Average', align: 'right', sortValue: (r) => r.average, cell: (r) => <span className="tabular-nums">{pctText(r.average)}</span> },
@@ -443,10 +467,10 @@ function AccuracyCard({ a, days, data }: { a: Accuracy; days: number; data: Over
 
 /** Round 5 P3-21: each summary line's link says where it goes. */
 const LINK_TEXT: Record<string, string> = {
-  cohorts: 'View cohorts →',
+  cohorts: 'View cohort performance →',
   'weak-areas': 'View weak areas →',
-  'at-risk': 'View students →',
-  pending: 'View list →',
+  'at-risk': 'View affected students →',
+  pending: 'Open review list →',
 }
 
 /** Plain-language summary from the numbers below (simple rules, no AI). Each line jumps to its section. */
@@ -464,20 +488,24 @@ function SummaryCard({ d, pendingTo }: { d: Overview; pendingTo: string }) {
     window.setTimeout(() => el.classList.remove('ring-2', 'ring-link', 'ring-offset-2'), 2000)
   }
   return (
-    <section className="rounded-xl border bg-card px-4 py-3.5" aria-label="Summary">
-      <h2 className="mb-1.5 text-[13px] font-medium text-muted-foreground">In short</h2>
-      <ul className="flex flex-col gap-1">
-        {lines.map((l) => (
-          <li key={l.target}>
+    // Round 6 §6: the same lines as "In short", the first one called out as the priority.
+    <section className="rounded-xl border bg-card px-4 py-3.5" aria-label="Priority insight">
+      <h2 className="mb-2 text-[13px] font-medium text-muted-foreground">Priority insight</h2>
+      <ul className="flex flex-col gap-1.5">
+        {lines.map((l, i) => (
+          <li key={l.target} className={cn(i === 0 && 'mb-1 rounded-lg border-l-4 px-3 py-2', i === 0 && (l.tone === 'warning' ? 'border-l-warning-icon bg-status-warning-bg/60' : 'border-l-verified bg-status-success-bg/60'))}>
             <button
               type="button"
               onClick={() => go(l)}
-              className="group inline-flex items-start gap-2 rounded text-left text-[15px] hover:text-link focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className={cn(
+                'group inline-flex flex-wrap items-baseline gap-x-2 rounded text-left hover:text-link focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                i === 0 ? 'text-[16px] font-semibold' : 'text-[15px]',
+              )}
             >
-              <span className={cn('mt-[7px] size-2 shrink-0 rounded-full', l.tone === 'warning' ? 'bg-status-warning-fg' : 'bg-link')} aria-hidden />
+              {i > 0 && <span className={cn('size-2 shrink-0 translate-y-[-1px] rounded-full', l.tone === 'warning' ? 'bg-warning-icon' : 'bg-verified')} aria-hidden />}
               {l.text}
-              <span className="text-[13px] text-link opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-                {LINK_TEXT[l.target] ?? 'View list →'}
+              <span className={cn('text-[13px] font-medium text-link', i > 0 && 'opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100')}>
+                {LINK_TEXT[l.target] ?? 'Open review list →'}
               </span>
             </button>
           </li>

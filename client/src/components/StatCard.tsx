@@ -12,10 +12,12 @@ interface Props {
   to?: string
   /** Next-step link text shown under the number, e.g. "Start reviewing" */
   action?: string
+  /** Round 6 §6: one line saying what the number counts (hover title, and read by screen readers) */
+  definition?: string
   className?: string
 }
 
-export default function StatCard({ label, value, hint, trend, to, action, className }: Props) {
+export default function StatCard({ label, value, hint, trend, to, action, definition, className }: Props) {
   const body = (
     <>
       <span className="text-meta">{label}</span>
@@ -28,9 +30,9 @@ export default function StatCard({ label, value, hint, trend, to, action, classN
     </>
   )
   const base = 'flex flex-col gap-1 rounded-xl border bg-card px-[18px] py-4'
-  if (!to) return <div className={cn(base, className)}>{body}</div>
+  if (!to) return <div title={definition} className={cn(base, className)}>{body}</div>
   return (
-    <Link to={to} className={cn(base, 'text-foreground no-underline transition-colors hover:border-link/50', className)}>
+    <Link to={to} title={definition} aria-description={definition} className={cn(base, 'text-foreground no-underline transition-colors hover:border-link/50', className)}>
       {body}
     </Link>
   )

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 /** The only place status colors live (CLAUDE.md §17). Always color + text label. */
-export type Tone = 'success' | 'warning' | 'error' | 'neutral'
+export type Tone = 'success' | 'warning' | 'error' | 'neutral' | 'ai'
 
 const toneClass: Record<Tone, string> = {
   success: 'bg-status-success-bg text-status-success-fg',
@@ -10,6 +10,8 @@ const toneClass: Record<Tone, string> = {
   // Only for real errors (our failures, destructive actions). Never for low marks.
   error: 'bg-status-error-bg text-status-error-fg',
   neutral: 'bg-status-neutral-bg text-status-neutral-fg',
+  // Round 6: the AI's own number or reading (violet), next to what faculty or code decided.
+  ai: 'bg-status-ai-bg text-status-ai-fg',
 }
 
 export const STATUS: Record<string, { label: string; tone: Tone }> = {

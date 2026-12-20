@@ -302,6 +302,8 @@ function QueuePanel({
                 aria-current={active || undefined}
                 className={cn(
                   'flex w-full flex-col gap-1.5 border-t border-l-[3px] border-l-transparent px-4 py-3 text-left first:border-t-0 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
+                  // Round 6 §3: flagged work stands out in the list (amber rule) until it is the one open.
+                  !active && /^(Flagged|Off-topic)/.test(b.label) && 'border-l-warning-icon/70',
                   active && 'border-l-primary bg-[#EEF5F0]',
                 )}
               >

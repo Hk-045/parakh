@@ -38,7 +38,7 @@ export type Viewer =
     }
   | { kind: 'pages'; insights: string | null }
 
-/** An evidence chip the faculty clicked: the viewer opens and highlights it. n changes on every click. */
+/** An evidence chip the faculty clicked: the viewer opens and highlights it (Round 6: one amber outline everywhere). n changes on every click. */
 export type Focus = (Evidence & { check?: string; n: number }) | null
 
 /** "cell 7" (how notebook evidence is stored) → 7 */
@@ -169,7 +169,7 @@ function FilesViewer({ viewer, focus, report }: { viewer: Extract<Viewer, { kind
           <h3 className="text-[13px] font-semibold">Sample inputs and outputs (from the student)</h3>
           <ol className="flex flex-col gap-2">
             {viewer.sample_outputs.map((s) => (
-              <li key={s.sample} className={cn('rounded-lg border bg-card p-3 text-sm', focus?.sample === s.sample && 'ring-2 ring-primary/40')}>
+              <li key={s.sample} className={cn('rounded-lg border bg-card p-3 text-sm', focus?.sample === s.sample && 'ring-2 ring-warning-icon')}>
                 <div className="text-meta">Sample {s.sample}</div>
                 <p className="mt-1">
                   <span className="font-medium">Input:</span> {s.input}
@@ -210,7 +210,7 @@ function NotebookViewer({ viewer, focus, report }: { viewer: Extract<Viewer, { k
             <li
               key={c.cell}
               ref={focused ? (el) => void (target.current = el) : undefined}
-              className={cn('rounded-lg border bg-card', mine.length > 0 && 'border-status-warning-fg/40 bg-status-warning-bg/40', focused && 'ring-2 ring-primary/50')}
+              className={cn('rounded-lg border bg-card', mine.length > 0 && 'border-status-warning-fg/40 bg-status-warning-bg/40', focused && 'ring-2 ring-warning-icon')}
             >
               <div className="flex items-center justify-between gap-2 border-b px-3 py-1 text-[11px] text-muted-foreground">
                 <span className="font-mono tabular-nums">
@@ -400,7 +400,7 @@ function ExcelViewer({ viewer, focus }: { viewer: Extract<Viewer, { kind: 'excel
                 </thead>
                 <tbody>
                   {s.formulas.map((f) => (
-                    <tr key={f.cell} ref={hit(f.cell) ? (el) => void (target.current = el) : undefined} className={cn('border-t', hit(f.cell) && 'bg-[rgba(250,204,21,0.22)]')}>
+                    <tr key={f.cell} ref={hit(f.cell) ? (el) => void (target.current = el) : undefined} className={cn('border-t', hit(f.cell) && 'bg-[rgba(250,204,21,0.22)] outline outline-1 -outline-offset-1 outline-warning-icon')}>
                       <td className="px-2 py-1 font-semibold">{f.cell}</td>
                       <td className="px-2 py-1 break-all">{f.formula.startsWith('=') ? f.formula : `=${f.formula}`}</td>
                       <td className="px-2 py-1 text-right tabular-nums">{f.display ?? f.value ?? '–'}</td>
@@ -430,7 +430,7 @@ function ExcelViewer({ viewer, focus }: { viewer: Extract<Viewer, { kind: 'excel
                       <tr key={r.row} className="border-t">
                         <td className="px-1.5 py-1 text-muted-foreground">{r.row}</td>
                         {cols.map((c) => (
-                          <td key={c} className={cn('px-1.5 py-1 whitespace-nowrap', hit(`${c}${r.row}`) && 'bg-[rgba(250,204,21,0.22)]')}>
+                          <td key={c} className={cn('px-1.5 py-1 whitespace-nowrap', hit(`${c}${r.row}`) && 'bg-[rgba(250,204,21,0.22)] outline outline-1 -outline-offset-1 outline-warning-icon')}>
                             <CellText text={r.cells[c] ?? ''} />
                           </td>
                         ))}
@@ -446,7 +446,7 @@ function ExcelViewer({ viewer, focus }: { viewer: Extract<Viewer, { kind: 'excel
               <span className="text-meta">Text on this sheet</span>
               <ul className="rounded border text-[13px]">
                 {s.text_cells.map((t) => (
-                  <li key={t.cell} className={cn('flex gap-2 border-t px-2 py-1 first:border-t-0', hit(t.cell) && 'bg-[rgba(250,204,21,0.22)]')}>
+                  <li key={t.cell} className={cn('flex gap-2 border-t px-2 py-1 first:border-t-0', hit(t.cell) && 'bg-[rgba(250,204,21,0.22)] outline outline-1 -outline-offset-1 outline-warning-icon')}>
                     <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{t.cell}</span>
                     <span className="min-w-0 break-words">{t.text}</span>
                   </li>
@@ -486,7 +486,7 @@ function PagesViewer({ pages, insights, focus }: { pages: Detail['pages']; insig
           ))}
         </div>
       )}
-      <div className={cn('rounded-xl border bg-card p-2', focus?.page === page && 'ring-2 ring-primary/40')}>
+      <div className={cn('rounded-xl border bg-card p-2', focus?.page === page && 'ring-2 ring-warning-icon')}>
         {shown?.url ? (
           <img src={shown.url} alt={`Page ${page} of the dashboard`} className="w-full rounded" width={shown.width} height={shown.height} />
         ) : (

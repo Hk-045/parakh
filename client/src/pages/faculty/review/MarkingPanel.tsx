@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Eye, Info, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
+import { CalendarClock, Eye, Info, Loader2, MoreHorizontal, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -14,6 +14,10 @@ import { cn } from '@/lib/utils'
 import ManualReviewTools, { OriginalWorkLinks } from './ManualReviewTools'
 import { FLAG_LABEL, evidenceLabel, flagReason, fmt, type Detail, type Evidence } from '../SubmissionPanel'
 import { formatIst, istTime, sameIstDay } from '@/lib/deadline'
+
+/** Round 6 §3: every flag banner (injection, secrets, off-topic, AI vs code, other flags, manual review) in one style. */
+const FLAG_BANNER =
+  'flex flex-col gap-1 rounded-lg border border-l-4 border-status-warning-fg/25 border-l-warning-icon bg-status-warning-bg px-3 py-2.5 text-[13px] text-status-warning-fg'
 
 export interface RubricRow {
   id: string
@@ -242,8 +246,9 @@ export default function MarkingPanel({
 
       {/* Banners: prompt injection, security findings, AI vs code, manual review */}
       {safety && safety.injection.length > 0 && (
-        <div role="alert" className="flex flex-col gap-1 rounded-lg border border-status-warning-fg/30 bg-status-warning-bg px-3 py-2.5 text-[13px] text-status-warning-fg">
-          <span className="font-semibold">
+        <div role="alert" className={FLAG_BANNER}>
+          <span className="flex items-center gap-1.5 font-semibold">
+            <TriangleAlert className="size-4 shrink-0 text-warning-icon" aria-hidden />
             Possible prompt injection: {safety.injection[0].at}
             {safety.injection.length > 1 && ` and ${safety.injection.length - 1} more`}
           </span>
@@ -252,19 +257,25 @@ export default function MarkingPanel({
         </div>
       )}
       {safety && safety.secrets.length > 0 && (
-        <div className="flex flex-col gap-1 rounded-lg border px-3 py-2.5 text-[13px]">
-          <span className="font-semibold">Security findings ({safety.secrets.length})</span>
+        <div className={FLAG_BANNER}>
+          <span className="flex items-center gap-1.5 font-semibold">
+            <TriangleAlert className="size-4 shrink-0 text-warning-icon" aria-hidden />
+            Security findings ({safety.secrets.length})
+          </span>
           {safety.secrets.slice(0, 4).map((s, i) => (
             <span key={i} className="break-words">
               {s.label} · {s.at} · <span className="font-mono text-xs">{s.masked}</span>
             </span>
           ))}
-          <span className="text-meta">Values are masked. The advice reaches the student with the feedback.</span>
+          <span>Values are masked. The advice reaches the student with the feedback.</span>
         </div>
       )}
       {offTopic && ai && (
-        <div role="alert" className="flex flex-col gap-1.5 rounded-lg border border-status-warning-fg/30 bg-status-warning-bg px-3 py-2.5 text-[13px] text-status-warning-fg">
-          <span className="font-semibold">Off-topic submission · needs manual review</span>
+        <div role="alert" className={FLAG_BANNER}>
+          <span className="flex items-center gap-1.5 font-semibold">
+            <TriangleAlert className="size-4 shrink-0 text-warning-icon" aria-hidden />
+            Off-topic submission · needs manual review
+          </span>
           <span>{ai.relevance_note || "The work doesn't match the assignment."} Code set every criterion to 0. It is never released in bulk.</span>
           {!locked && (
             <button
@@ -283,17 +294,22 @@ export default function MarkingPanel({
         </div>
       )}
       {disagree.length > 0 && (
-        <div role="alert" className="flex flex-col gap-1 rounded-lg border border-status-warning-fg/30 bg-status-warning-bg px-3 py-2.5 text-[13px] text-status-warning-fg">
-          <span className="font-semibold">AI and code check disagree</span>
+        <div role="alert" className={FLAG_BANNER}>
+          <span className="flex items-center gap-1.5 font-semibold">
+            <TriangleAlert className="size-4 shrink-0 text-warning-icon" aria-hidden />
+            AI and code check disagree
+          </span>
           {disagree.map((f, i) => (
             <span key={i}>{f.detail}</span>
           ))}
         </div>
       )}
       {otherFlags.length > 0 && (
-        <ul className="flex flex-col gap-1 rounded-lg bg-status-warning-bg px-3 py-2.5 text-[13px] text-status-warning-fg">
+        <ul className={FLAG_BANNER}>
           {otherFlags.map((f, i) => (
-            <li key={i}>
+            <li key={i} className="flex gap-1.5">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-icon" aria-hidden />
+              <span className="min-w-0">
               {/* The detail often starts with the label already: show it once. */}
               {f.detail.toLowerCase().startsWith((FLAG_LABEL[f.type] ?? f.type).toLowerCase()) ? (
                 <>
@@ -305,12 +321,13 @@ export default function MarkingPanel({
                   <span className="font-semibold">{FLAG_LABEL[f.type] ?? f.type}:</span> {f.detail}
                 </>
               )}
+              </span>
             </li>
           ))}
         </ul>
       )}
       {manual && (
-        <p className="rounded-lg bg-status-warning-bg px-3 py-2.5 text-[13px] text-status-warning-fg">
+        <p className={FLAG_BANNER}>
           <span className="font-semibold">Needs manual review.</span> There is no AI draft{data.submission.manual_review_reason ? ` (${data.submission.manual_review_reason})` : ''}. Mark each criterion from the rubric, read it again, or ask the student to submit again.
         </p>
       )}
@@ -424,7 +441,8 @@ export default function MarkingPanel({
           </p>
         </div>
       ) : locked ? (
-        <p className="sticky bottom-0 z-10 -mx-5 mt-auto flex flex-wrap items-center gap-x-1.5 border-t bg-card px-5 pt-3 pb-4 text-[13px]">
+        // Round 6 §3: a released result reads differently from the action footer (green top rule, tinted).
+        <p className="sticky bottom-0 z-10 -mx-5 mt-auto flex flex-wrap items-center gap-x-1.5 border-t-2 border-t-verified bg-[#F2F8F4] px-5 pt-3 pb-4 text-[13px]">
           {data.submission.status === 'released' && data.review.released_at ? (
             <>
               <span>
@@ -454,8 +472,10 @@ export default function MarkingPanel({
       ) : (
         <div className="sticky bottom-0 z-10 -mx-5 mt-auto flex flex-col gap-2 border-t bg-card px-5 pt-3 pb-4">
           {data.review.release_at && (
-            <p className="flex items-center justify-between gap-2 rounded-lg bg-[#E3EFE7] px-3 py-2 text-[13px] text-[#1D5C42]">
-              <span>Release scheduled for {formatIst(data.review.release_at)}. Saved changes go out with it.</span>
+            <p className="flex items-center justify-between gap-2 rounded-lg border border-l-4 border-status-success-fg/20 border-l-verified bg-status-success-bg px-3 py-2 text-[13px] text-status-success-fg">
+              <span className="flex items-center gap-1.5">
+                <CalendarClock className="size-4 shrink-0" aria-hidden />
+                Release scheduled for {formatIst(data.review.release_at)}. Saved changes go out with it.</span>
               <button type="button" className="shrink-0 font-medium hover:underline" onClick={onCancelSchedule}>
                 Cancel
               </button>
@@ -560,7 +580,7 @@ function CriterionRow({
       </div>
       {bad && <span className="text-[12px] text-status-error-fg">Use a number from 0 to {fmt(r.max_marks)} (steps of 0.5).</span>}
       <div className="flex flex-wrap items-center gap-1.5">
-        {edited && <StatusBadge label={`Edited · AI ${fmt(ai!.marks)} → you ${fmt(shown!)}`} tone="neutral" className="h-5 text-[11px]" />}
+        {edited && <StatusBadge label={`Edited · AI ${fmt(ai!.marks)} → you ${fmt(shown!)}`} tone="ai" className="h-5 text-[11px] tabular-nums" />}
         {ai && ai.confidence !== 'high' && <StatusBadge status={`${ai.confidence}_confidence`} className="h-5 text-[11px]" />}
       </div>
       {ai ? <ReasonBlock ai={ai} max={r.max_marks} /> : <p className="text-meta">{r.description}</p>}

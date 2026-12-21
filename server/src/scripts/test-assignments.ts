@@ -285,7 +285,7 @@ function round8Checks() {
   const manyLevels = toolkitDraft();
   manyLevels.rubric[2].levels = Array.from({ length: 7 }, (_, k) => ({ label: `L${k}`, description: 'd', marks: 0 }));
   const ml = publishProblems(manyLevels);
-  check('R8: 7 levels → "Criterion 3 (Charts): 7 levels; the most is 6."', ml[0] === 'Criterion 3 (Charts): 7 levels; the most is 6.', ml.join(' | '));
+  check('R8: 7 levels → "Skill 3 (Charts): 7 levels; the most is 6."', ml[0] === 'Skill 3 (Charts): 7 levels; the most is 6.', ml.join(' | '));
 
   const all = [...over, ...lq, ...ml];
   check('R8: no problem is generic ("incomplete", "fill in every field")', all.length > 0 && !all.some((m) => /incomplete|fill in every field/i.test(m)), all.join(' | '));

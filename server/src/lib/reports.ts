@@ -1,0 +1,412 @@
+/**
+ * Round 10: admin reports (Overview, Batches, Faculty, student profile). Reads rows for the batches in scope,
+ * then every number comes from lib/metrics.ts, so each definition lives in one place.
+ */
+import { pool } from './db.js';
+import { hideTest } from './testData.js';
+import { CATEGORY_LABEL, categoryFor } from './categories.js';
+import {
+  RULE_TEXT,
+  batchHealth,
+  batchLine,
+  facultyHealth,
+  facultyLine,
+  isClosed,
+  isEligible,
+  perAssignment,
+  scorePct,
+  strongestWeakest,
+  studentHelp,
+  summarize,
+  uniquePairs,
+  waitingDays,
+  weakSkills,
+  type SkillRow,
+  type WorkPair,
+} from './metrics.js';
+import { isFailedEvaluation, reviewState } from './status.js';
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+export interface BatchInfo {
+  id: string;
+  name: string;
+  domain: string;
+  program: string;
+  start_date: string | null;
+  archived_at: string | null;
+  is_demo: boolean;
+  /** Active students now (not removed, not deactivated) */
+  students: number;
+  faculty: { id: string; name: string }[];
+}
+
+export async function batchesIn(ids: string[]): Promise<BatchInfo[]> {
+  if (!ids.length) return [];
+  const { rows } = await pool.query<BatchInfo>(
+    `select c.id, c.name, c.domain, c.program, c.start_date, c.archived_at, c.is_demo,
+            (select count(*)::int from public.cohort_students cs join public.profiles p on p.id = cs.student_id
+              where cs.cohort_id = c.id and cs.removed_at is null and p.deactivated_at is null) as students,
+            coalesce((select json_agg(json_build_object('id', p.id, 'name', p.name) order by p.name)
+                        from public.cohort_faculty cf join public.profiles p on p.id = cf.faculty_id
+                       where cf.cohort_id = c.id), '[]') as faculty
+       from public.cohorts c where c.id = any($1::uuid[]) order by c.start_date nulls last, c.name`,
+    [ids],
+  );
+  return rows;
+}
+
+/** Every (assignment given to a batch) × (student ever enrolled there), with the latest submission and its evaluation. */
+export async function workPairs(cohortIds: string[]): Promise<WorkPair[]> {
+  if (!cohortIds.length) return [];
+  const { rows } = await pool.query<WorkPair>(
+    `select a.id as assignment_id, a.title, a.created_by, a.total_marks::float as total_marks, a.deadline,
+            ac.cohort_id, cs.student_id, p.name as student_name,
+            cs.enrolled_at, cs.removed_at, p.deactivated_at,
+            s.id as submission_id, s.cohort_id as sub_cohort_id, s.status, s.is_late, s.submitted_at,
+            coalesce(e.created_at, s.submitted_at) as ready_at,
+            case when s.status = 'released' then e.total_final::float end as total_final,
+            case when s.status = 'released' then e.released_at end as released_at,
+            case when s.status <> 'released' then e.release_at end as release_at,
+            case when s.status = 'released' then (
+              select case when count(*) filter (where c ? 'ai_marks' and c->>'ai_marks' is not null) = 0 then null
+                          else bool_or(c->>'ai_marks' is not null and abs((c->>'marks')::float - (c->>'ai_marks')::float) > 1e-6) end
+                from jsonb_array_elements(coalesce(e.final_result->'criteria', '[]'::jsonb)) c) end as ai_changed
+       from public.assignments a
+       join public.assignment_cohorts ac on ac.assignment_id = a.id
+       join public.cohort_students cs on cs.cohort_id = ac.cohort_id
+       join public.profiles p on p.id = cs.student_id
+       left join public.submissions s on s.assignment_id = a.id and s.student_id = cs.student_id and s.is_latest
+       left join public.evaluations e on e.submission_id = s.id
+      where a.status = 'published' and ac.cohort_id = any($1::uuid[])${hideTest('a')}`,
+    [cohortIds],
+  );
+  return rows;
+}
+
+/** Released skill marks (final), one row per criterion, with the batch it was given in. */
+async function skillRows(cohortIds: string[], studentId?: string): Promise<(SkillRow & { cohort_id: string })[]> {
+  if (!cohortIds.length) return [];
+  const { rows } = await pool.query(
+    `select distinct on (s.id, c->>'criterion_id', ac.cohort_id) ac.cohort_id, s.student_id,
+            (c->>'marks')::float as marks, (c->>'max_marks')::float as max_marks,
+            coalesce(rc.name, c->>'name') as name, coalesce(rc.description, '') as description, rc.category
+       from public.assignments a
+       join public.assignment_cohorts ac on ac.assignment_id = a.id
+       join public.cohort_students cs on cs.cohort_id = ac.cohort_id
+       join public.submissions s on s.assignment_id = a.id and s.student_id = cs.student_id and s.is_latest and s.status = 'released'
+       join public.evaluations e on e.submission_id = s.id
+       cross join lateral jsonb_array_elements(coalesce(e.final_result->'criteria', '[]'::jsonb)) c
+       left join public.rubric_criteria rc on rc.id::text = c->>'criterion_id'
+      where a.status = 'published' and ac.cohort_id = any($1::uuid[])${hideTest('a')}
+        and ($2::uuid is null or s.student_id = $2)`,
+    [cohortIds, studentId ?? null],
+  );
+  return rows
+    .filter((r) => r.max_marks > 0 && r.marks !== null)
+    .map((r) => {
+      const category = categoryFor(r.name ?? '', r.description, r.category);
+      return { cohort_id: r.cohort_id, student_id: r.student_id, category, label: CATEGORY_LABEL[category], marks: r.marks, max_marks: r.max_marks };
+    });
+}
+
+// ---- Batches -------------------------------------------------------------------------------------------------------
+
+function batchRow(b: BatchInfo, pairs: WorkPair[], now: Date) {
+  const mine = pairs.filter((p) => p.cohort_id === b.id);
+  const s = summarize(mine, now);
+  const per = perAssignment(mine, now);
+  const health = batchHealth(s, per);
+  return {
+    id: b.id,
+    name: b.name,
+    domain: b.domain,
+    archived: !!b.archived_at,
+    students: b.students,
+    faculty: b.faculty,
+    closed_assignments: s.closed_assignments,
+    open_assignments: s.open_assignments,
+    expected: s.expected,
+    submission_rate: s.submission_rate,
+    average: s.average,
+    released: s.released,
+    status: health.status,
+    reasons: health.reasons,
+  };
+}
+
+export async function batchList(ids: string[], now = new Date()) {
+  const [batches, pairs] = await Promise.all([batchesIn(ids), workPairs(ids)]);
+  return { rule: RULE_TEXT.batch, items: batches.filter((b) => !b.archived_at).map((b) => batchRow(b, pairs, now)) };
+}
+
+export async function batchReport(id: string, now = new Date()) {
+  const [[b], pairs, skills] = await Promise.all([batchesIn([id]), workPairs([id]), skillRows([id])]);
+  if (!b) return null;
+  const s = summarize(pairs, now);
+  const per = perAssignment(pairs, now);
+  const health = batchHealth(s, per);
+  const weak = weakSkills(skills);
+  const { rows: meta } = await pool.query<{ id: string; submission_type: string }>(
+    `select id, submission_type from public.assignments where id = any($1::uuid[])`,
+    [per.map((a) => a.assignment_id)],
+  );
+  const type = new Map(meta.map((m) => [m.id, m.submission_type]));
+
+  // Students: everyone enrolled now, plus anyone with history here (removed later, or deactivated).
+  const byStudent = new Map<string, WorkPair[]>();
+  for (const p of pairs) byStudent.set(p.student_id, [...(byStudent.get(p.student_id) ?? []), p]);
+  const { rows: roster } = await pool.query<{ id: string; name: string; removed_at: string | null; deactivated_at: string | null }>(
+    `select p.id, p.name, cs.removed_at, p.deactivated_at from public.cohort_students cs join public.profiles p on p.id = cs.student_id
+      where cs.cohort_id = $1 order by p.name`,
+    [id],
+  );
+  const students = roster
+    .map((r) => {
+      const h = studentHelp(byStudent.get(r.id) ?? [], now);
+      return {
+        id: r.id,
+        name: r.name,
+        active: !r.removed_at && !r.deactivated_at,
+        needs_help: h.needs_help,
+        reasons: h.reasons,
+        eligible: h.eligible,
+        submitted: h.submitted,
+        average: h.average,
+        last_submitted_at: h.last_submitted_at,
+      };
+    })
+    .filter((x) => x.active || x.eligible > 0);
+
+  // Per assignment, the students' states (read-only summary when a row is opened).
+  const unique = uniquePairs(pairs, now);
+  const assignments = per.map((a) => ({
+    ...a,
+    type: type.get(a.assignment_id) ?? null,
+    students: unique
+      .filter((p) => p.assignment_id === a.assignment_id && isEligible(p, now))
+      .map((p) => ({
+        id: p.student_id,
+        name: p.student_name,
+        state: p.submission_id ? reviewState(p.status, p.release_at) : isClosed(p, now) ? 'missed' : 'not_submitted',
+        failed: isFailedEvaluation(p.status, p.release_at),
+        late: !!p.is_late,
+        submitted_at: p.submitted_at,
+        score: p.status === 'released' && p.total_final !== null && p.total_marks > 0 ? round1(scorePct(p)) : null,
+      }))
+      .sort((x, y) => x.name.localeCompare(y.name)),
+  }));
+
+  return {
+    batch: { id: b.id, name: b.name, domain: b.domain, program: b.program, start_date: b.start_date, archived: !!b.archived_at, faculty: b.faculty },
+    line: batchLine(health, s, weak[0] ?? null),
+    status: health.status,
+    rule: RULE_TEXT.batch,
+    student_rule: RULE_TEXT.student,
+    tiles: { students: b.students, submission_rate: s.submission_rate, on_time_rate: s.on_time_rate, average: s.average, expected: s.expected, released: s.released },
+    assignments,
+    weak_skills: weak,
+    students,
+  };
+}
+
+// ---- Faculty -------------------------------------------------------------------------------------------------------
+
+interface FacultyInfo {
+  id: string;
+  name: string;
+  email: string;
+  domains: string[];
+  deactivated_at: string | null;
+  batches: { id: string; name: string; domain: string }[];
+}
+
+async function facultyIn(ids: string[], demoOnly: boolean, facultyId?: string): Promise<FacultyInfo[]> {
+  const { rows } = await pool.query<FacultyInfo>(
+    `select p.id, p.name, p.email, p.domains, p.deactivated_at,
+            coalesce((select json_agg(json_build_object('id', c.id, 'name', c.name, 'domain', c.domain) order by c.name)
+                        from public.cohort_faculty cf join public.cohorts c on c.id = cf.cohort_id
+                       where cf.faculty_id = p.id and c.id = any($1::uuid[]) and c.archived_at is null), '[]') as batches
+       from public.profiles p
+      where p.role = 'faculty' and ($2::boolean = false or p.is_demo) and ($3::uuid is null or p.id = $3)
+      order by p.name`,
+    [ids, demoOnly, facultyId ?? null],
+  );
+  return rows;
+}
+
+const domainsOf = (f: FacultyInfo) => [...new Set([...(f.domains ?? []), ...f.batches.map((b) => b.domain)])].sort();
+
+function facultySummary(f: FacultyInfo, pairs: WorkPair[], now: Date) {
+  const mine = pairs.filter((p) => p.created_by === f.id);
+  const s = summarize(mine, now);
+  return { s, health: facultyHealth(s), mine };
+}
+
+export async function facultyList(ids: string[], demoOnly: boolean, now = new Date()) {
+  const [faculty, pairs] = await Promise.all([facultyIn(ids, demoOnly), workPairs(ids)]);
+  return {
+    rule: RULE_TEXT.faculty,
+    items: faculty
+      .filter((f) => !f.deactivated_at)
+      .map((f) => {
+        const { s, health } = facultySummary(f, pairs, now);
+        return {
+          id: f.id,
+          name: f.name,
+          domains: domainsOf(f),
+          batches: f.batches,
+          assignments: s.assignments,
+          open_assignments: s.open_assignments,
+          submission_rate: s.submission_rate,
+          waiting: s.waiting,
+          oldest_waiting_days: s.oldest_waiting_days,
+          status: health.status,
+          reasons: health.reasons,
+        };
+      }),
+  };
+}
+
+export async function facultyReport(ids: string[], demoOnly: boolean, facultyId: string, now = new Date()) {
+  const [[f], pairs] = await Promise.all([facultyIn(ids, demoOnly, facultyId), workPairs(ids)]);
+  if (!f) return null;
+  const { s, health, mine } = facultySummary(f, pairs, now);
+  const unique = uniquePairs(mine, now);
+
+  // Batches they teach: active students, and this faculty member's assignments in each.
+  const studentCount = new Map((await batchesIn(f.batches.map((b) => b.id))).map((b) => [b.id, b.students]));
+  const batches = f.batches.map((b) => {
+    const bs = summarize(mine.filter((p) => p.cohort_id === b.id), now);
+    return { id: b.id, name: b.name, domain: b.domain, students: studentCount.get(b.id) ?? 0, assignments: bs.assignments, submission_rate: bs.submission_rate, average: bs.average };
+  });
+
+  // Their assignments: once each (a two-batch assignment is one row), with every batch it went to.
+  const batchNames = new Map<string, Set<string>>();
+  const { rows: links } = await pool.query<{ assignment_id: string; name: string }>(
+    `select ac.assignment_id, c.name from public.assignment_cohorts ac join public.cohorts c on c.id = ac.cohort_id
+      where ac.assignment_id = any($1::uuid[]) and c.id = any($2::uuid[]) order by c.name`,
+    [[...new Set(mine.map((p) => p.assignment_id))], ids],
+  );
+  for (const l of links) batchNames.set(l.assignment_id, (batchNames.get(l.assignment_id) ?? new Set()).add(l.name));
+  const assignments = perAssignment(mine, now).map((a) => ({
+    id: a.assignment_id,
+    title: a.title,
+    deadline: a.deadline,
+    closed: a.closed,
+    batches: [...(batchNames.get(a.assignment_id) ?? [])],
+    eligible: a.eligible,
+    submitted: a.submitted,
+    reviewed: a.reviewed,
+    released: a.released,
+    waiting: a.waiting,
+  }));
+
+  // Oldest waiting review: a link to it (the assignment it belongs to).
+  const waiting = unique.filter((p) => p.submission_id && reviewState(p.status, p.release_at) === 'waiting');
+  const oldest = waiting.sort((a, b) => waitingDays(b, now) - waitingDays(a, now))[0];
+
+  const { rows: concerns } = await pool.query<{ raised: number; resolved: number; open: number }>(
+    `select count(*)::int as raised, count(*) filter (where co.status = 'resolved')::int as resolved,
+            count(*) filter (where co.status <> 'resolved')::int as open
+       from public.concerns co
+       join public.evaluations e on e.id = co.evaluation_id
+       join public.submissions s on s.id = e.submission_id
+       join public.assignments a on a.id = s.assignment_id
+      where a.created_by = $1 and s.cohort_id = any($2::uuid[])${hideTest('a')}`,
+    [f.id, ids],
+  );
+
+  return {
+    faculty: { id: f.id, name: f.name, email: f.email, domains: domainsOf(f) },
+    line: facultyLine(health, s, f.batches.length),
+    status: health.status,
+    rule: RULE_TEXT.faculty,
+    tiles: {
+      assignments: s.assignments,
+      open_assignments: s.open_assignments,
+      submission_rate: s.submission_rate,
+      expected: s.expected,
+      result_days: s.result_days,
+      released: s.released,
+      waiting: s.waiting,
+      oldest_waiting_days: s.oldest_waiting_days,
+    },
+    batches,
+    assignments,
+    habits: {
+      changed_ai_pct: s.changed_ai_pct,
+      changed_ai: s.changed_ai,
+      changed_ai_base: s.changed_ai_base,
+      concerns: concerns[0],
+      oldest_waiting: oldest ? { assignment_id: oldest.assignment_id, batch_id: oldest.sub_cohort_id ?? oldest.cohort_id, title: oldest.title, student: oldest.student_name, days: round1(waitingDays(oldest, now)) } : null,
+    },
+  };
+}
+
+// ---- Overview --------------------------------------------------------------------------------------------------------
+
+export async function overview(ids: string[], demoOnly: boolean, now = new Date()) {
+  const [batches, pairs, faculty] = await Promise.all([batchesIn(ids), workPairs(ids), facultyIn(ids, demoOnly)]);
+  const active = batches.filter((b) => !b.archived_at);
+  const activeIds = new Set(active.map((b) => b.id));
+  const activePairs = pairs.filter((p) => activeIds.has(p.cohort_id));
+  const s = summarize(pairs, now);
+
+  const { rows: studentCount } = await pool.query<{ n: number }>(
+    `select count(distinct cs.student_id)::int as n from public.cohort_students cs join public.profiles p on p.id = cs.student_id
+      where cs.cohort_id = any($1::uuid[]) and cs.removed_at is null and p.deactivated_at is null`,
+    [[...activeIds]],
+  );
+
+  // Needs your attention: batches first (most reasons first), then faculty, then students who need help.
+  const batchItems = active
+    .map((b) => batchRow(b, pairs, now))
+    .filter((b) => b.status === 'needs_attention')
+    .sort((a, b) => b.reasons.length - a.reasons.length || (a.submission_rate ?? 101) - (b.submission_rate ?? 101))
+    .map((b) => ({ kind: 'batch' as const, id: b.id, title: b.name, reason: b.reasons.join('; '), to: `/admin/batches/${b.id}` }));
+  const facultyItems = faculty
+    .filter((f) => !f.deactivated_at)
+    .map((f) => ({ f, ...facultySummary(f, pairs, now) }))
+    .filter((x) => x.health.status === 'needs_attention')
+    .sort((a, b) => (b.s.oldest_waiting_days ?? 0) - (a.s.oldest_waiting_days ?? 0))
+    .map((x) => ({ kind: 'faculty' as const, id: x.f.id, title: x.f.name, reason: x.health.reasons.join('; '), to: `/admin/faculty/${x.f.id}` }));
+
+  const byStudent = new Map<string, WorkPair[]>();
+  for (const p of activePairs) byStudent.set(p.student_id, [...(byStudent.get(p.student_id) ?? []), p]);
+  const help = [...byStudent.values()]
+    .filter((list) => list.some((p) => !p.removed_at && !p.deactivated_at))
+    .map((list) => {
+      const h = studentHelp(list, now);
+      const home = list.find((p) => !p.removed_at) ?? list[0];
+      return { id: home.student_id, name: home.student_name, batch_id: home.cohort_id, batch: active.find((b) => b.id === home.cohort_id)?.name ?? '', reasons: h.reasons, needs_help: h.needs_help };
+    })
+    .filter((x) => x.needs_help)
+    .sort((a, b) => b.reasons.length - a.reasons.length || a.name.localeCompare(b.name));
+
+  const attention = [...batchItems, ...facultyItems].slice(0, help.length ? 5 : 6);
+  return {
+    tiles: {
+      batches: active.length,
+      students: studentCount[0]?.n ?? 0,
+      assignments: s.assignments,
+      open_assignments: s.open_assignments,
+      waiting: s.waiting,
+    },
+    failed: s.failed,
+    attention,
+    attention_more: batchItems.length + facultyItems.length - attention.length,
+    students_needing_help: { count: help.length, rule: RULE_TEXT.student, items: help.map(({ needs_help: _n, ...x }) => x) },
+  };
+}
+
+/** Failed evaluations in scope (the "View" behind "2 evaluations failed"). */
+export async function failedList(ids: string[], now = new Date()) {
+  const pairs = uniquePairs(await workPairs(ids), now).filter((p) => isFailedEvaluation(p.status, p.release_at));
+  const names = new Map((await batchesIn(ids)).map((b) => [b.id, b.name]));
+  return pairs
+    .map((p) => ({ submission_id: p.submission_id, student: p.student_name, assignment: p.title, batch: names.get(p.sub_cohort_id ?? p.cohort_id) ?? '', submitted_at: p.submitted_at }))
+    .sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at)));
+}
+
+export { skillRows, strongestWeakest };

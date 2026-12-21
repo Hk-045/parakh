@@ -674,13 +674,13 @@ function ChecksPanel({
   const totalOk = total === doc.total_marks
   const sql = doc.submission_type === 'sql'
   // Round 8: a tick only when publish would accept it (the server's limits and rules included).
-  const rubricBad = problems.some((p) => /^(Rubric\b|Criterion \d|Rubric row \d)/.test(p))
+  const rubricBad = problems.some((p) => /^(Rubric\b|Criterion \d|Skill \d|Rubric row \d)/.test(p))
   const questionsBad = problems.some((p) => /^(Questions:|Q\d+\b)/.test(p) && !p.startsWith(LEAK_PREFIX))
   const items: { ok: boolean; text: string }[] = [
     {
       ok: totalOk && !rubricBad,
       text: totalOk
-        ? `Rubric adds up to ${total}. ${doc.rubric.length} criteria, each with levels.`
+        ? `Rubric adds up to ${total}. ${doc.rubric.length} skills, each with levels.`
         : `Rubric adds up to ${total}, not ${doc.total_marks}.`,
     },
     {
@@ -821,8 +821,8 @@ function PublishedSummary({ detail, cohorts }: { detail: AssignmentDetail; cohor
   return (
     <dl className="grid gap-3 text-sm sm:grid-cols-3">
       <div>
-        <dt className="text-meta">Cohorts</dt>
-        <dd className="font-medium">{names.length ? names.join(', ') : `${detail.cohort_ids.length} cohort(s)`}</dd>
+        <dt className="text-meta">Batches</dt>
+        <dd className="font-medium">{names.length ? names.join(', ') : `${detail.cohort_ids.length} batch(s)`}</dd>
       </div>
       <div>
         <dt className="text-meta">Deadline</dt>

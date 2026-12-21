@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import NewUserDialog from './NewUserDialog'
 
-const ROLES: Role[] = ['student', 'faculty', 'head', 'admin']
+const ROLES: Role[] = ['student', 'faculty', 'admin']
 
 const columns: Column<AdminUser>[] = [
   { key: 'name', header: 'Name', sortValue: (u) => u.name, cell: (u) => <span className="font-medium">{u.name}</span> },
@@ -26,13 +26,12 @@ const columns: Column<AdminUser>[] = [
     cell: (u) => (
       <span>
         {ROLE_LABEL[u.role]}
-        {u.role === 'head' && <span className="text-meta"> · {u.head_scope === 'org' ? 'Org' : u.head_domain}</span>}
       </span>
     ),
   },
   {
     key: 'cohorts',
-    header: 'Cohorts',
+    header: 'Batches',
     sortValue: (u) => u.cohorts.length,
     hideOnMobile: true,
     cell: (u) =>
@@ -44,7 +43,7 @@ const columns: Column<AdminUser>[] = [
             ))}
           </span>
         ) : (
-          <StatusBadge status="missing" label="No cohort" />
+          <StatusBadge status="missing" label="No batch" />
         )
       ) : (
         <span className="text-meta">–</span>
@@ -64,7 +63,7 @@ export default function AdminUsers() {
     <>
       <PageHeader
         title="People"
-        subtitle="Faculty, students, heads and admins."
+        subtitle="Faculty, students and admins."
         actions={
           <Button onClick={() => setCreating(true)}>
             <Plus className="size-4" /> New user

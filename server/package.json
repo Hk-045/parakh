@@ -20,7 +20,7 @@
     "perf": "tsx src/scripts/perf.ts",
     "test:release": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-release.ts",
     "test:concerns": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-concerns.ts",
-    "test:head": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-head.ts",
+    "test:reports": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-reports.ts",
     "test:admin": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-admin.ts",
     "test:assignments": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-assignments.ts",
     "test:sql-runner": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-sql-runner.ts",
@@ -33,7 +33,8 @@
     "test:seed": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-seed.ts",
     "adversarial": "tsx src/scripts/record-fixtures.ts --adversarial",
     "test:adversarial": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-adversarial.ts",
-    "eval:golden": "tsx src/scripts/test-guard.ts && tsx src/eval/golden.ts"
+    "eval:golden": "tsx src/scripts/test-guard.ts && tsx src/eval/golden.ts",
+    "deactivate:heads": "tsx src/scripts/deactivate-heads.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

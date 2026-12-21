@@ -3,7 +3,7 @@ import type { Role } from './demo'
 export type Domain = 'DA' | 'DS' | 'FSD' | 'GenAI' | 'Other'
 export const DOMAINS: Domain[] = ['DA', 'DS', 'FSD', 'GenAI', 'Other']
 export const PROGRAM_LABEL = { skills: 'Skills', ioi: 'IOI' } as const
-export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', faculty: 'Faculty', student: 'Student', head: 'Head' }
+export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', faculty: 'Faculty', student: 'Student' }
 
 export interface AdminCohort {
   id: string
@@ -30,14 +30,6 @@ export interface AdminUser extends Person {
   is_demo: boolean
   created_at: string
   cohorts: { id: string; name: string; domain: Domain }[]
-}
-
-export interface Overview {
-  cohorts: number
-  faculty: number
-  students: number
-  heads: number
-  students_without_cohort: number
 }
 
 export interface ResetSummary {

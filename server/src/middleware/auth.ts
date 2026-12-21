@@ -3,7 +3,8 @@ import { pool } from '../lib/db.js';
 import { supabaseAdmin } from '../lib/supabase.js';
 import { recordAuth } from '../lib/timing.js';
 
-export type Role = 'admin' | 'faculty' | 'student' | 'head';
+/** Round 10: 'head' may still sit in old profile rows, but the role is retired and such accounts cannot sign in. */
+export type Role = 'admin' | 'faculty' | 'student';
 
 export interface AuthUser {
   id: string;
@@ -49,14 +50,19 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
     req.user = cached.user;
     return next();
   }
-  const { rows } = await pool.query<AuthUser>(
-    `select id, email, name, role, head_scope, head_domain, is_demo from public.profiles where id = $1`,
+  const { rows } = await pool.query<Omit<AuthUser, 'role'> & { role: Role | 'head'; deactivated_at: string | null }>(
+    `select id, email, name, role, head_scope, head_domain, is_demo, deactivated_at from public.profiles where id = $1`,
     [userId],
   );
   if (rows.length === 0) return next(new HttpError(403, 'Your account has no Parakh profile yet. Ask an admin to add you.'));
+  // Round 10: a deactivated account is signed out on its next request (its token may still be valid for a while).
+  if (rows[0].deactivated_at) return next(new HttpError(401, 'This account has been deactivated. Ask an admin if this is a mistake.'));
+  if (rows[0].role === 'head') return next(new HttpError(403, 'This account is no longer used. Sign in as an admin instead.'));
+  const { deactivated_at: _d, ...profile } = rows[0];
 
-  profileCache.set(userId, { user: rows[0], until: Date.now() + PROFILE_TTL_MS });
-  req.user = rows[0];
+  const user = profile as AuthUser;
+  profileCache.set(userId, { user, until: Date.now() + PROFILE_TTL_MS });
+  req.user = user;
   next();
 };
 

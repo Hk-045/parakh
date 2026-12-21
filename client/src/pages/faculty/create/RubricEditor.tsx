@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react'
 import type { Criterion } from '@/lib/assignments'
-import { CATEGORY_OPTIONS } from '@/lib/head'
+import { CATEGORY_OPTIONS } from '@/lib/analytics'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -92,7 +92,7 @@ export default function RubricEditor({ rubric, total, onChange, onTotalChange, r
               setOpen(rubric.length)
             }}
           >
-            <Plus className="size-4" /> Add criterion
+            <Plus className="size-4" /> Add skill
           </Button>
         )}
       </div>
@@ -127,10 +127,10 @@ function RubricCard({
     <li data-field={`c-${index}`} className="flex flex-col gap-2 rounded-lg border bg-card p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="w-5 shrink-0 text-[13px] font-semibold text-muted-foreground tabular-nums">{n}.</span>
-        <Input aria-label={`Criterion ${n} name`} value={c.name} onChange={(e) => onChange({ name: e.target.value })} className="h-8 min-w-40 flex-1 font-medium" placeholder="Criterion name" readOnly={readOnly} />
+        <Input aria-label={`Skill ${n} name`} value={c.name} onChange={(e) => onChange({ name: e.target.value })} className="h-8 min-w-40 flex-1 font-medium" placeholder="Skill name" readOnly={readOnly} />
         <label className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
           Marks
-          <NumberField label={`Criterion ${n} marks`} value={c.max_marks} onChange={(m) => onChange({ max_marks: m })} className="w-16" />
+          <NumberField label={`Skill ${n} marks`} value={c.max_marks} onChange={(m) => onChange({ max_marks: m })} className="w-16" />
         </label>
         {!readOnly && (
           <div className="flex">
@@ -140,7 +140,7 @@ function RubricCard({
             <Button type="button" variant="ghost" size="icon-sm" aria-label="Move down" disabled={index === count - 1} onClick={() => onMove(index + 1)}>
               <ArrowDown className="size-4" />
             </Button>
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove criterion" onClick={onRemove}>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove skill" onClick={onRemove}>
               <Trash2 className="size-4" />
             </Button>
           </div>
@@ -149,7 +149,7 @@ function RubricCard({
       <label className="flex flex-col gap-1 pl-7">
         <span className="text-xs font-medium text-muted-foreground">Full marks when</span>
         <Textarea
-          aria-label={`Criterion ${n}: full marks when`}
+          aria-label={`Skill ${n}: full marks when`}
           value={c.description}
           onChange={(e) => onChange({ description: e.target.value })}
           rows={2}
@@ -160,8 +160,8 @@ function RubricCard({
       </label>
       <div className="flex flex-wrap items-center gap-2 pl-7">
         <select
-          aria-label={`Criterion ${n} category`}
-          title="Groups this criterion with similar ones across assignments in the weak-areas heatmap"
+          aria-label={`Skill ${n} category`}
+          title="Groups this skill with similar ones across assignments in the weak-areas heatmap"
           value={c.category ?? ''}
           disabled={readOnly}
           onChange={(e) => onChange({ category: (e.target.value || undefined) as Criterion['category'] })}
@@ -223,7 +223,7 @@ function RubricCard({
               )}
             </div>
           ))}
-          {levelsOver && <p className="text-[13px] text-status-warning-fg">A level gives more marks than the criterion allows.</p>}
+          {levelsOver && <p className="text-[13px] text-status-warning-fg">A level gives more marks than the skill allows.</p>}
           {!readOnly && c.levels.length < 6 && (
             <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => onChange({ levels: [...c.levels, { label: '', description: '', marks: 0 }] })}>
               <Plus className="size-4" /> Add level

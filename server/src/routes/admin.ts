@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { supabaseAdmin } from '../lib/supabase.js';
 import { HttpError, clearProfileCache, requireAuth, requireRole } from '../middleware/auth.js';
-import { clearHeadCache } from './analytics.js';
+import { getVisibleCohortIds } from '../middleware/roles.js';
+import { batchList, batchReport, facultyList, facultyReport, failedList, overview } from '../lib/reports.js';
 import { resetDemoData } from '../seed/seed.js';
 
 export const adminRouter = Router();
@@ -28,26 +29,48 @@ function parse<T extends z.ZodType>(schema: T, data: unknown): z.infer<T> {
 }
 
 async function loadCohort(req: Request, id: string) {
-  if (!z.string().uuid().safeParse(id).success) throw new HttpError(404, 'Cohort not found.');
+  if (!z.string().uuid().safeParse(id).success) throw new HttpError(404, 'Batch not found.');
   const { rows } = await pool.query(`select * from public.cohorts c where c.id = $1${demoOnly(req, 'c')}`, [id]);
-  if (rows.length === 0) throw new HttpError(404, "This cohort isn't available, or you don't have access.");
+  if (rows.length === 0) throw new HttpError(404, "This batch isn't available, or you don't have access.");
   return rows[0];
 }
 
 // ---------------------------------------------------------------------------
 // Overview
 // ---------------------------------------------------------------------------
+/** Round 10: the admin is the academic head. Reports cover every batch in scope (demo admins: demo batches). */
+const scope = (req: Request) => getVisibleCohortIds(req.user!);
+const isUuid = (v: string) => z.string().uuid().safeParse(v).success;
+
 adminRouter.get('/admin/overview', async (req, res) => {
-  const { rows } = await pool.query(
-    `select
-       (select count(*) from public.cohorts c where true${demoOnly(req, 'c')})::int as cohorts,
-       (select count(*) from public.profiles p where role = 'faculty'${demoOnly(req, 'p')})::int as faculty,
-       (select count(*) from public.profiles p where role = 'student'${demoOnly(req, 'p')})::int as students,
-       (select count(*) from public.profiles p where role = 'head'${demoOnly(req, 'p')})::int as heads,
-       (select count(*) from public.profiles p where role = 'student'${demoOnly(req, 'p')}
-          and not exists (select 1 from public.cohort_students s where s.student_id = p.id))::int as students_without_cohort`,
-  );
-  res.json(rows[0]);
+  res.json(await overview(await scope(req), req.user!.is_demo));
+});
+
+adminRouter.get('/admin/failed', async (req, res) => {
+  res.json({ items: await failedList(await scope(req)) });
+});
+
+adminRouter.get('/admin/reports/batches', async (req, res) => {
+  res.json(await batchList(await scope(req)));
+});
+
+adminRouter.get('/admin/reports/batches/:id', async (req, res) => {
+  const id = String(req.params.id);
+  const ids = await scope(req);
+  if (!isUuid(id) || !ids.includes(id)) throw new HttpError(404, "This batch isn't available, or you don't have access.");
+  res.json(await batchReport(id));
+});
+
+adminRouter.get('/admin/reports/faculty', async (req, res) => {
+  res.json(await facultyList(await scope(req), req.user!.is_demo));
+});
+
+adminRouter.get('/admin/reports/faculty/:id', async (req, res) => {
+  const id = String(req.params.id);
+  if (!isUuid(id)) throw new HttpError(404, 'Faculty member not found.');
+  const report = await facultyReport(await scope(req), req.user!.is_demo, id);
+  if (!report) throw new HttpError(404, 'Faculty member not found.');
+  res.json(report);
 });
 
 // ---------------------------------------------------------------------------
@@ -145,7 +168,7 @@ adminRouter.delete('/admin/cohorts/:id/members/:userId', async (req, res) => {
   if (!z.string().uuid().safeParse(userId).success) throw new HttpError(404, 'Person not found.');
   const a = await pool.query(`delete from public.cohort_faculty where cohort_id = $1 and faculty_id = $2`, [cohort.id, userId]);
   const b = await pool.query(`delete from public.cohort_students where cohort_id = $1 and student_id = $2`, [cohort.id, userId]);
-  if ((a.rowCount ?? 0) + (b.rowCount ?? 0) === 0) throw new HttpError(404, 'This person is not in the cohort.');
+  if ((a.rowCount ?? 0) + (b.rowCount ?? 0) === 0) throw new HttpError(404, 'This person is not in the batch.');
   res.json({ removed: true });
 });
 
@@ -170,15 +193,9 @@ const userInput = z
   .object({
     name: z.string().trim().min(2, 'Name must be at least 2 characters').max(120),
     email: z.string().trim().toLowerCase().email('Enter a valid email'),
-    role: z.enum(['admin', 'faculty', 'student', 'head']),
-    head_scope: z.enum(['domain', 'org']).nullable().optional(),
-    head_domain: z.enum(DOMAINS).nullable().optional(),
+    // Round 10: the head role is retired (admins are the academic head); 'head' is no longer accepted.
+    role: z.enum(['admin', 'faculty', 'student']),
     cohort_ids: z.array(z.string().uuid()).max(50).optional(),
-  })
-  .refine((u) => u.role !== 'head' || !!u.head_scope, { message: 'Pick a scope for the head', path: ['head_scope'] })
-  .refine((u) => u.role !== 'head' || u.head_scope !== 'domain' || !!u.head_domain, {
-    message: 'Pick the domain this head oversees',
-    path: ['head_domain'],
   });
 
 adminRouter.post('/admin/users', async (req, res) => {
@@ -192,7 +209,7 @@ adminRouter.post('/admin/users', async (req, res) => {
   const cohortIds = body.role === 'faculty' || body.role === 'student' ? (body.cohort_ids ?? []) : [];
   if (cohortIds.length > 0) {
     const { rows } = await pool.query(`select id from public.cohorts c where c.id = any($1)${demoOnly(req, 'c')}`, [cohortIds]);
-    if (rows.length !== cohortIds.length) throw new HttpError(400, 'One of the selected cohorts no longer exists. Refresh and try again.');
+    if (rows.length !== cohortIds.length) throw new HttpError(400, 'One of the selected batches no longer exists. Refresh and try again.');
   }
 
   // The admin shares this one-time password with the user (no email is sent).
@@ -219,8 +236,8 @@ adminRouter.post('/admin/users', async (req, res) => {
         body.name,
         body.email,
         body.role,
-        body.role === 'head' ? body.head_scope : null,
-        body.role === 'head' && body.head_scope === 'domain' ? body.head_domain : null,
+        null,
+        null,
         isDemo,
       ],
     );
@@ -251,7 +268,6 @@ adminRouter.post('/admin/reset-demo', async (_req, res) => {
   try {
     const summary = await resetDemoData();
     clearProfileCache();
-    clearHeadCache();
     res.json(summary);
   } finally {
     resetRunning = false;

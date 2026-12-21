@@ -7,7 +7,7 @@ import { formatDate } from '@/components/CohortTable'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 const columns: Column<AdminCohort>[] = [
-  { key: 'name', header: 'Cohort', sortValue: (c) => c.name, cell: (c) => <span className="font-semibold">{c.name}</span> },
+  { key: 'name', header: 'Batch', sortValue: (c) => c.name, cell: (c) => <span className="font-semibold">{c.name}</span> },
   { key: 'domain', header: 'Domain', sortValue: (c) => c.domain, cell: (c) => <StatusBadge label={c.domain} tone="neutral" /> },
   { key: 'program', header: 'Program', sortValue: (c) => c.program, cell: (c) => PROGRAM_LABEL[c.program], hideOnMobile: true },
   {
@@ -77,7 +77,7 @@ export default function AdminCohortTable({
       rowKey={(c) => c.id}
       onRowClick={onRowClick}
       searchText={searchable ? (c) => `${c.name} ${c.domain} ${c.faculty_names}` : undefined}
-      searchPlaceholder="Search cohorts or faculty"
+      searchPlaceholder="Search batches or faculty"
       toolbar={filters}
       initialSort={{ key: 'start', dir: 'asc' }}
     />

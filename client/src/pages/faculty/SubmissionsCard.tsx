@@ -75,7 +75,7 @@ export default function SubmissionsCard({
     },
     {
       key: "cohort",
-      header: "Cohort",
+      header: "Batch",
       sortValue: (r) => r.cohort_name,
       cell: (r) => r.cohort_name,
       hideOnMobile: true,
@@ -147,7 +147,7 @@ export default function SubmissionsCard({
           `${r.name} ${r.email} ${r.cohort_name} ${r.receipt_code ?? ""}`
         }
         searchPlaceholder="Search students"
-        empty="No students are enrolled in this assignment's cohorts yet."
+        empty="No students are enrolled in this assignment's batches yet."
         onRowClick={(r) => r.submission_id && setOpenId(r.submission_id)}
       />
       <SubmissionPanel submissionId={openId} assignmentId={assignmentId} onClose={() => setOpenId(null)} />

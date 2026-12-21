@@ -1,0 +1,402 @@
+/**
+ * Round 10: the definitions behind every admin report (Overview, Batches, Faculty, student profile).
+ * Pure functions over plain rows, so each rule is tested on its own (scripts/test-reports.ts) and every screen
+ * counts the same way. Data loading lives in lib/reports.ts.
+ *
+ * Eligible   a student is eligible for an assignment when they were in the batch at its deadline
+ *            (enrolled on or before it, not removed or deactivated before it). For an open assignment:
+ *            enrolled now and active. Joining later never lowers an old rate; leaving keeps the old history.
+ * Expected   eligible (student, assignment) pairs whose deadline has passed. Above batch level each pair counts
+ *            once, however many batches link the student to the assignment.
+ * Submission rate  expected pairs with a submission (late included). On-time rate: submitted before the deadline.
+ * Resubmission     only the latest submission counts (one student, one submission).
+ * Average score    released results only, as % of the assignment total.
+ * Result time      median days from the latest submission to its FIRST release (a re-release does not move it).
+ * Not enough data  no expected pair, or no released result: never shown as 0%, never "Needs attention" on its own.
+ */
+import { isFailedEvaluation, reviewState } from './status.js';
+
+const DAY_MS = 86_400_000;
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const pctOf = (num: number, den: number) => (den > 0 ? (num / den) * 100 : null);
+const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+export function median(xs: number[]): number | null {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+const t = (v: string | Date | null | undefined) => (v ? new Date(v).getTime() : null);
+
+// ---- Rules (one place; the UI shows the text) ----------------------------------------------------------------
+
+export const RULES = {
+  batch: { rate: 70, average: 60, missedShare: 30 },
+  faculty: { oldestDays: 5, waiting: 20 },
+  student: { missed: 2, recent: 3, minResults: 2, average: 50 },
+  skill: { minCriteria: 3, lowPct: 60 },
+} as const;
+
+export const RULE_TEXT = {
+  batch: `Needs attention when the submission rate is below ${RULES.batch.rate}%, the average is below ${RULES.batch.average}%, or ${RULES.batch.missedShare}% or more of the students did not submit a closed assignment.`,
+  faculty: `Needs attention when a review has waited more than ${RULES.faculty.oldestDays} days, or ${RULES.faculty.waiting} or more reviews are waiting.`,
+  student: `Needs help after missing ${RULES.student.missed} or more closed assignments, or with an average below ${RULES.student.average}% over the last ${RULES.student.recent} released results.`,
+};
+
+// ---- Rows ----------------------------------------------------------------------------------------------------
+
+/** One (assignment given to a batch) × (student who was ever in that batch), with the latest submission. */
+export interface WorkPair {
+  assignment_id: string;
+  title: string;
+  created_by: string | null;
+  total_marks: number;
+  deadline: string | null;
+  cohort_id: string;
+  student_id: string;
+  student_name: string;
+  enrolled_at: string;
+  removed_at: string | null;
+  deactivated_at: string | null;
+  submission_id: string | null;
+  /** The batch the submission was made in (one student can reach one assignment through two batches) */
+  sub_cohort_id: string | null;
+  status: string | null;
+  is_late: boolean | null;
+  submitted_at: string | null;
+  /** When the work became ready for a person (AI draft or failure), else submitted_at */
+  ready_at: string | null;
+  /** Released only */
+  total_final: number | null;
+  /** First release (kept on a re-release) */
+  released_at: string | null;
+  /** Scheduled release time, while not released */
+  release_at: string | null;
+  /** Released only: faculty changed at least one skill's AI mark (null when there was no AI mark to change) */
+  ai_changed: boolean | null;
+}
+
+export const isClosed = (p: Pick<WorkPair, 'deadline'>, now: Date) => p.deadline !== null && new Date(p.deadline).getTime() < now.getTime();
+
+/** Was the student in the batch for this assignment (see the header)? */
+export function isEligible(p: Pick<WorkPair, 'deadline' | 'enrolled_at' | 'removed_at' | 'deactivated_at'>, now: Date): boolean {
+  const at = isClosed(p, now) ? new Date(p.deadline!).getTime() : now.getTime();
+  const left = [t(p.removed_at), t(p.deactivated_at)].filter((x): x is number => x !== null);
+  return t(p.enrolled_at)! <= at && left.every((x) => x > at);
+}
+
+/**
+ * One row per (assignment, student): a student linked to one assignment through two batches counts once.
+ * Prefers an eligible row, then the batch the work was submitted in.
+ */
+export function uniquePairs(rows: WorkPair[], now: Date): WorkPair[] {
+  const score = (r: WorkPair) => (isEligible(r, now) ? 2 : 0) + (r.sub_cohort_id && r.sub_cohort_id === r.cohort_id ? 1 : 0);
+  const by = new Map<string, WorkPair>();
+  for (const r of rows) {
+    const k = `${r.assignment_id}|${r.student_id}`;
+    const had = by.get(k);
+    if (!had || score(r) > score(had)) by.set(k, r);
+  }
+  return [...by.values()];
+}
+
+const isReleased = (p: WorkPair) => p.status === 'released' && p.total_final !== null && p.total_marks > 0;
+export const scorePct = (p: WorkPair) => (p.total_final! / p.total_marks) * 100;
+
+/** Days a waiting review has waited: from when it was ready, or from the deadline if that is later. */
+export function waitingDays(p: Pick<WorkPair, 'ready_at' | 'submitted_at' | 'deadline'>, now: Date): number {
+  const since = Math.max(t(p.ready_at ?? p.submitted_at) ?? now.getTime(), t(p.deadline) ?? 0);
+  return Math.max(0, (now.getTime() - since) / DAY_MS);
+}
+
+// ---- Summary of any set of rows (a batch, a faculty member's assignments, the whole org) -------------------
+
+export interface Summary {
+  /** Eligible pairs past their deadline */
+  expected: number;
+  submitted: number;
+  on_time: number;
+  missed: number;
+  submission_rate: number | null;
+  on_time_rate: number | null;
+  released: number;
+  average: number | null;
+  assignments: number;
+  closed_assignments: number;
+  open_assignments: number;
+  waiting: number;
+  failed: number;
+  oldest_waiting_days: number | null;
+  /** Submitted, then reviewed, scheduled or released (a faculty member has finished with it) */
+  reviewed: number;
+  result_days: number | null;
+  changed_ai_pct: number | null;
+  changed_ai: number;
+  changed_ai_base: number;
+}
+
+export function summarize(rows: WorkPair[], now: Date): Summary {
+  const pairs = uniquePairs(rows, now);
+  const expected = pairs.filter((p) => isClosed(p, now) && isEligible(p, now));
+  const submitted = expected.filter((p) => p.submission_id);
+  const onTime = submitted.filter((p) => !p.is_late);
+  const released = pairs.filter(isReleased);
+  const subs = pairs.filter((p) => p.submission_id);
+  const waiting = subs.filter((p) => reviewState(p.status, p.release_at) === 'waiting');
+  const reviewed = subs.filter((p) => ['reviewed', 'scheduled', 'released'].includes(reviewState(p.status, p.release_at)));
+  const resultDays = released
+    .filter((p) => p.released_at && p.submitted_at)
+    .map((p) => Math.max(0, (t(p.released_at)! - t(p.submitted_at)!) / DAY_MS));
+  const changedBase = released.filter((p) => p.ai_changed !== null);
+  const assignments = new Map<string, boolean>();
+  for (const p of pairs) assignments.set(p.assignment_id, isClosed(p, now));
+  const avg = mean(released.map(scorePct));
+  const rate = pctOf(submitted.length, expected.length);
+  const onTimeRate = pctOf(onTime.length, expected.length);
+  const changed = pctOf(changedBase.filter((p) => p.ai_changed).length, changedBase.length);
+  const days = median(resultDays);
+  const oldest = waiting.length ? Math.max(...waiting.map((p) => waitingDays(p, now))) : null;
+  return {
+    expected: expected.length,
+    submitted: submitted.length,
+    on_time: onTime.length,
+    missed: expected.length - submitted.length,
+    submission_rate: rate === null ? null : round1(rate),
+    on_time_rate: onTimeRate === null ? null : round1(onTimeRate),
+    released: released.length,
+    average: avg === null ? null : round1(avg),
+    assignments: assignments.size,
+    closed_assignments: [...assignments.values()].filter(Boolean).length,
+    open_assignments: [...assignments.values()].filter((c) => !c).length,
+    waiting: waiting.length,
+    failed: subs.filter((p) => isFailedEvaluation(p.status, p.release_at)).length,
+    oldest_waiting_days: oldest === null ? null : round1(oldest),
+    reviewed: reviewed.length,
+    result_days: days === null ? null : round1(days),
+    changed_ai_pct: changed === null ? null : round1(changed),
+    changed_ai: changedBase.filter((p) => p.ai_changed).length,
+    changed_ai_base: changedBase.length,
+  };
+}
+
+/** Per closed assignment: how many eligible students submitted (for the "30% did not submit" rule and tables). */
+export interface AssignmentCount {
+  assignment_id: string;
+  title: string;
+  deadline: string | null;
+  closed: boolean;
+  eligible: number;
+  submitted: number;
+  average: number | null;
+  waiting: number;
+  reviewed: number;
+  released: number;
+}
+export function perAssignment(rows: WorkPair[], now: Date): AssignmentCount[] {
+  const by = new Map<string, WorkPair[]>();
+  for (const p of uniquePairs(rows, now)) by.set(p.assignment_id, [...(by.get(p.assignment_id) ?? []), p]);
+  return [...by.values()]
+    .map((list) => {
+      const s = summarize(list, now);
+      const first = list[0];
+      const closed = isClosed(first, now);
+      const eligible = list.filter((p) => isEligible(p, now));
+      return {
+        assignment_id: first.assignment_id,
+        title: first.title,
+        deadline: first.deadline,
+        closed,
+        eligible: eligible.length,
+        submitted: eligible.filter((p) => p.submission_id).length,
+        average: s.average,
+        waiting: s.waiting,
+        reviewed: s.reviewed,
+        released: s.released,
+      };
+    })
+    .sort((a, b) => (t(a.deadline) ?? Infinity) - (t(b.deadline) ?? Infinity) || a.title.localeCompare(b.title));
+}
+
+// ---- Status: batch, faculty, student ---------------------------------------------------------------------------
+
+export type HealthStatus = 'needs_attention' | 'on_track' | 'no_data';
+export interface Health {
+  status: HealthStatus;
+  /** Plain reasons, most important first ("only 61% submitted 'Customer churn prediction'") */
+  reasons: string[];
+}
+
+const pctText = (n: number) => `${Math.round(n)}%`;
+
+/**
+ * Batch: needs attention on evidence only (a rate below 70%, an average below 60%, or a closed assignment that
+ * 30%+ of its eligible students missed). On track needs both a rate and released results; anything less is
+ * "Not enough data", so a new batch never shows as a problem.
+ */
+export function batchHealth(s: Pick<Summary, 'expected' | 'submission_rate' | 'average' | 'released'>, assignments: Pick<AssignmentCount, 'title' | 'closed' | 'eligible' | 'submitted'>[]): Health {
+  // The most specific reason first: the closed assignment most students missed (worst first, at most two);
+  // the overall rate only when no single assignment explains it.
+  const missed = assignments
+    .filter((a) => a.closed && a.eligible > 0 && ((a.eligible - a.submitted) / a.eligible) * 100 >= RULES.batch.missedShare)
+    .sort((a, b) => a.submitted / a.eligible - b.submitted / b.eligible)
+    .slice(0, 2);
+  const reasons = missed.map((a) => `only ${pctText((a.submitted / a.eligible) * 100)} submitted '${a.title}'`);
+  if (!reasons.length && s.submission_rate !== null && s.submission_rate < RULES.batch.rate) reasons.push(`submission rate ${pctText(s.submission_rate)}`);
+  if (s.average !== null && s.released > 0 && s.average < RULES.batch.average) reasons.push(`average ${pctText(s.average)}`);
+  if (reasons.length) return { status: 'needs_attention', reasons };
+  if (s.expected === 0 || s.released === 0 || s.submission_rate === null) return { status: 'no_data', reasons: [] };
+  return { status: 'on_track', reasons: [] };
+}
+
+/** Faculty: needs attention when a review waited more than 5 days or 20+ wait. No assignments given: not enough data. */
+export function facultyHealth(s: Pick<Summary, 'waiting' | 'oldest_waiting_days' | 'assignments'>): Health {
+  const reasons: string[] = [];
+  if (s.oldest_waiting_days !== null && s.oldest_waiting_days > RULES.faculty.oldestDays) {
+    reasons.push(`oldest review waiting ${daysText(s.oldest_waiting_days)}`);
+  }
+  if (s.waiting >= RULES.faculty.waiting) reasons.push(`${s.waiting} reviews waiting`);
+  if (reasons.length) return { status: 'needs_attention', reasons };
+  if (s.assignments === 0) return { status: 'no_data', reasons: [] };
+  return { status: 'on_track', reasons: [] };
+}
+
+/** Student: needs help after 2+ missed closed eligible assignments, or a last-3 released average below 50% (2+ results). */
+export interface StudentHelp {
+  needs_help: boolean;
+  reasons: string[];
+  missed: number;
+  eligible: number;
+  submitted: number;
+  released: number;
+  average: number | null;
+  recent_average: number | null;
+  last_submitted_at: string | null;
+}
+export function studentHelp(rows: WorkPair[], now: Date): StudentHelp {
+  const pairs = uniquePairs(rows, now);
+  const eligibleClosed = pairs.filter((p) => isClosed(p, now) && isEligible(p, now));
+  const missed = eligibleClosed.filter((p) => !p.submission_id).length;
+  const released = pairs
+    .filter(isReleased)
+    .sort((a, b) => (t(b.released_at) ?? 0) - (t(a.released_at) ?? 0))
+    .map(scorePct);
+  const last = released.slice(0, RULES.student.recent);
+  const recent = last.length >= RULES.student.minResults ? mean(last) : null;
+  const reasons: string[] = [];
+  if (missed >= RULES.student.missed) reasons.push(`missed ${missed} assignments`);
+  if (recent !== null && recent < RULES.student.average) reasons.push(`average ${pctText(recent)} in last ${last.length}`);
+  const subs = pairs.filter((p) => p.submitted_at).map((p) => p.submitted_at!);
+  const avg = mean(released);
+  return {
+    needs_help: reasons.length > 0,
+    reasons,
+    missed,
+    eligible: eligibleClosed.length,
+    submitted: eligibleClosed.length - missed,
+    released: released.length,
+    average: avg === null ? null : round1(avg),
+    recent_average: recent === null ? null : round1(recent),
+    last_submitted_at: subs.sort().at(-1) ?? null,
+  };
+}
+
+// ---- Skills (rubric criteria grouped into categories) ------------------------------------------------------------
+
+export interface SkillRow {
+  student_id: string;
+  category: string;
+  label: string;
+  marks: number;
+  max_marks: number;
+}
+export interface WeakSkill {
+  category: string;
+  label: string;
+  average: number;
+  /** Students whose own average in this skill is below 60% */
+  students_low: number;
+  criteria: number;
+}
+/** The lowest-scoring skills (3+ marked criteria each, "Other" left out), weakest first. */
+export function weakSkills(rows: SkillRow[], limit = 3): WeakSkill[] {
+  const by = new Map<string, { label: string; marks: number; max: number; n: number; students: Map<string, { m: number; x: number }> }>();
+  for (const r of rows) {
+    if (r.category === 'other' || r.max_marks <= 0) continue;
+    const c = by.get(r.category) ?? { label: r.label, marks: 0, max: 0, n: 0, students: new Map() };
+    c.marks += r.marks;
+    c.max += r.max_marks;
+    c.n++;
+    const s = c.students.get(r.student_id) ?? { m: 0, x: 0 };
+    s.m += r.marks;
+    s.x += r.max_marks;
+    c.students.set(r.student_id, s);
+    by.set(r.category, c);
+  }
+  return [...by.entries()]
+    .filter(([, c]) => c.n >= RULES.skill.minCriteria)
+    .map(([category, c]) => ({
+      category,
+      label: c.label,
+      average: round1((c.marks / c.max) * 100),
+      students_low: [...c.students.values()].filter((s) => (s.m / s.x) * 100 < RULES.skill.lowPct).length,
+      criteria: c.n,
+    }))
+    .sort((a, b) => a.average - b.average || a.label.localeCompare(b.label))
+    .slice(0, limit);
+}
+
+/** Strongest and weakest skill for one student (any number of criteria; "Other" left out). */
+export function strongestWeakest(rows: SkillRow[]): { strongest: WeakSkill | null; weakest: WeakSkill | null } {
+  // A single student has few criteria per skill: rank every skill they were marked on.
+  const by = new Map<string, { label: string; m: number; x: number; n: number }>();
+  for (const r of rows) {
+    if (r.category === 'other' || r.max_marks <= 0) continue;
+    const c = by.get(r.category) ?? { label: r.label, m: 0, x: 0, n: 0 };
+    c.m += r.marks;
+    c.x += r.max_marks;
+    c.n++;
+    by.set(r.category, c);
+  }
+  const list = [...by.entries()]
+    .map(([category, c]) => ({ category, label: c.label, average: round1((c.m / c.x) * 100), students_low: 0, criteria: c.n }))
+    .sort((a, b) => a.average - b.average || a.label.localeCompare(b.label));
+  if (list.length < 2) return { strongest: list[0] ?? null, weakest: null };
+  return { strongest: list[list.length - 1], weakest: list[0] };
+}
+
+// ---- One-line summaries ------------------------------------------------------------------------------------------
+
+export interface Line {
+  tone: 'warning' | 'neutral';
+  text: string;
+}
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export function batchLine(h: Health, s: Pick<Summary, 'average' | 'on_time_rate'>, weakest: WeakSkill | null): Line {
+  if (h.status === 'needs_attention') return { tone: 'warning', text: `Needs attention: ${h.reasons.join('; ')}.` };
+  if (h.status === 'no_data') return { tone: 'neutral', text: 'Not enough data yet — results appear after the first assignment is released.' };
+  const parts = [`Doing well: ${pctText(s.average!)} average`];
+  if (s.on_time_rate !== null) parts.push(`${pctText(s.on_time_rate)} of work submitted on time`);
+  let text = `${parts.join(', ')}.`;
+  if (weakest) text += ` Weakest skill: ${weakest.label} — ${weakest.students_low} ${weakest.students_low === 1 ? 'student' : 'students'} scored below ${RULES.skill.lowPct}% here.`;
+  return { tone: 'neutral', text };
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export function daysText(d: number): string {
+  if (d < 1) return 'less than a day';
+  const r = Math.round(d);
+  return plural(r, 'day');
+}
+
+export function facultyLine(h: Health, s: Pick<Summary, 'assignments' | 'result_days' | 'waiting' | 'oldest_waiting_days'>, batches: number): Line {
+  const waiting = s.waiting
+    ? `${plural(s.waiting, 'review')} waiting${s.oldest_waiting_days !== null ? `, oldest ${daysText(s.oldest_waiting_days)}` : ''}.`
+    : 'No reviews waiting.';
+  if (h.status === 'needs_attention') return { tone: 'warning', text: `Needs attention: ${cap(waiting)}` };
+  if (s.assignments === 0) return { tone: 'neutral', text: `Teaches ${plural(batches, 'batch', 'batches')}. Not enough data yet — no assignments given.` };
+  const parts = [`Teaches ${plural(batches, 'batch', 'batches')}, gave ${plural(s.assignments, 'assignment')}.`];
+  if (s.result_days !== null) parts.push(`Results reach students in about ${daysText(s.result_days)}.`);
+  parts.push(waiting);
+  return { tone: 'neutral', text: parts.join(' ') };
+}

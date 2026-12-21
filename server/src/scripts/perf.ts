@@ -39,7 +39,7 @@ async function main() {
   const rtt = median(trips);
   console.log(`DB round trip from this machine: ${rtt.toFixed(0)} ms. "Far" column: the same request with ${FAR} ms per round trip (Render Oregon ↔ Supabase Mumbai).\n`);
 
-  const [st, fa, ho, ad] = await Promise.all(['student1', 'faculty.a', 'head.org', 'admin'].map((u) => token(`${u}@parakh.demo`)));
+  const [st, fa, ho, ad] = await Promise.all(['student1', 'faculty.a', 'admin', 'admin'].map((u) => token(`${u}@parakh.demo`)));
   const results = (await get(st, '/student/results')).body;
   const resultId = results?.results?.[0]?.submission_id;
   const fas = (await get(fa, '/faculty/assignments')).body;
@@ -56,10 +56,9 @@ async function main() {
     ['Faculty today', 'faculty', ['/faculty/assignments', '/faculty/concerns/summary', '/faculty/cohorts-glance']],
     ['Review workspace', 'faculty', [`/faculty/review/assignments/${aid}/queue`, `/faculty/review/${subId}`, `/faculty/submissions/${subId}`]],
     ['Cohort progress', 'faculty', [`/cohorts/${cid}/progress`]],
-    ['Head dashboard', 'head', ['/head/overview?days=30', '/head/at-risk?domain=']],
-    ['Admin', 'admin', ['/admin/overview', '/admin/cohorts']],
+    ['Admin', 'admin', ['/admin/overview', '/admin/reports/batches', '/admin/reports/faculty', '/admin/cohorts']],
   ];
-  const tok: Record<string, string> = { student: st, faculty: fa, head: ho, admin: ad };
+  const tok: Record<string, string> = { student: st, faculty: fa, admin: ad ?? ho };
   console.log('page               endpoint                                      status  server ms  auth ms  queries  sequential  far ms');
   for (const [page, role, eps] of pages) {
     for (const ep of eps) {

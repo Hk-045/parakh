@@ -100,7 +100,7 @@ export default function AddPeopleDialog({ open, onOpenChange, cohortId, cohortNa
             <div className="text-meta p-4">Couldn't load people. Close and try again.</div>
           ) : candidates.length === 0 ? (
             <div className="text-meta p-4">
-              {query ? 'No one matches that search.' : `Everyone with the ${role} role is already in this cohort.`}{' '}
+              {query ? 'No one matches that search.' : `Everyone with the ${role} role is already in this batch.`}{' '}
               <Link to="/admin/users" className="text-primary hover:underline">
                 Create a new user
               </Link>

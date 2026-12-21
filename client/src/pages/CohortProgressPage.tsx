@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Info } from 'lucide-react'
-import { useAuth } from '@/auth/AuthProvider'
 import { api } from '@/lib/api'
-import { pctText, scoreTone, type Progress, weakText } from '@/lib/head'
+import { pctText, scoreTone, type Progress, weakText } from '@/lib/analytics'
 import PageHeader from '@/components/PageHeader'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
@@ -18,11 +17,9 @@ import { formatIstDate } from '@/lib/deadline'
 const fmt = (n: number) => String(Math.round(n * 100) / 100)
 const day = (iso: string) => formatIstDate(iso)
 
-/** Students × assignments for one cohort (faculty for their cohorts; heads read-only). */
+/** Students × assignments for one batch (faculty, for the batches they teach). */
 export default function CohortProgressPage() {
   const { id = '' } = useParams()
-  const { me } = useAuth()
-  const head = me!.profile.role === 'head'
   const [riskOnly, setRiskOnly] = useState(false)
   const q = useQuery({ queryKey: ['cohort', id, 'progress'], queryFn: () => api<Progress>(`/cohorts/${id}/progress`) })
   const p = q.data
@@ -36,13 +33,12 @@ export default function CohortProgressPage() {
   return (
     <>
       <PageHeader
-        title={p ? `${p.cohort.name} · progress` : 'Cohort progress'}
+        title={p ? `${p.cohort.name} · progress` : 'Batch progress'}
         subtitle={
           p ? (
             <span>
               {p.cohort.domain}
               {p.cohort.faculty ? ` · ${p.cohort.faculty}` : ''} · {p.students.length} students
-              {head && ' · read-only'}
             </span>
           ) : (
             'Loading…'
@@ -50,20 +46,20 @@ export default function CohortProgressPage() {
         }
         actions={
           <Button variant="outline" asChild>
-            <Link to={head ? '/head' : '/faculty'}>{head ? '← Command center' : '← Today'}</Link>
+            <Link to="/faculty">← Today</Link>
           </Button>
         }
       />
       {q.isPending ? (
         <TableSkeleton rows={8} cols={6} />
       ) : q.isError ? (
-        <EmptyState title="Couldn't load this cohort" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
+        <EmptyState title="Couldn't load this batch" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
       ) : (
         <div className="flex flex-col gap-5">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Fact label="Cohort average" value={pctText(p!.average)} hint={p!.released ? `${p!.released} released results` : 'No released results yet'} />
+            <Fact label="Batch average" value={pctText(p!.average)} hint={p!.released ? `${p!.released} released results` : 'No released results yet'} />
             <Fact label="At risk" value={String(p!.at_risk_count)} hint="Missing work or low scores" info={p!.at_risk_rule} />
-            <Fact label="Assignments" value={String(p!.assignments.length)} hint="Published to this cohort" />
+            <Fact label="Assignments" value={String(p!.assignments.length)} hint="Published to this batch" />
             <Fact
               label="Weakest areas"
               value={p!.weakest.length ? p!.weakest.map((w) => w.label).join(', ') : '–'}
@@ -81,10 +77,10 @@ export default function CohortProgressPage() {
             </div>
             {!p!.assignments.length ? (
               <div className="p-4">
-                <EmptyState title="No assignments yet" description="Columns appear when an assignment is published to this cohort." />
+                <EmptyState title="No assignments yet" description="Columns appear when an assignment is published to this batch." />
               </div>
             ) : !students.length ? (
-              <p className="p-4 text-meta">{riskOnly ? 'No student is at risk in this cohort.' : 'No students are enrolled yet.'}</p>
+              <p className="p-4 text-meta">{riskOnly ? 'No student is at risk in this batch.' : 'No students are enrolled yet.'}</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">

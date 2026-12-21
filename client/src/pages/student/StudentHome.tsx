@@ -72,7 +72,7 @@ export default function StudentHome() {
         {header}
         <EmptyState
           title="Not enrolled yet"
-          description="Ask your program admin to add you to a cohort."
+          description="Ask your program admin to add you to a batch."
         />
       </>
     );
@@ -205,7 +205,7 @@ export default function StudentHome() {
               <div
                 className="flex flex-wrap items-center gap-1.5"
                 role="group"
-                aria-label="Filter by cohort"
+                aria-label="Filter by batch"
               >
                 {show !== "all" && (
                   <Chip active onClick={() => setShow("all")}>
@@ -218,7 +218,7 @@ export default function StudentHome() {
                       active={cohort === "all"}
                       onClick={() => setCohort("all")}
                     >
-                      All cohorts
+                      All batches
                     </Chip>
                     {myCohorts.map((c) => (
                       <Chip

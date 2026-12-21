@@ -516,7 +516,7 @@ function SubmitPanel({
                   {/* Round 5 P1-7: optional to submit, but the rubric marks it */}
                   {(() => {
                     const c = a.rubric.find((r) => /insight/i.test(r.name))
-                    return c ? `(optional to submit · the ${c.name} criterion is worth ${c.max_marks} marks)` : '(optional)'
+                    return c ? `(optional to submit · the ${c.name} skill is worth ${c.max_marks} marks)` : '(optional)'
                   })()}
                 </span>
               </Label>

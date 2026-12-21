@@ -8,7 +8,7 @@ export const formatDate = (d: string | null) =>
   d ? formatIstDate(d, true) : '–'
 
 const columns: Column<CohortSummary>[] = [
-  { key: 'name', header: 'Cohort', sortValue: (c) => c.name, cell: (c) => <span className="font-semibold">{c.name}</span> },
+  { key: 'name', header: 'Batch', sortValue: (c) => c.name, cell: (c) => <span className="font-semibold">{c.name}</span> },
   { key: 'domain', header: 'Domain', sortValue: (c) => c.domain, cell: (c) => <StatusBadge label={c.domain} tone="neutral" /> },
   { key: 'program', header: 'Program', sortValue: (c) => c.program, cell: (c) => (c.program === 'ioi' ? 'IOI' : 'Skills'), hideOnMobile: true },
   {

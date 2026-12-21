@@ -21,7 +21,7 @@ const columns: Column<AssignmentListItem>[] = [
   },
   {
     key: 'cohorts',
-    header: 'Cohorts',
+    header: 'Batches',
     sortValue: (a) => a.cohorts.map((c) => c.name).join(', '),
     cell: (a) => <span className="text-muted-foreground">{a.cohorts.length ? a.cohorts.map((c) => c.name).join(', ') : '–'}</span>,
     hideOnMobile: true,
@@ -104,7 +104,7 @@ export default function AssignmentTable({
       rowKey={(a) => a.id}
       onRowClick={(a) => navigate(`/faculty/assignments/${a.id}`)}
       searchText={searchable ? (a) => `${a.title} ${a.submission_type} ${a.cohorts.map((c) => c.name).join(' ')}` : undefined}
-      searchPlaceholder="Search assignments or cohorts"
+      searchPlaceholder="Search assignments or batches"
       empty={empty}
     />
   )

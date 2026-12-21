@@ -137,7 +137,7 @@ export const FLAG_LABEL: Record<string, string> = {
   incomplete: 'Incomplete',
   unreadable: 'Unreadable',
   suspicious: 'Suspicious',
-  missing_criterion: 'Criterion not marked',
+  missing_criterion: 'Skill not marked',
   ai_fallback: 'Fallback model used',
   other: 'Note',
 }
@@ -153,7 +153,7 @@ export function flagReason(f: { type: string; detail: string }): string {
     case 'incomplete': return 'incomplete'
     case 'unreadable': return 'unreadable'
     case 'suspicious': return 'suspicious'
-    case 'missing_criterion': return 'criterion not marked'
+    case 'missing_criterion': return 'skill not marked'
     case 'ai_fallback': return 'fallback model'
     case 'dialect': return 'SQL dialect'
     case 'external_links': return 'external workbook'

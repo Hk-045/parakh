@@ -86,7 +86,7 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
           <span className="text-[13px] text-muted-foreground">
             {r.reviewed && by ? `Reviewed by ${by} · Released ${day(r.released_at)}` : `Released${by ? ` by ${by}` : ''} ${day(r.released_at)}`}
             {r.rereleased_at && ` · Updated by your faculty on ${formatIst(r.rereleased_at)}`}
-            {r.cohort_average !== null && <span className="tabular-nums"> · Cohort average {fmt(r.cohort_average)}</span>}
+            {r.cohort_average !== null && <span className="tabular-nums"> · Batch average {fmt(r.cohort_average)}</span>}
           </span>
           {(gapHead || checkCount) && (
             <div className="mt-1 flex flex-col gap-1.5">
@@ -120,9 +120,9 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
       )}
 
       {/* Marks by criterion */}
-      <section className="rounded-xl border bg-card" aria-label="Marks by criterion">
+      <section className="rounded-xl border bg-card" aria-label="Marks by skill">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5 sm:px-6">
-          <h2 className="text-[15px] font-semibold">Marks by criterion</h2>
+          <h2 className="text-[15px] font-semibold">Marks by skill</h2>
           <span className="text-meta">
             {r.concerns_close_at
               ? r.concerns_open

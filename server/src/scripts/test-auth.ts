@@ -13,8 +13,6 @@ const expected: { email: string; role: string; cohorts: number; domains?: string
   { email: 'student1@parakh.demo', role: 'student', cohorts: 2, domains: ['DA', 'DS'] },
   { email: 'student2@parakh.demo', role: 'student', cohorts: 2, domains: ['FSD', 'GenAI'] },
   { email: 'student3@parakh.demo', role: 'student', cohorts: 1, domains: ['DA'] },
-  { email: 'head.da@parakh.demo', role: 'head', cohorts: 1, domains: ['DA'] },
-  { email: 'head.org@parakh.demo', role: 'head', cohorts: 4 },
 ];
 
 let failures = 0;
@@ -49,6 +47,18 @@ async function main() {
       body.cohorts?.length === e.cohorts &&
       (!e.domains || JSON.stringify(domains) === JSON.stringify([...e.domains].sort()));
     check(`${e.email.padEnd(24)} role=${body.profile?.role} cohorts=${body.cohorts?.length} [${domains.join(',')}]`, ok);
+  }
+
+  // Round 10: the head role is retired. A head account that still exists (until deactivate:heads runs) gets 403.
+  for (const email of ['head.da@parakh.demo', 'head.org@parakh.demo']) {
+    const anon = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+    const { data } = await anon.auth.signInWithPassword({ email, password: env.DEMO_PASSWORD });
+    if (!data.session) {
+      check(`${email}: cannot sign in (deactivated or removed)`, true);
+      continue;
+    }
+    const res = await fetch(`${API}/api/me`, { headers: { Authorization: `Bearer ${data.session.access_token}` } });
+    check(`${email}: retired head role → ${res.status} (expect 401 deactivated or 403)`, res.status === 403 || res.status === 401);
   }
 }
 

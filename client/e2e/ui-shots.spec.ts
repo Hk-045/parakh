@@ -100,7 +100,16 @@ test('faculty review workspace', async ({ page }) => {
   if (a) await shoot(page, 'faculty-review', `/faculty/review/${a.id}`)
 })
 
-test('head command center', async ({ page }) => {
-  await login(page, 'head.org@parakh.demo')
-  await shoot(page, 'head-home', '/head')
+// Round 10: the head role is retired; the admin is the academic head.
+test('admin overview and reports', async ({ page }) => {
+  await login(page, 'admin@parakh.demo')
+  await shoot(page, 'admin-overview', '/admin')
+  await shoot(page, 'admin-batches', '/admin/batches')
+  await shoot(page, 'admin-faculty', '/admin/faculty')
+  const batches = await get<{ items: { id: string; status: string }[] }>(page, '/admin/reports/batches')
+  const b = batches.items.find((x) => x.status === 'needs_attention') ?? batches.items[0]
+  if (b) await shoot(page, 'admin-batch-report', `/admin/batches/${b.id}`)
+  const faculty = await get<{ items: { id: string; assignments: number }[] }>(page, '/admin/reports/faculty')
+  const f = faculty.items.find((x) => x.assignments > 0)
+  if (f) await shoot(page, 'admin-faculty-report', `/admin/faculty/${f.id}`)
 })

@@ -1,5 +1,5 @@
 import { formatIst, relativeDeadline } from './deadline'
-import type { Category } from './head'
+import type { Category } from './analytics'
 import type { Domain } from './types'
 import type { Tone } from '@/components/StatusBadge'
 
@@ -273,7 +273,7 @@ const hintLabel = (path: string) => {
   return path === 'problem_statement' ? 'Task' : 'Tables and details'
 }
 export const hintPlace = (path: string) =>
-  path === 'problem_statement' ? 'the task description' : path === 'type_notes' ? 'the details students read' : /^questions/.test(path) ? hintLabel(path) : `rubric criterion ${hintLabel(path).replace('Rubric ', '')}`
+  path === 'problem_statement' ? 'the task description' : path === 'type_notes' ? 'the details students read' : /^questions/.test(path) ? hintLabel(path) : `rubric skill ${hintLabel(path).replace('Rubric ', '')}`
 
 /** "Move to grader notes": takes the sentence out of the student-facing field and adds it to grader_notes (a copy). */
 export function moveHint(doc: DraftDoc, problem: string): DraftDoc {

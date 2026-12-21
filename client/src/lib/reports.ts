@@ -1,0 +1,115 @@
+// Round 10: admin reports (server: lib/reports.ts, definitions in lib/metrics.ts).
+
+export type Health = 'needs_attention' | 'on_track' | 'no_data'
+export interface Line {
+  tone: 'warning' | 'neutral'
+  text: string
+}
+export interface Person {
+  id: string
+  name: string
+}
+
+export interface AdminOverview {
+  tiles: { batches: number; students: number; assignments: number; open_assignments: number; waiting: number }
+  failed: number
+  attention: { kind: 'batch' | 'faculty'; id: string; title: string; reason: string; to: string }[]
+  attention_more: number
+  students_needing_help: { count: number; rule: string; items: { id: string; name: string; batch_id: string; batch: string; reasons: string[] }[] }
+}
+
+export interface FailedItem {
+  submission_id: string
+  student: string
+  assignment: string
+  batch: string
+  submitted_at: string | null
+}
+
+export interface BatchRow {
+  id: string
+  name: string
+  domain: string
+  students: number
+  faculty: Person[]
+  closed_assignments: number
+  open_assignments: number
+  expected: number
+  submission_rate: number | null
+  average: number | null
+  released: number
+  status: Health
+  reasons: string[]
+}
+
+export type StudentState = 'processing' | 'waiting' | 'reviewed' | 'scheduled' | 'released' | 'none' | 'missed' | 'not_submitted'
+
+export interface BatchReport {
+  batch: { id: string; name: string; domain: string; program: string; start_date: string | null; archived: boolean; faculty: Person[] }
+  line: Line
+  status: Health
+  rule: string
+  student_rule: string
+  tiles: { students: number; submission_rate: number | null; on_time_rate: number | null; average: number | null; expected: number; released: number }
+  assignments: {
+    assignment_id: string
+    title: string
+    type: string | null
+    deadline: string | null
+    closed: boolean
+    eligible: number
+    submitted: number
+    average: number | null
+    waiting: number
+    students: { id: string; name: string; state: StudentState; failed: boolean; late: boolean; submitted_at: string | null; score: number | null }[]
+  }[]
+  weak_skills: { category: string; label: string; average: number; students_low: number; criteria: number }[]
+  students: { id: string; name: string; active: boolean; needs_help: boolean; reasons: string[]; eligible: number; submitted: number; average: number | null; last_submitted_at: string | null }[]
+}
+
+export interface FacultyRow {
+  id: string
+  name: string
+  domains: string[]
+  batches: { id: string; name: string; domain: string }[]
+  assignments: number
+  open_assignments: number
+  submission_rate: number | null
+  waiting: number
+  oldest_waiting_days: number | null
+  status: Health
+  reasons: string[]
+}
+
+export interface FacultyReport {
+  faculty: { id: string; name: string; email: string; domains: string[] }
+  line: Line
+  status: Health
+  rule: string
+  tiles: { assignments: number; open_assignments: number; submission_rate: number | null; expected: number; result_days: number | null; released: number; waiting: number; oldest_waiting_days: number | null }
+  batches: { id: string; name: string; domain: string; students: number; assignments: number; submission_rate: number | null; average: number | null }[]
+  assignments: { id: string; title: string; deadline: string | null; closed: boolean; batches: string[]; eligible: number; submitted: number; reviewed: number; released: number; waiting: number }[]
+  habits: {
+    changed_ai_pct: number | null
+    changed_ai: number
+    changed_ai_base: number
+    concerns: { raised: number; resolved: number; open: number }
+    oldest_waiting: { assignment_id: string; batch_id: string; title: string; student: string; days: number } | null
+  }
+}
+
+export const DOMAIN_FILTERS = ['All', 'DA', 'DS', 'FSD', 'GenAI'] as const
+
+/** "Not enough data yet" instead of a number we do not have (never 0%). */
+export const NO_DATA = 'Not enough data yet'
+export const pct = (n: number | null) => (n === null ? null : `${Math.round(n)}%`)
+
+export function daysText(d: number | null): string | null {
+  if (d === null) return null
+  if (d < 1) return 'Under a day'
+  const r = Math.round(d)
+  return `${r} ${r === 1 ? 'day' : 'days'}`
+}
+
+export const dateText = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '–'

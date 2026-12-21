@@ -33,7 +33,6 @@ const ORDER: [Role, string][] = [
   ['student', 'Student'],
   ['faculty', 'Faculty'],
   ['admin', 'Admin'],
-  ['head', 'Head'],
 ]
 
 const DIFFERENTIATORS = [
@@ -46,9 +45,9 @@ const PANELS: Record<Role, RolePanel> = {
   student: {
     tag: 'Student',
     title: 'Submit and improve',
-    desc: 'See what is due across all your cohorts, submit in the right format, and get marks for every rubric point.',
+    desc: 'See what is due across all your batches, submit in the right format, and get marks for every rubric point.',
     points: [
-      'Assignments from all your cohorts, sorted by deadline',
+      'Assignments from all your batches, sorted by deadline',
       'Submit SQL, Excel, notebooks or a GitHub repo in one place',
       'Watch your submission get checked, step by step',
       'Raise a concern on any mark',
@@ -74,42 +73,24 @@ const PANELS: Record<Role, RolePanel> = {
     screens: [
       { name: 'Today', note: 'Reviews, concerns and late work', badge: 'To do', tone: 'success' },
       { name: 'Review workspace', note: 'Work beside the AI draft', badge: 'AI draft ready', tone: 'success' },
-      { name: 'Cohort progress', note: 'Who is behind and where', badge: 'At risk', tone: 'warning' },
+      { name: 'Batch progress', note: 'Who is behind and where', badge: 'At risk', tone: 'warning' },
     ],
   },
   admin: {
-    tag: 'Admin',
-    title: 'Manage your institution',
-    desc: 'Create cohorts, assign faculty and enrol students. People can belong to several cohorts.',
+    tag: 'Admin · Academic head',
+    title: 'See how every batch is doing',
+    desc: 'One place to spot the batches, faculty and students that need attention, then manage people and batches.',
     points: [
-      'Cohorts by domain and program',
-      'Add faculty and students to any cohort',
-      'People can belong to several cohorts',
-      'Reset the demo data in one click',
+      'Overview: only what needs your attention',
+      'A report for every batch and every faculty member',
+      'Students who need help, with the reason',
+      'Add people, enrol them in batches, import a CSV',
     ],
     account: account('admin@parakh.demo'),
     screens: [
-      { name: 'Cohorts', note: 'Every cohort with its faculty', badge: 'Active', tone: 'success' },
-      { name: 'Cohort detail', note: 'Faculty and students', badge: 'Manage', tone: 'neutral' },
-      { name: 'People', note: 'Faculty, students and heads', badge: 'Directory', tone: 'neutral' },
-    ],
-  },
-  head: {
-    tag: 'Academic head',
-    title: 'Understand learning outcomes',
-    desc: 'Submissions, pending evaluations, late work and weak rubric areas across faculty and domains.',
-    points: [
-      'Overview by cohort, faculty and domain',
-      'Weak rubric areas as a heatmap',
-      'At-risk cohorts and students, early',
-      'Every number opens the list behind it',
-    ],
-    account: account('head.org@parakh.demo'),
-    alt: { email: 'head.da@parakh.demo', label: 'or continue as the DA domain head' },
-    screens: [
-      { name: 'Command center', note: 'All cohorts in one table', badge: 'Read-only', tone: 'neutral' },
-      { name: 'Weakness heatmap', note: 'Cohort by rubric criterion', badge: 'Insight', tone: 'neutral' },
-      { name: 'At risk', note: 'Cohorts and students', badge: 'Watch', tone: 'warning' },
+      { name: 'Overview', note: 'What needs attention now', badge: 'Needs attention', tone: 'warning' },
+      { name: 'Batch report', note: 'Submissions, weak skills, students', badge: 'On track', tone: 'success' },
+      { name: 'People', note: 'Students, faculty and batches', badge: 'Manage', tone: 'neutral' },
     ],
   },
 }
@@ -117,7 +98,7 @@ const PANELS: Record<Role, RolePanel> = {
 const STEPS = [
   { step: '1 · Student submits', title: 'sales_dashboard.xlsx', note: 'Timestamped, on time' },
   { step: '2 · Code verifies', title: '14 formulas checked', note: '1 typed number flagged', verified: true },
-  { step: '3 · AI drafts marks', title: '16 / 20, per criterion', note: 'Reason and evidence for each' },
+  { step: '3 · AI drafts marks', title: '16 / 20, per skill', note: 'Reason and evidence for each' },
   { step: '4 · Faculty release', title: '1 mark edited, released', note: 'Student sees what to improve' },
 ]
 

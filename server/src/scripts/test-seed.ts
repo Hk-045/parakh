@@ -210,7 +210,7 @@ async function screenChecks() {
     if (error || !data.session) throw new Error(`sign-in ${email}: ${error?.message}`);
     return data.session.access_token;
   };
-  const accounts = ['admin', 'faculty.a', 'faculty.b', 'student1', 'student2', 'student3', 'head.da', 'head.org'];
+  const accounts = ['admin', 'faculty.a', 'faculty.b', 'student1', 'student2', 'student3'];
   const t = Object.fromEntries(await Promise.all(accounts.map(async (a) => [a, await token(`${a}@parakh.demo`)] as const)));
   const get = async (who: string, path: string) => {
     const r = await fetch(`${API}/api${path}`, { headers: { Authorization: `Bearer ${t[who]}` } });
@@ -302,23 +302,16 @@ async function screenChecks() {
   const res3 = await get('student3', '/student/results');
   check('Riya Sharma: has released results', res3.results.length >= 1);
 
-  // Heads
-  const org = await get('head.org', '/head/overview?days=30');
-  const k = org.kpis;
-  check('Himanshu (org head): all 6 KPI cards have data',
-    k.assignments > 0 && k.submissions > 0 && k.pending_review > 0 && k.late_or_missing > 0 && k.average !== null && k.concerns_total > 0, JSON.stringify(k));
-  check('Himanshu: trend arrows have a previous period', Object.keys(org.trends).length >= 3, Object.keys(org.trends).join(', '));
-  const statuses = org.cohorts.map((c: any) => c.status).sort();
-  check('Himanshu: one cohort at risk, one on watch, the rest on track', statuses.filter((s: string) => s === 'at_risk').length === 1 && statuses.filter((s: string) => s === 'watch').length === 1 && statuses.filter((s: string) => s === 'on_track').length === 2, statuses.join(', '));
-  check('Himanshu: heatmap, histogram and at-risk students are filled', org.heatmap.cells.length >= 8 && org.distribution.total >= 20 && org.at_risk.total >= 2 && org.at_risk.total <= 4, `${org.heatmap.cells.length} cells, ${org.distribution.total} results, ${org.at_risk.total} at risk`);
-  check('Himanshu: at-risk students are fictional, each with a reason', org.at_risk.top.every((s: any) => !POSITIVE_ONLY_NAMES.includes(s.name) && s.reasons.length > 0), org.at_risk.top.map((s: any) => `${s.name}: ${s.reasons}`).join('; '));
-  check('Himanshu: AI accuracy card has enough data', org.accuracy.enough && org.accuracy.kept_pct > 60 && org.accuracy.kept_pct < 100, `${org.accuracy.kept_pct}% kept`);
-  const org90 = await get('head.org', '/head/overview?days=90');
-  const avgs = [...org.cohorts, ...org90.cohorts].map((c: any) => c.average);
-  check('every cohort average is 65-85% (30 and 90 days)', avgs.every((v: any) => v !== null && v >= 65 && v <= 85), [...org.cohorts, ...org90.cohorts].map((c: any) => `${c.name} ${c.average}`).join(', '));
-  check('accuracy card: demo data is labelled "demo" for the badge', org.scope.data === 'demo');
-  const daHead = await get('head.da', '/head/overview?days=30');
-  check('Meera Krishnan (DA head): only DA cohorts, with data', daHead.cohorts.length >= 1 && daHead.cohorts.every((c: any) => c.domain === 'DA') && daHead.kpis.average !== null && daHead.distribution.total > 0);
+  // Admin (academic head): Overview and reports (Round 10).
+  const o = await get('admin', '/admin/overview');
+  check('admin overview: 4 tiles with data', o.tiles.batches >= 5 && o.tiles.students > 0 && o.tiles.assignments > 0 && o.tiles.waiting > 0, JSON.stringify(o.tiles));
+  check('admin overview: attention list names a batch and a faculty member', o.attention.some((x: any) => x.kind === 'batch') && o.attention.some((x: any) => x.kind === 'faculty'), o.attention.map((x: any) => x.title).join('; '));
+  check('admin overview: 2-4 students need help, all fictional', o.students_needing_help.count >= 2 && o.students_needing_help.count <= 4 && o.students_needing_help.items.every((s: any) => !POSITIVE_ONLY_NAMES.includes(s.name)), o.students_needing_help.items.map((s: any) => s.name).join(', '));
+  const b = await get('admin', '/admin/reports/batches');
+  const st = b.items.map((x: any) => x.status);
+  check('batches: one needs attention, one not enough data, the rest on track', st.filter((s: string) => s === 'needs_attention').length >= 1 && st.includes('no_data') && st.includes('on_track'), st.join(', '));
+  const f = await get('admin', '/admin/reports/faculty');
+  check('faculty: one needs attention, never a real colleague', f.items.filter((x: any) => x.status === 'needs_attention').length >= 1 && f.items.filter((x: any) => x.status === 'needs_attention').every((x: any) => !POSITIVE_ONLY_NAMES.includes(x.name)), f.items.map((x: any) => `${x.name} ${x.status}`).join(', '));
 }
 
 try {

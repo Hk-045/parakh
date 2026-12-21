@@ -45,7 +45,7 @@ export default function PublishBar({ cohorts, value, onChange, blockedReason, pu
   const deadlineIso = istInputToIso(value.deadline)
   const deadlineOk = !!deadlineIso && Date.parse(deadlineIso) > Date.now() + 5 * 60000
   const reason =
-    blockedReason ?? (selected.length === 0 ? 'Pick at least one cohort.' : !deadlineOk ? 'Pick a deadline in the future.' : null)
+    blockedReason ?? (selected.length === 0 ? 'Pick at least one batch.' : !deadlineOk ? 'Pick a deadline in the future.' : null)
 
   const toggle = (id: string, on: boolean) =>
     onChange({ ...value, cohortIds: on ? [...value.cohortIds, id] : value.cohortIds.filter((x) => x !== id) })
@@ -54,7 +54,7 @@ export default function PublishBar({ cohorts, value, onChange, blockedReason, pu
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end gap-4">
         <div className="flex min-w-0 flex-[2_1_240px] flex-col gap-1.5">
-          <span className="text-sm font-medium">Cohorts</span>
+          <span className="text-sm font-medium">Batches</span>
           <div className="flex flex-wrap items-center gap-1.5">
             {selected.map((c) => (
               <span key={c.id} className="inline-flex h-8 items-center gap-1 rounded-full bg-status-success-bg pr-1 pl-3 text-[13px] font-medium text-status-success-fg">
@@ -73,11 +73,11 @@ export default function PublishBar({ cohorts, value, onChange, blockedReason, pu
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" variant="outline" size="sm">
-                    <Plus className="size-4" /> Add cohort
+                    <Plus className="size-4" /> Add batch
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-72">
-                  <DropdownMenuLabel>Your cohorts</DropdownMenuLabel>
+                  <DropdownMenuLabel>Your batches</DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   {cohorts.map((c) => (
                     <DropdownMenuCheckboxItem
@@ -93,7 +93,7 @@ export default function PublishBar({ cohorts, value, onChange, blockedReason, pu
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
-            {cohorts.length === 0 && <span className="text-meta">You are not in any cohort yet. Ask an admin to add you.</span>}
+            {cohorts.length === 0 && <span className="text-meta">You are not in any batch yet. Ask an admin to add you.</span>}
           </div>
         </div>
         <div className="flex flex-[1_1_180px] flex-col gap-1.5">

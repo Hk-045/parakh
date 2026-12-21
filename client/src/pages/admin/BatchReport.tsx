@@ -1,0 +1,280 @@
+import { useState } from 'react'
+import { Link, useParams } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
+import { ChevronDown, ChevronRight, Settings2 } from 'lucide-react'
+import { api } from '@/lib/api'
+import { dateText, pct, type BatchReport as Data } from '@/lib/reports'
+import { formatIst } from '@/lib/deadline'
+import PageHeader from '@/components/PageHeader'
+import EmptyState from '@/components/EmptyState'
+import StatusBadge from '@/components/StatusBadge'
+import DataTable, { type Column } from '@/components/DataTable'
+import { PageSkeleton } from '@/components/LoadingSkeleton'
+import { SectionTitle, SummaryLine, Tile, Tiles } from '@/components/ReportBits'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+
+type AssignmentRow = Data['assignments'][number]
+type StudentRow = Data['students'][number]
+
+const TYPE_LABEL: Record<string, string> = { sql: 'SQL', excel: 'Excel', notebook: 'Notebook', github: 'GitHub', dashboard: 'Dashboard', code: 'Code' }
+
+/** Where a student's work stands, as a chip (one wording everywhere: lib/status.ts on the server). */
+export function WorkChip({ s }: { s: AssignmentRow['students'][number] }) {
+  if (s.failed) return <StatusBadge status="eval_failed" />
+  if (s.state === 'released') return <StatusBadge status="released" label={s.score === null ? 'Released' : `Released · ${Math.round(s.score)}%`} />
+  if (s.state === 'waiting') return <StatusBadge status="waiting" />
+  if (s.state === 'reviewed') return <StatusBadge status="reviewed" />
+  if (s.state === 'scheduled') return <StatusBadge status="scheduled" />
+  if (s.state === 'processing') return <StatusBadge status="evaluating" />
+  if (s.state === 'missed') return <StatusBadge status="missed" />
+  return <StatusBadge status="not_submitted" />
+}
+
+/** Round 10: one batch, top to bottom: what is going on, four numbers, assignments, weak skills, students, faculty. */
+export default function BatchReport() {
+  const { id } = useParams()
+  const q = useQuery({ queryKey: ['admin', 'reports', 'batch', id], queryFn: () => api<Data>(`/admin/reports/batches/${id}`) })
+  const d = q.data
+  return (
+    <>
+      <PageHeader
+        title={d?.batch.name ?? 'Batch report'}
+        subtitle={d ? `${d.batch.domain} · ${d.batch.program === 'ioi' ? 'IOI' : 'Skills'}${d.batch.start_date ? ` · started ${dateText(d.batch.start_date)}` : ''}` : undefined}
+        actions={
+          d && (
+            <Button variant="outline" asChild>
+              <Link to={`/admin/cohorts/${d.batch.id}`}>
+                <Settings2 className="size-4" /> Manage batch
+              </Link>
+            </Button>
+          )
+        }
+      />
+      <p className="-mt-2 mb-4 text-sm">
+        <Link to="/admin/batches" className="text-link">
+          ← All batches
+        </Link>
+      </p>
+      {q.isPending ? (
+        <PageSkeleton />
+      ) : q.isError ? (
+        <EmptyState title="Couldn't load this batch" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
+      ) : (
+        <Body d={d!} />
+      )}
+    </>
+  )
+}
+
+function Body({ d }: { d: Data }) {
+  const t = d.tiles
+  const [open, setOpen] = useState<AssignmentRow | null>(null)
+  const closed = d.assignments.filter((a) => a.closed)
+  const onTimeHint = t.expected ? `of ${t.expected} expected` : undefined
+  return (
+    <div className="flex flex-col gap-5">
+      <SummaryLine line={d.line} />
+      <Tiles>
+        <Tile label="Students" value={t.students} />
+        <Tile label="Submission rate" value={pct(t.submission_rate)} hint={onTimeHint} definition="Students who submitted closed assignments (late included), out of those who were in the batch at the deadline." />
+        <Tile label="On-time rate" value={pct(t.on_time_rate)} hint={onTimeHint} definition="Submitted before the deadline, out of the same students." />
+        <Tile label="Average score" value={pct(t.average)} hint={t.released ? `${t.released} released results` : undefined} definition="Released results only." />
+      </Tiles>
+
+      <AssignmentsTable rows={d.assignments} onOpen={setOpen} closedCount={closed.length} />
+      <WeakSkills d={d} />
+      <Students d={d} />
+
+      <section className="rounded-xl border bg-card px-5 py-4">
+        <h2 className="text-base font-semibold">Faculty</h2>
+        {d.batch.faculty.length ? (
+          <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+            {d.batch.faculty.map((f) => (
+              <li key={f.id}>
+                <Link to={`/admin/faculty/${f.id}`} className="text-link">
+                  {f.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-meta mt-1">No faculty assigned yet. Use Manage batch to add one.</p>
+        )}
+      </section>
+
+      <AssignmentDialog a={open} batch={d.batch.name} onClose={() => setOpen(null)} />
+    </div>
+  )
+}
+
+function AssignmentsTable({ rows, onOpen, closedCount }: { rows: AssignmentRow[]; onOpen: (a: AssignmentRow) => void; closedCount: number }) {
+  const columns: Column<AssignmentRow>[] = [
+    {
+      key: 'title',
+      header: 'Assignment',
+      sortValue: (r) => r.title,
+      cell: (r) => (
+        <span className="flex min-w-0 flex-col">
+          <span className="font-medium">{r.title}</span>
+          <span className="text-meta">{r.type ? TYPE_LABEL[r.type] ?? r.type : ''}{r.closed ? '' : ' · open now'}</span>
+        </span>
+      ),
+    },
+    { key: 'deadline', header: 'Deadline', hideOnMobile: true, sortValue: (r) => r.deadline, cell: (r) => <span className="text-sm">{r.deadline ? formatIst(r.deadline) : 'No deadline'}</span> },
+    {
+      key: 'submitted',
+      header: 'Submitted',
+      align: 'right',
+      sortValue: (r) => (r.eligible ? r.submitted / r.eligible : null),
+      cell: (r) => (
+        <span className="tabular-nums">
+          {r.submitted} of {r.eligible}
+        </span>
+      ),
+    },
+    { key: 'average', header: 'Average', align: 'right', hideOnMobile: true, sortValue: (r) => r.average, cell: (r) => <span className="tabular-nums">{r.average === null ? '–' : `${Math.round(r.average)}%`}</span> },
+    { key: 'waiting', header: 'Waiting for review', align: 'right', hideOnMobile: true, sortValue: (r) => r.waiting, cell: (r) => <span className="tabular-nums">{r.waiting}</span> },
+  ]
+  return (
+    <DataTable
+      title={`Assignments · ${closedCount} closed${rows.length > closedCount ? `, ${rows.length - closedCount} open` : ''}`}
+      columns={columns}
+      rows={rows}
+      rowKey={(r) => r.assignment_id}
+      initialSort={{ key: 'deadline', dir: 'desc' }}
+      onRowClick={onOpen}
+      empty={<EmptyState title="No assignments yet" description="Assignments appear here once a faculty member publishes one to this batch." />}
+    />
+  )
+}
+
+function AssignmentDialog({ a, batch, onClose }: { a: AssignmentRow | null; batch: string; onClose: () => void }) {
+  return (
+    <Dialog open={!!a} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
+        {a && (
+          <>
+            <DialogHeader>
+              <DialogTitle>{a.title}</DialogTitle>
+              <DialogDescription>
+                {batch} · {a.submitted} of {a.eligible} submitted{a.waiting ? ` · ${a.waiting} waiting for review` : ''}. Read-only.
+              </DialogDescription>
+            </DialogHeader>
+            {a.students.length ? (
+              <ul className="divide-y text-sm">
+                {a.students.map((s) => (
+                  <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <span className="min-w-0">
+                      <span className="font-medium">{s.name}</span>
+                      {s.submitted_at && (
+                        <span className="text-meta block">
+                          {dateText(s.submitted_at)}
+                          {s.late ? ' · late' : ''}
+                        </span>
+                      )}
+                    </span>
+                    <WorkChip s={s} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-meta">No students were in the batch for this assignment.</p>
+            )}
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function WeakSkills({ d }: { d: Data }) {
+  return (
+    <section className="rounded-xl border bg-card px-5 py-4">
+      <h2 className="text-base font-semibold">Weak skills</h2>
+      {d.weak_skills.length ? (
+        <ul className="mt-2 flex flex-col gap-2">
+          {d.weak_skills.map((w) => (
+            <li key={w.category} className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <span className="font-medium">{w.label}</span>
+              <span className="tabular-nums text-muted-foreground">average {Math.round(w.average)}%</span>
+              <span className="text-meta">
+                · {w.students_low ? `${w.students_low} ${w.students_low === 1 ? 'student' : 'students'} scored below 60% here` : 'nobody scored below 60% here'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-meta mt-1">Not enough data yet — weak skills appear once results are released.</p>
+      )}
+    </section>
+  )
+}
+
+function Students({ d }: { d: Data }) {
+  const [all, setAll] = useState(false)
+  const help = d.students.filter((s) => s.needs_help)
+  const columns: Column<StudentRow>[] = [
+    { key: 'name', header: 'Student', sortValue: (r) => r.name, cell: (r) => <StudentName s={r} /> },
+    {
+      key: 'submitted',
+      header: 'Submitted',
+      align: 'right',
+      sortValue: (r) => (r.eligible ? r.submitted / r.eligible : null),
+      cell: (r) => <span className="tabular-nums">{r.eligible ? `${r.submitted} of ${r.eligible}` : '–'}</span>,
+    },
+    { key: 'average', header: 'Average', align: 'right', sortValue: (r) => r.average, cell: (r) => <span className="tabular-nums">{r.average === null ? '–' : `${Math.round(r.average)}%`}</span> },
+  ]
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="rounded-xl border bg-card">
+        <h2 className="px-5 pt-4 pb-2 text-base font-semibold">
+          <SectionTitle rule={d.student_rule}>Students who need help</SectionTitle>
+        </h2>
+        {help.length ? (
+          <ul className="divide-y border-t text-sm">
+            {help.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5">
+                <span className="min-w-0">
+                  <StudentName s={s} />
+                  <span className="text-meta block">{s.reasons.join('; ')}</span>
+                </span>
+                <span className="text-meta">Last submission: {s.last_submitted_at ? dateText(s.last_submitted_at) : 'none'}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-meta px-5 pb-4">Nobody right now.</p>
+        )}
+      </div>
+      <button
+        type="button"
+        aria-expanded={all}
+        onClick={() => setAll((v) => !v)}
+        className="inline-flex items-center gap-1 self-start text-sm font-medium text-link"
+      >
+        {all ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />} All students ({d.students.length})
+      </button>
+      {all && (
+        <DataTable
+          columns={columns}
+          rows={d.students}
+          rowKey={(r) => r.id}
+          searchText={(r) => r.name}
+          searchPlaceholder="Search students"
+          initialSort={{ key: 'name', dir: 'asc' }}
+          empty={<EmptyState title="No students yet" description="Add students to this batch in People." />}
+        />
+      )}
+    </section>
+  )
+}
+
+function StudentName({ s }: { s: StudentRow }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <span className="font-medium">{s.name}</span>
+      {!s.active && <StatusBadge status="inactive" />}
+    </span>
+  )
+}

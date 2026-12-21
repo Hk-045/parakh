@@ -2,7 +2,7 @@
 // carry names of real colleagues (see POSITIVE_ONLY_NAMES) and must only ever appear in positive roles.
 export const DEMO_DOMAIN = 'parakh.demo';
 
-export type Role = 'admin' | 'faculty' | 'student' | 'head';
+export type Role = 'admin' | 'faculty' | 'student';
 export type Domain = 'DA' | 'DS' | 'FSD' | 'GenAI' | 'Other';
 export type CohortKey = 'ioi_da' | 'ioi_ds' | 'skills_fsd' | 'skills_genai';
 
@@ -24,7 +24,9 @@ export const COHORTS: Record<CohortKey, { name: string; domain: Domain; program:
   skills_genai: { name: 'Skills GenAI – Batch Apr 2026', domain: 'GenAI', program: 'skills', start_date: '2026-04-06' },
 };
 
-// The 8 one-click demo accounts (CLAUDE.md §11). Emails and passwords never change; only display names.
+// The one-click demo accounts (CLAUDE.md §11). Emails and passwords never change; only display names.
+// Round 10: the two head accounts (Meera Krishnan, Himanshu Shekhar) are gone; the admin is the academic head.
+// A reset removes them as extra demo users; scripts/deactivate-heads.ts deactivates them before that.
 export const DEMO_ACCOUNTS: SeedUser[] = [
   { email: `admin@${DEMO_DOMAIN}`, name: 'Kaiful Wara', role: 'admin', canLogin: true, cohorts: [] },
   { email: `faculty.a@${DEMO_DOMAIN}`, name: 'Prof. Neha Rao', role: 'faculty', canLogin: true, cohorts: ['ioi_da', 'ioi_ds'] },
@@ -32,8 +34,6 @@ export const DEMO_ACCOUNTS: SeedUser[] = [
   { email: `student1@${DEMO_DOMAIN}`, name: 'Harish Kumar', role: 'student', canLogin: true, cohorts: ['ioi_da', 'ioi_ds'] },
   { email: `student2@${DEMO_DOMAIN}`, name: 'Arman', role: 'student', canLogin: true, cohorts: ['skills_fsd', 'skills_genai'] },
   { email: `student3@${DEMO_DOMAIN}`, name: 'Riya Sharma', role: 'student', canLogin: true, cohorts: ['ioi_da'] },
-  { email: `head.da@${DEMO_DOMAIN}`, name: 'Meera Krishnan', role: 'head', head_scope: 'domain', head_domain: 'DA', canLogin: true, cohorts: [] },
-  { email: `head.org@${DEMO_DOMAIN}`, name: 'Himanshu Shekhar', role: 'head', head_scope: 'org', canLogin: true, cohorts: [] },
 ];
 
 // Real colleagues' names. They must NEVER get a negative role in seed data: flagged / prompt injection,

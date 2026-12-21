@@ -19,18 +19,18 @@ export default function AdminCohorts() {
   return (
     <>
       <PageHeader
-        title="Cohorts"
-        subtitle="Open a cohort to add or remove faculty and students."
+        title="Batches"
+        subtitle="Open a batch to add or remove faculty and students."
         actions={
           <Button onClick={() => setCreating(true)}>
-            <Plus className="size-4" /> New cohort
+            <Plus className="size-4" /> New batch
           </Button>
         }
       />
       {cohorts.isPending ? (
         <TableSkeleton rows={5} cols={5} />
       ) : cohorts.isError ? (
-        <EmptyState title="Couldn't load cohorts" description={cohorts.error.message} action={<Button variant="outline" onClick={() => cohorts.refetch()}>Try again</Button>} />
+        <EmptyState title="Couldn't load batches" description={cohorts.error.message} action={<Button variant="outline" onClick={() => cohorts.refetch()}>Try again</Button>} />
       ) : (
         <AdminCohortTable
           cohorts={cohorts.data}
@@ -38,9 +38,9 @@ export default function AdminCohorts() {
           onRowClick={(c) => navigate(`/admin/cohorts/${c.id}`)}
           empty={
             <EmptyState
-              title="No cohorts yet"
-              description="Create a cohort, then add faculty and students to it."
-              action={<Button onClick={() => setCreating(true)}><Plus className="size-4" /> New cohort</Button>}
+              title="No batches yet"
+              description="Create a batch, then add faculty and students to it."
+              action={<Button onClick={() => setCreating(true)}><Plus className="size-4" /> New batch</Button>}
             />
           }
         />

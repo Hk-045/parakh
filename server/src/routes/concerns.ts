@@ -92,7 +92,7 @@ concernsRouter.post('/student/submissions/:id/concerns', async (req, res) => {
   let criterionName: string | null = null;
   if (body.criterion_id) {
     const c = ((s.final_result?.criteria ?? []) as { criterion_id: string; name: string }[]).find((x) => x.criterion_id === body.criterion_id);
-    if (!c) throw new HttpError(400, 'That criterion is not part of this result. Reload the page.');
+    if (!c) throw new HttpError(400, 'That skill is not part of this result. Reload the page.');
     criterionName = c.name;
   }
 
@@ -307,7 +307,7 @@ concernsRouter.post('/faculty/concerns/:id/second-opinion', async (req, res) => 
   const c = await concernForFaculty(req, String(req.params.id));
   const criteria = (c.final_result?.criteria ?? []) as any[];
   const target = criteria.find((x) => x.criterion_id === (c.criterion_id ?? req.body?.criterion_id));
-  if (!target) throw new HttpError(400, 'Pick the criterion to re-check (this concern is about the overall result).');
+  if (!target) throw new HttpError(400, 'Pick the skill to re-check (this concern is about the overall result).');
   const [{ rows: rub }, { rows: b }] = await Promise.all([
     pool.query(`select name, description, max_marks::float as max_marks, levels from public.rubric_criteria where id = $1`, [target.criterion_id]),
     pool.query(`select type, bundle, checks from public.evidence_bundles where submission_id = $1`, [c.submission_id]),
@@ -413,7 +413,7 @@ concernsRouter.post('/faculty/concerns/:id/resolve', async (req, res) => {
     if (body.action === 'change') {
       const cid = c.criterion_id ?? body.criterion_id;
       const idx = ((final?.criteria ?? []) as any[]).findIndex((x) => x.criterion_id === cid);
-      if (idx < 0) throw new HttpError(400, 'Pick the criterion whose marks change.');
+      if (idx < 0) throw new HttpError(400, 'Pick the skill whose marks change.');
       if (body.marks === undefined) throw new HttpError(400, 'Give the new marks.');
       const crit = final.criteria[idx];
       const after = clampMarks(body.marks, crit.max_marks);

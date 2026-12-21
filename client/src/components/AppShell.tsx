@@ -13,7 +13,7 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
-const roleLabel = { admin: 'Admin', faculty: 'Faculty', student: 'Student', head: 'Head' } as const
+const roleLabel = { admin: 'Admin · Academic head', faculty: 'Faculty', student: 'Student' } as const
 
 /** The header element PageHeader portals its title and actions into. */
 export const HeaderSlotContext = createContext<HTMLElement | null>(null)

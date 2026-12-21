@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { AlertTriangle, Award, BarChart3, ClipboardList, GraduationCap, Home, LayoutDashboard, MessageSquareWarning, Users } from 'lucide-react'
+import { Award, ClipboardList, GraduationCap, Home, LayoutDashboard, MessageSquareWarning, Settings, UserRound, Users } from 'lucide-react'
 import type { Role } from './demo'
 
 export interface NavItem {
@@ -16,8 +16,10 @@ export interface NavItem {
 export const NAV: Record<Role, NavItem[]> = {
   admin: [
     { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
-    { to: '/admin/cohorts', label: 'Cohorts', icon: GraduationCap },
-    { to: '/admin/users', label: 'People', icon: Users },
+    { to: '/admin/batches', label: 'Batches', icon: GraduationCap },
+    { to: '/admin/faculty', label: 'Faculty', icon: UserRound },
+    { to: '/admin/people', label: 'People', icon: Users },
+    { to: '/admin/settings', label: 'Settings', icon: Settings },
   ],
   faculty: [
     { to: '/faculty', label: 'Today', icon: Home, end: true },
@@ -27,10 +29,6 @@ export const NAV: Record<Role, NavItem[]> = {
   student: [
     { to: '/student', label: 'My assignments', icon: ClipboardList, end: true },
     { to: '/student/results', label: 'Results', icon: Award },
-  ],
-  head: [
-    { to: '/head', label: 'Command center', icon: BarChart3, end: true },
-    { to: '/head/at-risk', label: 'At risk', icon: AlertTriangle },
   ],
 }
 

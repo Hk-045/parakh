@@ -187,11 +187,11 @@ export function schemaProblems(d: unknown): string[] {
       m = `Q${idx + 1}: ${SUB_LABEL[String(sub)] ?? 'question'} ${issueDetail(i)}.`;
     } else if (top === 'rubric' && idx === undefined) {
       m = i.code === 'too_big'
-        ? `Rubric: ${doc.rubric?.length ?? 'too many'} criteria; the most is ${MAX_CRITERIA}. Merge some criteria.`
+        ? `Rubric: ${doc.rubric?.length ?? 'too many'} skills; the most is ${MAX_CRITERIA}. Merge some skills.`
         : `Rubric: the list ${issueDetail(i)}.`;
     } else if (top === 'rubric' && typeof idx === 'number') {
       const name = typeof doc.rubric?.[idx]?.name === 'string' && String(doc.rubric[idx].name).trim() ? ` (${String(doc.rubric[idx].name).trim()})` : '';
-      const head = `Criterion ${idx + 1}${name}:`;
+      const head = `Skill ${idx + 1}${name}:`;
       if (sub === 'levels' && li === undefined) {
         m = i.code === 'too_big' ? `${head} ${doc.rubric?.[idx]?.levels?.length ?? 'too many'} levels; the most is ${MAX_LEVELS}.` : `${head} levels ${issueDetail(i)}.`;
       } else if (sub === 'levels' && typeof li === 'number') {
@@ -234,9 +234,9 @@ export function draftProblems(d: DraftDoc): string[] {
   d.questions.forEach((q, i) => {
     if (!q.prompt.trim()) p.push(`Q${i + 1} has no text.`);
   });
-  if (d.rubric.length === 0) p.push('Add at least one rubric criterion.');
+  if (d.rubric.length === 0) p.push('Add at least one rubric skill.');
   d.rubric.forEach((c, i) => {
-    const name = c.name.trim() || `Criterion ${i + 1}`;
+    const name = c.name.trim() || `Skill ${i + 1}`;
     if (!c.name.trim()) p.push(`Rubric row ${i + 1} has no name.`);
     if (!(c.max_marks > 0)) p.push(`${name}: marks must be more than 0.`);
     c.levels.forEach((l) => {

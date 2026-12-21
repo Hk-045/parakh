@@ -329,16 +329,16 @@ function Detail({ id }: { id: string }) {
               {c.ai_second_opinion.decision === 'keep'
                 ? `Keep ${fmt(c.ai_second_opinion.current_marks)}`
                 : `Change ${fmt(c.ai_second_opinion.current_marks)} → ${fmt(c.ai_second_opinion.suggested_marks)}`}
-              {!c.criterion_id && ` on ${c.criteria.find((x) => x.criterion_id === c.ai_second_opinion!.criterion_id)?.name ?? 'the criterion'}`}
+              {!c.criterion_id && ` on ${c.criteria.find((x) => x.criterion_id === c.ai_second_opinion!.criterion_id)?.name ?? 'the skill'}`}
             </span>
             <span className="leading-relaxed">{c.ai_second_opinion.reason}</span>
           </div>
         ) : (
-          <p className="text-meta">The AI re-checks only this criterion against the work, the code facts and the student's argument. It is advice: marks change only if you change them.</p>
+          <p className="text-meta">The AI re-checks only this skill against the work, the code facts and the student's argument. It is advice: marks change only if you change them.</p>
         )}
         {!c.criterion_id && !resolved && (
           <label className="flex items-center gap-2 text-[13px]">
-            Criterion to re-check
+            Skill to re-check
             <select value={criterion} onChange={(e) => setCriterion(e.target.value)} className="h-8 rounded-md border bg-card px-2 text-[13px]">
               {c.criteria.map((x) => (
                 <option key={x.criterion_id} value={x.criterion_id}>
@@ -377,7 +377,7 @@ function Detail({ id }: { id: string }) {
           {action === 'change' && target && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               {!c.criterion_id && (
-                <select value={criterion} onChange={(e) => setCriterion(e.target.value)} aria-label="Criterion" className="h-9 rounded-md border bg-card px-2 text-[13px]">
+                <select value={criterion} onChange={(e) => setCriterion(e.target.value)} aria-label="Skill" className="h-9 rounded-md border bg-card px-2 text-[13px]">
                   {c.criteria.map((x) => (
                     <option key={x.criterion_id} value={x.criterion_id}>
                       {x.name}

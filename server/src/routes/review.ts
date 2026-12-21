@@ -1,5 +1,6 @@
 import { Router, type Request } from 'express';
 import { hideTest } from '../lib/testData.js';
+import { FAILED_STATUSES, REVIEWABLE_STATUSES, WAITING_STATUSES } from '../lib/status.js';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { pool } from '../lib/db.js';
@@ -24,9 +25,9 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export const clampMarks = (v: number, max: number) => Math.min(Math.max(Math.round(v * 2) / 2, 0), max);
 
 /** Statuses a review can be saved on. Released results are changed through Step 21's flow. */
-const REVIEWABLE = ['ai_draft_ready', 'under_review', 'reviewed', 'needs_manual_review', 'manual_review'];
+const REVIEWABLE: readonly string[] = REVIEWABLE_STATUSES;
 /** Still waiting for a person. */
-const TO_REVIEW = ['ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review'];
+const TO_REVIEW: readonly string[] = WAITING_STATUSES;
 /** Shown in the queue (finished ones stay, at the bottom). */
 const IN_QUEUE = [...TO_REVIEW, 'reviewed', 'released'];
 /** Statuses a result can be released from (a manual review becomes 'reviewed' once marked). */
@@ -277,7 +278,7 @@ reviewRouter.delete('/faculty/review/:id/draft', async (req, res) => {
 const saveInput = z.object({
   version: z.number().int().min(0),
   criteria: z
-    .array(z.object({ criterion_id: z.string().uuid(), marks: z.number({ message: 'Give marks for every criterion.' }).finite(), note: z.string().trim().max(1000).default('') }))
+    .array(z.object({ criterion_id: z.string().uuid(), marks: z.number({ message: 'Give marks for every skill.' }).finite(), note: z.string().trim().max(1000).default('') }))
     .min(1)
     .max(50),
   note_to_student: z.string().trim().max(2000, 'Keep the note to the student under 2,000 characters.').default(''),
@@ -370,8 +371,8 @@ reviewRouter.put('/faculty/review/:id', async (req, res) => {
   const rubric = await rubricOf(s.assignment_id);
   const given = new Map(body.criteria.map((c) => [c.criterion_id, c]));
   const missing = rubric.filter((c) => !given.has(c.id));
-  if (missing.length) throw new HttpError(400, `Give marks for every criterion: ${missing.map((c) => c.name).join(', ')}.`);
-  if (body.criteria.some((c) => !rubric.some((r) => r.id === c.criterion_id))) throw new HttpError(400, 'A criterion does not belong to this assignment. Reload and try again.');
+  if (missing.length) throw new HttpError(400, `Give marks for every skill: ${missing.map((c) => c.name).join(', ')}.`);
+  if (body.criteria.some((c) => !rubric.some((r) => r.id === c.criterion_id))) throw new HttpError(400, 'A skill does not belong to this assignment. Reload and try again.');
 
   const db = await pool.connect();
   try {
@@ -561,7 +562,7 @@ const releaseInput = z.object({ version: z.number().int().min(0), when: whenInpu
 // ---------------------------------------------------------------------------
 // Manual review: never a dead end. Read it again, or ask the student to submit again.
 // ---------------------------------------------------------------------------
-const MANUAL = ['needs_manual_review', 'manual_review'];
+const MANUAL: readonly string[] = FAILED_STATUSES;
 
 /** "Retry reading": queue the failed step again (reading if nothing was read, else the evaluation). */
 reviewRouter.post('/faculty/review/:id/retry', async (req, res) => {
@@ -705,7 +706,7 @@ reviewRouter.post('/faculty/review/:id/rerelease', async (req, res) => {
   const rubric = await rubricOf(s.assignment_id);
   const given = new Map(body.criteria.map((c) => [c.criterion_id, c]));
   const missing = rubric.filter((c) => !given.has(c.id));
-  if (missing.length) throw new HttpError(400, `Give marks for every criterion: ${missing.map((c) => c.name).join(', ')}.`);
+  if (missing.length) throw new HttpError(400, `Give marks for every skill: ${missing.map((c) => c.name).join(', ')}.`);
   const out = await inTransaction(async (db) => {
     const ev = (await db.query(`select id, ai_result, final_result, review_version from public.evaluations where submission_id = $1 for update`, [s.id])).rows[0];
     if (!ev) throw new HttpError(409, 'This result is not released yet. Use Release instead.');

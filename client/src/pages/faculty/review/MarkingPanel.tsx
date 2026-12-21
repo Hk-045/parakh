@@ -282,7 +282,7 @@ export default function MarkingPanel({
             <TriangleAlert className="size-4 shrink-0 text-warning-icon" aria-hidden />
             Off-topic submission · needs manual review
           </span>
-          <span>{ai.relevance_note || "The work doesn't match the assignment."} Code set every criterion to 0. It is never released in bulk.</span>
+          <span>{ai.relevance_note || "The work doesn't match the assignment."} Code set every skill to 0. It is never released in bulk.</span>
           {!locked && (
             <button
               type="button"
@@ -334,7 +334,7 @@ export default function MarkingPanel({
       )}
       {manual && (
         <p className={FLAG_BANNER}>
-          <span className="font-semibold">Needs manual review.</span> There is no AI draft{data.submission.manual_review_reason ? ` (${data.submission.manual_review_reason})` : ''}. Mark each criterion from the rubric, read it again, or ask the student to submit again.
+          <span className="font-semibold">Needs manual review.</span> There is no AI draft{data.submission.manual_review_reason ? ` (${data.submission.manual_review_reason})` : ''}. Mark each skill from the rubric, read it again, or ask the student to submit again.
         </p>
       )}
       {manual && data.submission.is_latest && !data.review.released_at && (
@@ -617,7 +617,7 @@ function CriterionRow({
           maxLength={1000}
           aria-label={`Why, for ${r.name}`}
           autoFocus={openedByClick.current}
-          placeholder={edited ? 'Why did you change it? (optional, helps the AI learn)' : 'Note on this criterion (optional)'}
+          placeholder={edited ? 'Why did you change it? (optional, helps the AI learn)' : 'Note on this skill (optional)'}
           onValue={onNote}
           className="text-[13px]"
         />
@@ -750,7 +750,7 @@ function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking 
               {v.off_topic && (
                 <p className="rounded-lg bg-status-warning-bg px-3 py-2 text-[13px] font-semibold text-status-warning-fg">Doesn't match the assignment</p>
               )}
-              {t.missing > 0 && <p className="text-meta">{t.missing} criteria have no marks yet.</p>}
+              {t.missing > 0 && <p className="text-meta">{t.missing} skills have no marks yet.</p>}
               {v.penalty_applied > 0 && <p className="text-meta">Late penalty: −{fmt(v.penalty_applied)} marks.</p>}
               {v.strengths.length > 0 && (
                 <section className="text-[13px]">
@@ -802,7 +802,7 @@ function codeFact(d: Detail | undefined): string | null {
 }
 
 const CONFIDENCE_RULE =
-  "How sure the AI draft is. It takes the least sure criterion, drops to low when anything is flagged (a hidden instruction, " +
+  "How sure the AI draft is. It takes the least sure skill, drops to low when anything is flagged (a hidden instruction, " +
   'off-topic work, the AI and the code check disagreeing, missing evidence), and is at most medium for dashboards ' +
   'and partial matches. It says nothing about whether the marks are high or low.'
 

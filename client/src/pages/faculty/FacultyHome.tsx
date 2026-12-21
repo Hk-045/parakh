@@ -13,7 +13,7 @@ import AssignmentTable from '@/components/AssignmentTable'
 import { TableSkeleton } from '@/components/LoadingSkeleton'
 import { Button } from '@/components/ui/button'
 import { cohortList, firstName, greeting } from '@/lib/greeting'
-import { pctText, type Glance, weakText } from '@/lib/head'
+import { pctText, type Glance, weakText } from '@/lib/analytics'
 
 // Late card, "Coming up" and "Recent activity" come back with their APIs. No placeholder numbers.
 export default function FacultyHome() {
@@ -34,7 +34,7 @@ export default function FacultyHome() {
 
   return (
     <>
-      <PageHeader title={`${greeting()}, ${firstName(profile.name)}`} subtitle={cohortList(cohorts.map((c) => c.name)) || 'No cohorts yet'} actions={create} />
+      <PageHeader title={`${greeting()}, ${firstName(profile.name)}`} subtitle={cohortList(cohorts.map((c) => c.name)) || 'No batches yet'} actions={create} />
       <div className="flex flex-col gap-6">
         {list.data && <ToReview rows={list.data} />}
         <CohortsAtAGlance />
@@ -62,9 +62,9 @@ export default function FacultyHome() {
           />
         )}
         <CohortTable
-          title="My cohorts"
+          title="My batches"
           cohorts={cohorts}
-          empty={<EmptyState title="No cohorts yet" description="Ask an admin to add you to a cohort." />}
+          empty={<EmptyState title="No batches yet" description="Ask an admin to add you to a batch." />}
         />
       </div>
     </>
@@ -171,11 +171,11 @@ function CohortsAtAGlance() {
   // Loading and errors are visible (a slow answer used to leave the card silently missing).
   if (q.isPending) return <TableSkeleton rows={2} cols={3} />
   if (q.isError)
-    return <EmptyState title="Couldn't load your cohorts at a glance" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
+    return <EmptyState title="Couldn't load your batches at a glance" description={q.error.message} action={<Button variant="outline" onClick={() => q.refetch()}>Try again</Button>} />
   if (!q.data.items.length) return null
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Cohorts at a glance</h2>
+      <h2 className="font-semibold">Batches at a glance</h2>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {q.data.items.map((c) => (
           <Link key={c.id} to={`/faculty/cohorts/${c.id}`} className="flex flex-col gap-2 rounded-xl border bg-card px-[18px] py-4 text-foreground no-underline transition-colors hover:border-link/50">
@@ -194,7 +194,7 @@ function CohortsAtAGlance() {
             <span className="text-meta">
               {c.weakest.length ? `Weakest: ${c.weakest.map(weakText).join(' · ')}` : c.released ? 'All areas look even' : 'No released results yet'}
             </span>
-            <span className="mt-1 text-sm font-semibold text-primary">Open cohort progress →</span>
+            <span className="mt-1 text-sm font-semibold text-primary">Open batch progress →</span>
           </Link>
         ))}
       </div>

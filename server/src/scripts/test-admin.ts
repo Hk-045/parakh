@@ -77,7 +77,7 @@ async function main() {
   const dupe = await admin('POST', '/admin/users', { name: 'Dupe', email: 'student1@parakh.demo', role: 'student' });
   check('duplicate email refused (409)', dupe.status === 409);
   const headNoScope = await admin('POST', '/admin/users', { name: 'Head X', email: 'headx@parakh.demo', role: 'head' });
-  check('head without scope refused (400)', headNoScope.status === 400);
+  check('Round 10: the retired head role is refused (400)', headNoScope.status === 400);
 
   const reset = await admin('POST', '/admin/reset-demo');
   check('reset demo data', reset.status === 200 && reset.body.extraDemoUsersRemoved === 1, JSON.stringify(reset.body));

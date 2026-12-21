@@ -9,7 +9,6 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test:deadline": "node src/lib/deadline.test.ts",
-    "test:summary": "node src/lib/headSummary.test.ts",
     "test:headline": "node src/lib/sentence.test.ts",
     "test:e2e": "playwright test",
     "test:pipeline": "tsx src/lib/pipeline.test.ts",

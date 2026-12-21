@@ -34,7 +34,7 @@ export default function AdminCohortDetail() {
 
   const remove = useApiMutation({
     fn: (p: Person) => api(`/admin/cohorts/${id}/members/${p.id}`, { method: 'DELETE' }),
-    success: 'Removed from cohort',
+    success: 'Removed from batch',
     invalidate: [['admin'], ['me']],
   })
 
@@ -59,11 +59,11 @@ export default function AdminCohortDetail() {
   if (q.isError)
     return (
       <EmptyState
-        title="Couldn't load this cohort"
+        title="Couldn't load this batch"
         description={q.error.message}
         action={
           <Button variant="outline" asChild>
-            <Link to="/admin/cohorts">Back to cohorts</Link>
+            <Link to="/admin/cohorts">Back to batches</Link>
           </Button>
         }
       />
@@ -73,7 +73,7 @@ export default function AdminCohortDetail() {
   return (
     <>
       <Link to="/admin/cohorts" className="text-meta mb-2 inline-flex items-center gap-1 hover:text-foreground">
-        <ChevronLeft className="size-4" /> Cohorts
+        <ChevronLeft className="size-4" /> Batches
       </Link>
       <PageHeader
         title={cohort.name}
@@ -107,7 +107,7 @@ export default function AdminCohortDetail() {
             empty={
               <EmptyState
                 title="No faculty yet"
-                description="Assign at least one faculty member so they can create assignments for this cohort."
+                description="Assign at least one faculty member so they can create assignments for this batch."
                 action={<Button onClick={() => setAdding('faculty')}>Add faculty</Button>}
               />
             }
@@ -127,7 +127,7 @@ export default function AdminCohortDetail() {
             empty={
               <EmptyState
                 title="No students yet"
-                description="Add students so they see this cohort's assignments."
+                description="Add students so they see this batch's assignments."
                 action={<Button onClick={() => setAdding('student')}>Add students</Button>}
               />
             }
@@ -148,7 +148,7 @@ export default function AdminCohortDetail() {
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
         title={`Remove ${(removing ?? shown)?.name ?? ''}?`}
-        description="They stay in Parakh and keep their past results. They just won't see this cohort's new assignments."
+        description="They stay in Parakh and keep their past results. They just won't see this batch's new assignments."
         confirmLabel="Remove"
         destructive
         onConfirm={() => remove.mutateAsync(removing!)}

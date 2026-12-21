@@ -34,7 +34,7 @@ export default function CohortFormDialog({ open, onOpenChange, cohort, onSaved }
   const save = useApiMutation({
     fn: (body: object) =>
       cohort ? api<AdminCohort>(`/admin/cohorts/${cohort.id}`, { method: 'PATCH', body: JSON.stringify(body) }) : api<AdminCohort>('/admin/cohorts', { method: 'POST', body: JSON.stringify(body) }),
-    success: cohort ? 'Cohort updated' : 'Cohort created',
+    success: cohort ? 'Batch updated' : 'Batch created',
     invalidate: [['admin'], ['me']],
     onSuccess: (c) => {
       onOpenChange(false)
@@ -52,14 +52,14 @@ export default function CohortFormDialog({ open, onOpenChange, cohort, onSaved }
     <Dialog open={open} onOpenChange={(o) => !save.isPending && onOpenChange(o)}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{cohort ? 'Edit cohort' : 'New cohort'}</DialogTitle>
+          <DialogTitle>{cohort ? 'Edit batch' : 'New batch'}</DialogTitle>
           <DialogDescription>{cohort ? 'Changes apply right away.' : 'Add faculty and students after you create it.'}</DialogDescription>
         </DialogHeader>
-        <form id="cohort-form" onSubmit={onSubmit} className="space-y-4">
+        <form id="batch-form" onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="cohort-name">Name</Label>
+            <Label htmlFor="batch-name">Name</Label>
             <Input
-              id="cohort-name"
+              id="batch-name"
               required
               minLength={3}
               placeholder="IOI Data Analytics – Batch Jul 2026"
@@ -69,9 +69,9 @@ export default function CohortFormDialog({ open, onOpenChange, cohort, onSaved }
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="cohort-domain">Domain</Label>
+              <Label htmlFor="batch-domain">Domain</Label>
               <Select value={domain} onValueChange={(v) => setDomain(v as Domain)}>
-                <SelectTrigger id="cohort-domain" className="w-full">
+                <SelectTrigger id="batch-domain" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -84,9 +84,9 @@ export default function CohortFormDialog({ open, onOpenChange, cohort, onSaved }
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="cohort-program">Program</Label>
+              <Label htmlFor="batch-program">Program</Label>
               <Select value={program} onValueChange={(v) => setProgram(v as 'skills' | 'ioi')}>
-                <SelectTrigger id="cohort-program" className="w-full">
+                <SelectTrigger id="batch-program" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -97,17 +97,17 @@ export default function CohortFormDialog({ open, onOpenChange, cohort, onSaved }
             </div>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="cohort-start">Start date</Label>
-            <Input id="cohort-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+            <Label htmlFor="batch-start">Start date</Label>
+            <Input id="batch-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
           </div>
         </form>
         <DialogFooter>
           <Button variant="outline" disabled={save.isPending} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button type="submit" form="cohort-form" disabled={save.isPending}>
+          <Button type="submit" form="batch-form" disabled={save.isPending}>
             {save.isPending && <Loader2 className="size-4 animate-spin" />}
-            {cohort ? 'Save changes' : 'Create cohort'}
+            {cohort ? 'Save changes' : 'Create batch'}
           </Button>
         </DialogFooter>
       </DialogContent>

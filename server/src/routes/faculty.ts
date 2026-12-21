@@ -1,6 +1,10 @@
 import { hintProblems } from '../assignments/hints.js';
 import { categoryFor } from '../lib/categories.js';
 import { hideTest } from '../lib/testData.js';
+import { FAILED_STATUSES, WAITING_STATUSES, sqlList } from '../lib/status.js';
+
+const WAITING_SQL = sqlList(WAITING_STATUSES);
+const FAILED_SQL = sqlList(FAILED_STATUSES);
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -256,12 +260,12 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
             -- Review work in my cohorts: waiting for a person, AI drafts ready, and how many of those are flagged or low confidence.
             -- Round 7: a review already done and scheduled to release (release_at set) is not waiting for anyone.
             (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
-                and s.status in ('ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review')
+                and s.status in (${WAITING_SQL})
                 and not exists (select 1 from public.evaluations se where se.submission_id = s.id and se.release_at is not null and se.released_at is null))::int as to_review,
             (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
                 and s.status = 'ai_draft_ready' and not exists (select 1 from public.evaluations se where se.submission_id = s.id and se.release_at is not null and se.released_at is null))::int as drafts_ready,
             (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
-                and s.status in ('needs_manual_review', 'manual_review') and not exists (select 1 from public.evaluations se where se.submission_id = s.id and se.release_at is not null and se.released_at is null))::int as manual_review,
+                and s.status in (${FAILED_SQL}) and not exists (select 1 from public.evaluations se where se.submission_id = s.id and se.release_at is not null and se.released_at is null))::int as manual_review,
             (select count(*) from public.submissions s join public.evaluations e on e.submission_id = s.id
               where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
                 and e.release_at is not null and e.released_at is null)::int as scheduled,
@@ -270,9 +274,9 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
                 and e.release_at is not null and e.released_at is null) as scheduled_at,
             (select count(*) from public.submissions s left join public.evaluations e on e.submission_id = s.id
               where s.assignment_id = a.id and s.is_latest and s.cohort_id = any($2)
-                and s.status in ('ai_draft_ready', 'under_review', 'needs_manual_review', 'manual_review')
+                and s.status in (${WAITING_SQL})
                 and e.release_at is null
-                and (e.confidence = 'low' or jsonb_path_exists(coalesce(e.flags, '[]'::jsonb), '$[*] ? (@.type != "partial_match")') or s.status in ('needs_manual_review', 'manual_review')))::int as needs_attention
+                and (e.confidence = 'low' or jsonb_path_exists(coalesce(e.flags, '[]'::jsonb), '$[*] ? (@.type != "partial_match")') or s.status in (${FAILED_SQL})))::int as needs_attention
        from public.assignments a
       where (a.created_by = $1
          or (a.status = 'published' and exists (select 1 from public.assignment_cohorts ac
@@ -595,7 +599,7 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
   // Server-side scope check: only cohorts this faculty member teaches.
   const mine = new Set(await getVisibleCohortIds(req.user!));
   const cohortIds = [...new Set(body.cohort_ids)];
-  if (cohortIds.some((c) => !mine.has(c))) throw new HttpError(403, 'You can only publish to cohorts you teach.');
+  if (cohortIds.some((c) => !mine.has(c))) throw new HttpError(403, 'You can only publish to batches you teach.');
 
   // SQL: run every reference query again; any failure blocks publishing. Outputs become the expected answers.
   let sqlRun: Awaited<ReturnType<typeof checkReferenceQueries>> | undefined;

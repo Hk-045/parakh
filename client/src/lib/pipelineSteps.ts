@@ -156,8 +156,8 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
       started: !!aiStart || status === 'evaluating',
       at: aiDone?.created_at,
       detail: aiDone?.message,
-      hint: 'Each rubric criterion gets marks with a reason and evidence',
-      runningText: 'Scoring each rubric criterion, with a reason and evidence',
+      hint: 'Each rubric skill gets marks with a reason and evidence',
+      runningText: 'Scoring each rubric skill, with a reason and evidence',
     },
     { key: 'draft', label: 'AI draft ready', done: draftReady, started: draftReady, hint: 'Your faculty gets the draft with all the evidence' },
     // Round 5 P1-3: release scheduled → the review is finished; the result opens at that time.

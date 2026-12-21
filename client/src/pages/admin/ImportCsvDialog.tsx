@@ -87,7 +87,7 @@ export default function ImportCsvDialog({ open, onOpenChange }: { open: boolean;
         <DialogHeader>
           <DialogTitle>Import students from CSV</DialogTitle>
           <DialogDescription>
-            Columns: name, email, batch, and domain if two batches share a name. Up to {MAX_ROWS.toLocaleString()} rows. Nothing is saved until you
+            Columns: name, email, batch, and domain if two batches share a name. Up to {MAX_ROWS} rows. Nothing is saved until you
             press Import.
           </DialogDescription>
         </DialogHeader>

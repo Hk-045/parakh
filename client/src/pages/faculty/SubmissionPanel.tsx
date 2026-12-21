@@ -170,6 +170,46 @@ export function flagReason(f: { type: string; detail: string }): string {
   }
 }
 
+/**
+ * Round 11 #3: why a draft needs a look, as one plain line ("Needs your review: …"). Built only from what the
+ * draft already holds (flags, the safety scan, the confidence reasons); no new detection. Null when nothing applies.
+ */
+export function needsReviewReason(x: {
+  flags: { type: string; detail: string }[]
+  injection?: { at: string } | null
+  secrets?: { label: string; at: string }[] | null
+  confidence?: 'high' | 'medium' | 'low' | null
+  reasons?: string[] | null
+}): string | null {
+  const place = (at: string) => at.replace(/^(.+?) line (\d+)$/, '$1, line $2').replace(/^(.+?):(\d+)$/, '$1, line $2')
+  const first = (t: string) => t.split(/(?<=[.!?])\s/)[0].replace(/[.\s]+$/, '')
+  const has = (t: string) => x.flags.find((f) => f.type === t)
+  const injectionAt = x.injection?.at ?? has('prompt_injection')?.detail.match(/^Possible prompt injection: (.+?) \(/)?.[1]
+  if (injectionAt || has('prompt_injection')) return injectionAt ? `Possible hidden instruction in ${place(injectionAt)}` : 'Possible hidden instruction in the work'
+  if (has('off_topic')) return "This work doesn't match the assignment"
+  const f = has('different_dataset') ?? has('ai_code_disagree') ?? has('hardcoded_output') ?? has('ungrounded_claim') ?? x.flags.find((k) => k.type !== 'partial_match')
+  if (f) {
+    switch (f.type) {
+      case 'ungrounded_claim':
+        return `A quote the AI cites wasn't found in the work${f.detail.match(/: "([^"]+)"/) ? ` (${f.detail.match(/: "([^"]+)"/)![1]})` : ''}`
+      default:
+        return first(f.detail)
+    }
+  }
+  const secret = x.secrets?.[0]
+  if (secret) return `${/key/i.test(secret.label) ? 'An API key' : `A secret (${secret.label})`} was found in ${place(secret.at)} — value hidden`
+  if (has('partial_match')) return first(has('partial_match')!.detail)
+  if (x.confidence === 'low' || x.confidence === 'medium') {
+    const r = (x.reasons ?? []).find((t) => t !== 'flagged for faculty')
+    if (r) {
+      if (/out of order/i.test(r)) return 'Cells were run in the wrong order'
+      return r.charAt(0).toUpperCase() + r.slice(1)
+    }
+    if (x.confidence === 'low') return 'The AI draft is not sure about at least one skill'
+  }
+  return null
+}
+
 /** "src/app.js:12-18", "Q2", "Sales!B7", "page 2", "sample 1" */
 export function evidenceLabel(e: Evidence): string {
   if (e.file) return `${e.file}${e.line_start ? `:${e.line_start}${e.line_end && e.line_end !== e.line_start ? `-${e.line_end}` : ''}` : ''}`

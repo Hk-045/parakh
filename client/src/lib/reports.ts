@@ -1,4 +1,5 @@
 // Round 10: admin reports (server: lib/reports.ts, definitions in lib/metrics.ts).
+import { formatIstDate } from './deadline'
 
 export type Health = 'needs_attention' | 'on_track' | 'no_data'
 export interface Line {
@@ -111,5 +112,5 @@ export function daysText(d: number | null): string | null {
   return `${r} ${r === 1 ? 'day' : 'days'}`
 }
 
-export const dateText = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '–'
+// Round 11 #2: one IST date format everywhere (lib/deadline.ts).
+export const dateText = (iso: string | null) => (iso ? formatIstDate(iso, true) : '–')

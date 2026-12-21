@@ -238,13 +238,20 @@ export function batchHealth(s: Pick<Summary, 'expected' | 'submission_rate' | 'a
   // the overall rate only when no single assignment explains it.
   const missed = assignments
     .filter((a) => a.closed && a.eligible > 0 && ((a.eligible - a.submitted) / a.eligible) * 100 >= RULES.batch.missedShare)
-    .sort((a, b) => a.submitted / a.eligible - b.submitted / b.eligible)
-    .slice(0, 2);
-  const reasons = missed.map((a) => `only ${pctText((a.submitted / a.eligible) * 100)} submitted '${a.title}'`);
+    .sort((a, b) => a.submitted / a.eligible - b.submitted / b.eligible);
+  // Round 11 #6: several such assignments are one reason (count + the lowest), not one line each.
+  const share = (a: (typeof missed)[number]) => pctText((a.submitted / a.eligible) * 100);
+  const reasons =
+    missed.length > 1
+      ? [`${missed.length} assignments had ${100 - RULES.batch.missedShare}% or less submitted (lowest ${share(missed[0])}: '${missed[0].title}')`]
+      : missed.map((a) => `only ${share(a)} submitted '${a.title}'`);
   if (!reasons.length && s.submission_rate !== null && s.submission_rate < RULES.batch.rate) reasons.push(`submission rate ${pctText(s.submission_rate)}`);
   if (s.average !== null && s.released > 0 && s.average < RULES.batch.average) reasons.push(`average ${pctText(s.average)}`);
   if (reasons.length) return { status: 'needs_attention', reasons };
-  if (s.expected === 0 || s.released === 0 || s.submission_rate === null) return { status: 'no_data', reasons: [] };
+  // Round 11 #6: "Not enough data" says which data is missing, so the chip and an average shown beside it agree.
+  if (s.expected === 0 && s.released === 0) return { status: 'no_data', reasons: ['Nothing closed or released yet'] };
+  if (s.released === 0) return { status: 'no_data', reasons: ['No results released yet'] };
+  if (s.expected === 0 || s.submission_rate === null) return { status: 'no_data', reasons: ['No closed assignments yet'] };
   return { status: 'on_track', reasons: [] };
 }
 
@@ -374,7 +381,13 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function batchLine(h: Health, s: Pick<Summary, 'average' | 'on_time_rate'>, weakest: WeakSkill | null): Line {
   if (h.status === 'needs_attention') return { tone: 'warning', text: `Needs attention: ${h.reasons.join('; ')}.` };
-  if (h.status === 'no_data') return { tone: 'neutral', text: 'Not enough data yet — results appear after the first assignment is released.' };
+  if (h.status === 'no_data')
+    return {
+      tone: 'neutral',
+      text: h.reasons[0] === 'No closed assignments yet'
+        ? 'Not enough data yet — the submission rate appears once the first assignment closes.'
+        : 'Not enough data yet — results appear after the first assignment is released.',
+    };
   const parts = [`Doing well: ${pctText(s.average!)} average`];
   if (s.on_time_rate !== null) parts.push(`${pctText(s.on_time_rate)} of work submitted on time`);
   let text = `${parts.join(', ')}.`;

@@ -30,6 +30,14 @@ export function RateBar({ value, status }: { value: number | null; status: Healt
 /** On track / Needs attention / Not enough data, with the reason on hover. */
 export function HealthBadge({ status, reasons, help }: { status: Health; reasons?: string[]; help?: boolean }) {
   const badge = <StatusBadge status={status === 'needs_attention' && help ? 'needs_help' : status} />
+  // Round 11 #6: "Not enough data" carries its short reason in view ("No closed assignments yet").
+  if (status === 'no_data' && reasons?.length)
+    return (
+      <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        {badge}
+        <span className="text-meta">{reasons[0]}</span>
+      </span>
+    )
   if (!reasons?.length) return badge
   return (
     <Tooltip>

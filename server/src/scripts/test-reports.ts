@@ -57,6 +57,23 @@ check('status: failed evaluation is counted on its own, and not when scheduled',
   check('batch: average 60% → on track', M.batchHealth({ ...base, submission_rate: 90, average: 60 }, closedOk).status === 'on_track');
   const h = M.batchHealth({ ...base, submission_rate: 90, average: 80 }, [{ title: 'Customer churn prediction', closed: true, eligible: 10, submitted: 7 }]);
   check('batch: 30% of eligible students missed a closed assignment → needs attention, reason names it', h.status === 'needs_attention' && h.reasons[0] === "only 70% submitted 'Customer churn prediction'", h.reasons.join('; '));
+  // Round 11 #6: several closed assignments under the line → one reason (count + lowest), not one line each.
+  const many = M.batchHealth({ ...base, submission_rate: 90, average: 80 }, [
+    { title: 'Joins practice', closed: true, eligible: 100, submitted: 69 },
+    { title: 'Sales dashboard', closed: true, eligible: 100, submitted: 68 },
+    { title: 'Churn', closed: true, eligible: 100, submitted: 95 },
+  ]);
+  check("batch: two assignments under 70% → one reason \"2 assignments had 70% or less submitted (lowest 68%: 'Sales dashboard')\"",
+    many.status === 'needs_attention' && many.reasons.length === 1 && many.reasons[0] === "2 assignments had 70% or less submitted (lowest 68%: 'Sales dashboard')", JSON.stringify(many.reasons));
+  check('batch: the summary line says it once', (M.batchLine(many, { average: 80, on_time_rate: 90 }, null).text.match(/submitted/g) ?? []).length === 1, M.batchLine(many, { average: 80, on_time_rate: 90 }, null).text);
+  // Round 11 #6: "Not enough data" says why, consistent with an average shown beside it.
+  const noClosed = M.batchHealth({ expected: 0, submission_rate: null, average: 78, released: 4 }, []);
+  check('no data: released results but no closed assignment → "No closed assignments yet"', noClosed.status === 'no_data' && noClosed.reasons[0] === 'No closed assignments yet', JSON.stringify(noClosed));
+  check('…and its line does not say "results appear after release"', !/released/.test(M.batchLine(noClosed, { average: 78, on_time_rate: null }, null).text), M.batchLine(noClosed, { average: 78, on_time_rate: null }, null).text);
+  const noRel = M.batchHealth({ expected: 10, submission_rate: 100, average: null, released: 0 }, []);
+  check('no data: nothing released → "No results released yet"', noRel.status === 'no_data' && noRel.reasons[0] === 'No results released yet', JSON.stringify(noRel));
+  const empty = M.batchHealth({ expected: 0, submission_rate: null, average: null, released: 0 }, []);
+  check('no data: new batch → "Nothing closed or released yet"', empty.status === 'no_data' && empty.reasons[0] === 'Nothing closed or released yet', JSON.stringify(empty));
   check('batch: 29% missed is fine', M.batchHealth({ ...base, submission_rate: 90, average: 80 }, [{ title: 'x', closed: true, eligible: 100, submitted: 71 }]).status === 'on_track');
   check('batch: an open assignment never triggers the 30% rule', M.batchHealth({ ...base, submission_rate: 90, average: 80 }, [{ title: 'x', closed: false, eligible: 10, submitted: 0 }]).status === 'on_track');
 

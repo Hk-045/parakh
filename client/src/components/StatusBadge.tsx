@@ -67,12 +67,15 @@ interface Props {
   label?: ReactNode
   tone?: Tone
   className?: string
+  /** Round 11 #3: a plain-text tooltip (e.g. why a draft is flagged) */
+  title?: string
 }
 
-export default function StatusBadge({ status = 'neutral', label, tone, className }: Props) {
+export default function StatusBadge({ status = 'neutral', label, tone, className, title }: Props) {
   const def = STATUS[status] ?? { label: status, tone: 'neutral' as Tone }
   return (
     <span
+      title={title}
       className={cn(
         'inline-flex h-[22px] items-center rounded-full px-2.5 text-xs font-medium whitespace-nowrap',
         toneClass[tone ?? def.tone],

@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import { cn } from '@/lib/utils'
-import { TimelineDetails, flagReason, fmt, type Detail, type Evidence } from '../SubmissionPanel'
+import { TimelineDetails, flagReason, fmt, needsReviewReason, type Detail, type Evidence } from '../SubmissionPanel'
 import EvidenceViewer, { type Focus, type Viewer } from './EvidenceViewer'
 import MarkingPanel, { initialMarking, type Marking, type ReviewData } from './MarkingPanel'
 
@@ -304,6 +304,8 @@ function QueuePanel({
         {items.length === 0 && <li className="px-4 py-6 text-meta">No submissions match these filters.</li>}
         {items.map((r) => {
           const b = rowBadge(r)
+          // Round 11 #3: the chip's tooltip says why, from the row's own flags.
+          const why = b.tone === 'warning' || b.label === 'Medium confidence' ? needsReviewReason({ flags: r.flags, injection: r.injection, confidence: r.confidence }) : null
           const total = r.total_final ?? r.total_ai
           const active = r.id === selected
           return (
@@ -325,7 +327,11 @@ function QueuePanel({
                   <span className="shrink-0 text-muted-foreground tabular-nums">{total === null ? '–' : fmt(total)}</span>
                 </span>
                 <span className="flex flex-wrap gap-1">
-                  <StatusBadge label={b.label} tone={b.tone} />
+                  <StatusBadge
+                    label={b.label}
+                    tone={b.tone}
+                    title={why ? `Needs your review: ${why}.` : undefined}
+                  />
                   {r.is_late && <StatusBadge status="late" />}
                 </span>
                 {r.injection && (
@@ -811,6 +817,7 @@ function BulkRelease({ assignmentId, deadline }: { assignmentId: string; deadlin
   }
   const sel = frozen
   const skipped = sel ? (Object.keys(SKIP_TEXT) as (keyof BulkPreview['skipped'])[]).filter((k) => sel.skipped[k] > 0).map((k) => SKIP_TEXT[k](sel.skipped[k])) : []
+  const skippedCount = sel ? Object.values(sel.skipped).reduce((n, x) => n + (Number(x) || 0), 0) : 0
 
   async function run(when: 'now' | 'after_deadline' = 'now') {
     if (!sel) return
@@ -851,7 +858,7 @@ function BulkRelease({ assignmentId, deadline }: { assignmentId: string; deadlin
               {/* Exceptions first: what stays behind matters more than the count going out. */}
               {skipped.length > 0 && (
                 <span className="rounded-lg border border-[#FDE68A] bg-[#FEF3C7] px-3 py-2 text-[#92400E]">
-                  Not included: {skipped.join(', ')}. Review those one by one.
+                  Not included: {skipped.join(', ')}. {skippedCount === 1 ? 'Review it on its own.' : 'Review those one by one.'}
                 </span>
               )}
               <span>

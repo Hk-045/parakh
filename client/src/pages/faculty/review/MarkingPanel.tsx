@@ -12,7 +12,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import ManualReviewTools, { OriginalWorkLinks } from './ManualReviewTools'
-import { FLAG_LABEL, evidenceLabel, flagReason, fmt, type Detail, type Evidence } from '../SubmissionPanel'
+import { FLAG_LABEL, evidenceLabel, flagReason, fmt, needsReviewReason, type Detail, type Evidence } from '../SubmissionPanel'
 import { formatIst, istTime, sameIstDay } from '@/lib/deadline'
 
 /** Round 6 §3: every flag banner (injection, secrets, off-topic, AI vs code, other flags, manual review) in one style. */
@@ -197,6 +197,9 @@ export default function MarkingPanel({
   const aiBy = useMemo(() => new Map((ai?.criteria ?? []).map((c) => [c.criterion_id, c])), [ai])
   const t = totals(data, marking)
   const safety = detail?.safety_check
+  const reviewReason = ai
+    ? needsReviewReason({ flags: ai.flags, injection: safety?.injection[0] ?? null, secrets: safety?.secrets ?? null, confidence: ai.confidence, reasons: ai.confidence_reasons })
+    : null
   const disagree = (ai?.flags ?? []).filter((f) => f.type === 'ai_code_disagree')
   const offTopic = ai?.relevance === 'off_topic'
   // Round 7: a requirement asking for a formula or function is "Partly" when code found no formulas in the workbook
@@ -241,6 +244,13 @@ export default function MarkingPanel({
           {topFlag(ai.flags) && <StatusBadge label={`Flagged: ${flagReason(topFlag(ai.flags)!)}`} tone="warning" />}
           <MethodNote verified={ai.badge === 'verified'} />
         </div>
+      )}
+      {ai && reviewReason && (
+        // Round 11 #3: the reason in one line, from the draft's own flags and checks.
+        <p className="-mt-2 flex items-start gap-1.5 text-[13px] font-medium text-foreground">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning-icon" aria-hidden />
+          <span>Needs your review: {reviewReason}.</span>
+        </p>
       )}
       {/* What code checked, as a fact of its own: "4 of 5 answers correct" is not the AI's confidence. */}
       {codeFact(detail) && <p className="text-meta tabular-nums">{codeFact(detail)}</p>}

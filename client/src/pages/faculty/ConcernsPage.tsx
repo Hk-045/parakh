@@ -187,11 +187,8 @@ function Detail({ id }: { id: string }) {
   async function secondOpinion() {
     setOpinionBusy(true)
     try {
-      const o = await api<Opinion>(`/faculty/concerns/${id}/second-opinion`, { method: 'POST', body: JSON.stringify({ criterion_id: criterion }) })
-      if (o.decision === 'change') {
-        setAction('change')
-        setMarks(String(o.suggested_marks))
-      }
+      // Round 11 regression: the opinion is advice only; nothing is selected or filled in until the faculty chooses.
+      await api<Opinion>(`/faculty/concerns/${id}/second-opinion`, { method: 'POST', body: JSON.stringify({ criterion_id: criterion }) })
       await q.refetch()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't get a second opinion. Try again.")
@@ -332,6 +329,21 @@ function Detail({ id }: { id: string }) {
               {!c.criterion_id && ` on ${c.criteria.find((x) => x.criterion_id === c.ai_second_opinion!.criterion_id)?.name ?? 'the skill'}`}
             </span>
             <span className="leading-relaxed">{c.ai_second_opinion.reason}</span>
+            {c.ai_second_opinion.decision === 'change' && !resolved && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-1 self-start bg-card"
+                onClick={() => {
+                  setCriterion(c.ai_second_opinion!.criterion_id)
+                  setAction('change')
+                  setMarks(String(c.ai_second_opinion!.suggested_marks))
+                }}
+              >
+                Use suggested marks
+              </Button>
+            )}
           </div>
         ) : (
           <p className="text-meta">The AI re-checks only this skill against the work, the code facts and the student's argument. It is advice: marks change only if you change them.</p>

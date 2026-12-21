@@ -154,6 +154,9 @@ export interface AssignmentListItem {
   ready?: number
   closer_look?: number
   waiting?: number
+  /** Round 13.3: of `waiting` (not released yet): waiting for review (the admin's meaning) and reviewed, not released */
+  waiting_review?: number
+  reviewed_unreleased?: number
   /** Round 13 #16a: closed this many days ago with results not released or scheduled (the admin reports' rule), else null */
   overdue_days?: number | null
   reviewed?: number

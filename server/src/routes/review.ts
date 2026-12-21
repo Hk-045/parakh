@@ -12,7 +12,7 @@ import { formatIst } from '../lib/time.js';
 import { assignmentTask, cohortAverage, protectSource, rubricLevels, studentResultView } from './student.js';
 import { answerSecrets, facultyTextWarnings } from '../lib/answer-guard.js';
 import { isSampleCriterion, presentUncheckedSamples, samplesWereUnchecked } from '../engines/evaluate/samples.js';
-import { allChecks, presentEvidenceChecks } from '../lib/checkLabels.js';
+import { presentResultChecks } from '../lib/checkLabels.js';
 
 /**
  * Faculty review workspace (Step 20): the queue for one assignment, everything needed to review one
@@ -234,10 +234,8 @@ function viewerOf(type: string, bundle: Bundle | null, s: { sql_answers?: unknow
 
 /** Round 12D #6: evidence that cites a check by name shows the name that agrees with the check's result. */
 function shownResult<T>(result: T, checks: unknown): T {
-  const r = result as { criteria?: { evidence?: { check?: string }[] }[] } | null;
-  if (!r?.criteria) return result;
-  const list = allChecks(checks);
-  return { ...r, criteria: r.criteria.map((c) => ({ ...c, evidence: presentEvidenceChecks(c.evidence, list) })) } as T;
+  // Round 13.3: skills and requirements alike (one shared mapping).
+  return presentResultChecks(result, checks);
 }
 
 reviewRouter.get('/faculty/review/:id', async (req, res) => {

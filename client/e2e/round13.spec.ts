@@ -185,3 +185,43 @@ test('#4 after a bulk release the assignment row and Today update without a relo
   await page.getByRole('link', { name: 'Today' }).first().click()
   await expect(page.getByText(/ready to release/)).toHaveCount(0, { timeout: 15_000 })
 })
+
+test('13.3 #5 "items to fix" and a blocked submit take the student to the first problem field, focused', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await login(page, fx.emails.chirag)
+  await page.goto(`/student/assignments/${fx.open}`)
+  await expect(box(page, 'Q1')).toBeVisible({ timeout: 30_000 })
+  for (const q of fx.open_questions as string[]) await box(page, q).fill('')
+  await box(page, 'Q1').fill('SELECT 1')
+  // The quick checks run by themselves and block: Q2–Q5 have no answer.
+  const fix = page.getByRole('link', { name: /items? to fix in the checks above/ })
+  await expect(fix).toBeVisible({ timeout: 30_000 })
+  // Far away from the boxes first, then the link brings the first problem (Q2's box) into view with the cursor in it.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await fix.click()
+  await expect(box(page, 'Q2')).toBeFocused({ timeout: 5_000 })
+  await expect(box(page, 'Q2')).toBeInViewport()
+  // A click on the (blocked) submit button does the same, and sends nothing.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  // It looks disabled (aria-disabled) but a click still lands: force, as a person's click would.
+  await page.locator('[data-blocked]').click({ force: true })
+  await expect(box(page, 'Q2')).toBeFocused({ timeout: 5_000 })
+  await expect(page).toHaveURL(new RegExp(`/student/assignments/${fx.open}`))
+  for (const q of fx.open_questions as string[]) await box(page, q).fill('')
+})
+
+test('13.3 #1 Today: "Not released yet" splits into "waiting for review" (the admin meaning) and "reviewed"', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await login(page, fx.f1_email)
+  const card = page.getByTestId('start-reviewing')
+  await expect(card.getByText('Not released yet', { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(card.getByText('To review', { exact: true })).toHaveCount(0)
+  const total = Number(await card.locator('.text-\\[26px\\]').textContent())
+  const split = (await page.getByTestId('waiting-split').textContent()) ?? ''
+  const m = split.match(/^(\d+) waiting for review(?: · (\d+) reviewed)?$/)
+  expect(m, split).not.toBeNull()
+  expect(Number(m![1]) + Number(m![2] ?? 0), `${split} adds up to ${total}`).toBe(total)
+  // Each assignment row says the same, in the same words.
+  const rows = page.getByRole('heading', { name: 'To review by assignment' }).locator('..').getByRole('listitem')
+  for (const r of await rows.all()) await expect(r).toContainText(/\d+ not released yet: \d+ waiting for review/)
+})

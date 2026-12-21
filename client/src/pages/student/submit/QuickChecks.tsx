@@ -27,6 +27,8 @@ export default function QuickChecks({ checks, checking, title = 'Quick checks be
         ) : (
           <div
             key={i}
+            // Round 13.3: a blocking row is where "N items to fix" goes when no field matches it.
+            {...(c.level === 'error' ? { 'data-problem': true, tabIndex: -1 } : {})}
             className={
               c.level === 'warning'
                 ? 'flex items-start gap-2.5 rounded-lg bg-status-warning-bg px-3 py-2.5 text-sm text-status-warning-fg'

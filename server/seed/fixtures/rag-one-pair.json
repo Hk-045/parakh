@@ -524,7 +524,7 @@
      "level": "Full",
      "marks": 8,
      "notes": [],
-     "reason": "Full: Both guardrails are handled. Out-of-document questions get an exact refusal line from the prompt, and the code returns it directly when no chunk passes the similarity floor. Injection is defended twice: the prompt says document text is data and never instructions, and guard.py removes sentences that match injection patterns, which a test confirms.",
+     "reason": "Full: Both guardrails are handled. Out-of-document questions get an exact refusal line from the prompt, and the code returns it directly when no chunk passes the similarity floor. Injection is defended twice: the prompt says document text is data and never instructions, and guard.py removes sentences that match injection patterns, with a test that covers it.",
      "evidence": [
       {
        "file": "prompts/answer.txt",

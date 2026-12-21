@@ -74,6 +74,20 @@ export function presentEvidenceChecks<T extends { check?: string }>(evidence: T[
   });
 }
 
+/**
+ * Round 13.3: every chip in a result that cites a check, named from the check's result: the skills' evidence AND the
+ * requirements' evidence (those went out with the stored, failing-sounding name: ".env committed" on a clean repo).
+ * Display only, at read time, for old stored results too; nothing is regraded.
+ */
+export function presentResultChecks<T>(result: T, checks: unknown): T {
+  const r = result as { criteria?: { evidence?: { check?: string }[] }[]; requirements?: { evidence?: { check?: string }[] }[] } | null;
+  if (!r || typeof r !== 'object') return result;
+  const list = allChecks(checks);
+  const fix = <X extends { evidence?: { check?: string }[] }>(xs: X[] | undefined) =>
+    Array.isArray(xs) ? xs.map((x) => (x && Array.isArray(x.evidence) ? { ...x, evidence: presentEvidenceChecks(x.evidence, list) } : x)) : xs;
+  return { ...r, ...(r.criteria ? { criteria: fix(r.criteria) } : {}), ...(r.requirements ? { requirements: fix(r.requirements) } : {}) } as T;
+}
+
 /** Every check a result can cite (Excel, static, safety), from the evidence bundle's checks. */
 export function allChecks(checks: any): CheckLike[] {
   return [

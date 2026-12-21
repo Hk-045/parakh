@@ -1,7 +1,7 @@
 import { hintProblems } from '../assignments/hints.js';
 import { categoryFor } from '../lib/categories.js';
 import { hideTest } from '../lib/testData.js';
-import { FAILED_STATUSES, WAITING_STATUSES, sqlList } from '../lib/status.js';
+import { FAILED_STATUSES, WAITING_STATUSES, reviewState, sqlList } from '../lib/status.js';
 
 const WAITING_SQL = sqlList(WAITING_STATUSES);
 const FAILED_SQL = sqlList(FAILED_STATUSES);
@@ -305,10 +305,13 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
     r.submitted = c?.submitted ?? 0;
     r.reviewed = c?.reviewed ?? 0;
     r.released = c?.released ?? 0;
-    const b = buckets.get(r.id) ?? { ready: 0, closer_look: 0 };
+    const b = buckets.get(r.id) ?? { ready: 0, closer_look: 0, waiting_review: 0, reviewed_unreleased: 0 };
     r.ready = b.ready;
     r.closer_look = b.closer_look;
     r.waiting = b.ready + b.closer_look;
+    // Round 13.3: `waiting` (not released yet) = waiting_review (the admin's "Waiting for review") + reviewed_unreleased.
+    r.waiting_review = b.waiting_review;
+    r.reviewed_unreleased = b.reviewed_unreleased;
     r.overdue_days = overdue.get(r.id) ?? null;
   }
   res.json(rows);
@@ -316,7 +319,9 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
 
 /** Ready to release / Needs a closer look per assignment, in my batches (the review queue's own rows and rule). */
 async function bucketCounts(assignmentIds: string[], cohortIds: string[]) {
-  const out = new Map<string, { ready: number; closer_look: number }>();
+  // Round 13.3: each bucket row is also split by the shared reviewState(): "waiting" is exactly what the admin reports
+  // call "Waiting for review"; "reviewed" is reviewed by the faculty but not released or scheduled yet.
+  const out = new Map<string, { ready: number; closer_look: number; waiting_review: number; reviewed_unreleased: number }>();
   if (!assignmentIds.length) return out;
   const { rows } = await pool.query(
     `select s.assignment_id, s.status, e.confidence, e.flags, (e.ai_result is not null) as has_ai,
@@ -329,8 +334,11 @@ async function bucketCounts(assignmentIds: string[], cohortIds: string[]) {
   for (const r of rows) {
     const b = queueBucket(r);
     if (!b) continue;
-    const c = out.get(r.assignment_id) ?? { ready: 0, closer_look: 0 };
+    const c = out.get(r.assignment_id) ?? { ready: 0, closer_look: 0, waiting_review: 0, reviewed_unreleased: 0 };
     c[b]++;
+    const st = reviewState(r.status, r.scheduled ? 'scheduled' : null);
+    if (st === 'waiting') c.waiting_review++;
+    else if (st === 'reviewed') c.reviewed_unreleased++;
     out.set(r.assignment_id, c);
   }
   return out;

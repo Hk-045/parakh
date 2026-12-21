@@ -6,6 +6,7 @@ import { ArrowLeft, Download, ImageIcon, Loader2, Plus, X } from 'lucide-react'
 import { ApiError, api, apiBlob, downloadText } from '@/lib/api'
 import { TYPE_LABEL } from '@/lib/assignments'
 import { dueLabel, formatWhen, penaltyNow, withMime, type QuickCheck, type Receipt, type StudentAssignment, type SubmitResult } from '@/lib/student'
+import { goToFirstProblem } from '@/lib/goToProblem'
 import { clearSubmittedSqlDraft, hasSqlDraft, readSqlDraft, sameAnswers, writeSqlDraft } from '@/lib/sqlDraft'
 import { useAuth } from '@/auth/AuthProvider'
 import PageHeader from '@/components/PageHeader'
@@ -668,12 +669,29 @@ function SubmitPanel({
           )}
           <div className="z-10 -mx-1 flex flex-col gap-2 border-t bg-card px-1 pt-3 pb-2 [@media(min-height:700px)]:sticky [@media(min-height:700px)]:bottom-0">
             {problemCount > 0 && (
-              <a href="#quick-checks" className="text-[13px] font-medium text-status-error-fg hover:underline">
+              <a
+                href="#quick-checks"
+                className="text-[13px] font-medium text-status-error-fg hover:underline"
+                onClick={(e) => {
+                  // Round 13.3: to the first problem's field (scrolled into view, focused), not just the list.
+                  if (goToFirstProblem(document, (shown ?? []).filter((c) => c.level === 'error'))) e.preventDefault()
+                }}
+              >
                 {problemCount} {problemCount === 1 ? 'item' : 'items'} to fix in the checks above
               </a>
             )}
             {/* Round 2 P2: no submit while the quick checks are still running; if they fail or time out, a warning shows and submit opens. */}
-            <Button type="button" size="lg" className="h-11 w-full text-[15px] font-semibold" onClick={submit} disabled={!hasInput || blocked || submitting || checking}>
+            <Button type="button" size="lg" className="h-11 w-full text-[15px] font-semibold" onClick={() => {
+                // Round 13.3: while a check blocks it, the button looks disabled but takes the student to the problem.
+                if (blocked) goToFirstProblem(document, (shown ?? []).filter((c) => c.level === 'error'))
+                else void submit()
+              }}
+              disabled={!hasInput || submitting || checking}
+              aria-disabled={blocked || undefined}
+              data-blocked={blocked || undefined}
+              title={blocked ? 'Fix the items above first' : undefined}
+              style={blocked ? { opacity: 0.5 } : undefined}
+            >
               {(submitting || checking) && <Loader2 className="size-4 animate-spin" />}
               {submitting ? 'Submitting…' : checking ? 'Checking your work…' : latest ? 'Submit again' : 'Submit for evaluation'}
             </Button>

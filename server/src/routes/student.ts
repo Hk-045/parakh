@@ -4,7 +4,7 @@ import { answerSecrets, guardDeep, hideAnswers, type ProtectSource } from '../li
 import { hedgeSampleClaims, isSampleCriterion, presentUncheckedSamples, samplesWereUnchecked } from '../engines/evaluate/samples.js';
 import { allChecks, presentCheck, presentEvidenceChecks } from '../lib/checkLabels.js';
 import { applicableStaticReport, taskText } from '../engines/static/applicable.js';
-import { studentRubricText } from '../lib/studentText.js';
+import { studentRubricText, withoutLevelPrefix } from '../lib/studentText.js';
 import { judgesResults, methodOnly } from '../engines/evaluate/postprocess.js';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -740,8 +740,9 @@ export function studentResultView(o: {
       name: c.name,
       marks: c.marks,
       max_marks: c.max_marks,
-      reason: studentRubricText(guard(c.reason)),
-      lost_because: studentRubricText(c.lost_because || null),
+      // Round 13.3: no level name in front of the reason (the level has its own line on the result).
+      reason: withoutLevelPrefix(studentRubricText(guard(c.reason)), levelNames(o.rubric, c.criterion_id, c.level)),
+      lost_because: withoutLevelPrefix(studentRubricText(c.lost_because || null), levelNames(o.rubric, c.criterion_id, c.level)),
       evidence: presentEvidenceChecks(c.evidence ?? [], allChecks(checks)),
       adjusted: !!c.edited,
       faculty_note: c.concern_note || c.faculty_note || null,
@@ -819,6 +820,13 @@ function levelsOf(rubric: RubricLevels | undefined, id: string, guard: (t: strin
   return (raw as { label?: unknown; marks?: unknown; description?: unknown }[])
     .filter((l) => l && typeof l.label === 'string' && Number.isFinite(Number(l.marks)))
     .map((l) => ({ label: String(l.label), marks: Number(l.marks), description: studentRubricText(guard(String(l.description ?? ''))) }));
+}
+
+/** Round 13.3: this skill's level names (its rubric levels, and the level stored on the result). */
+function levelNames(rubric: RubricLevels | undefined, id: string, stored?: unknown): string[] {
+  const raw = rubric?.find((r) => r.id === id)?.levels;
+  const names = Array.isArray(raw) ? (raw as { label?: unknown }[]).map((l) => (typeof l?.label === 'string' ? l.label : '')) : [];
+  return [...names, ...(typeof stored === 'string' ? [stored] : [])].filter(Boolean);
 }
 
 const aiOwn = (list: unknown, t: string) => Array.isArray(list) && list.includes(t);

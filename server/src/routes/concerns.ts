@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { presentResultChecks } from '../lib/checkLabels.js';
 import { hideTest } from '../lib/testData.js';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -232,7 +233,9 @@ concernsRouter.post('/faculty/concerns/:id/start', async (req, res) => {
 concernsRouter.get('/faculty/concerns/:id', async (req, res) => {
   // Audit P1-14: opening a concern changes nothing. Its status moves only on "Start review" or a reply.
   const c = await concernForFaculty(req, String(req.params.id));
-  const final = c.final_result ?? {};
+  // Round 13.3: chips that cite a check carry the name that agrees with its result (shared mapping).
+  const { rows: [bundle] } = await pool.query(`select checks from public.evidence_bundles where submission_id = $1`, [c.submission_id]);
+  const final = presentResultChecks(c.final_result ?? {}, bundle?.checks);
   const crit = ((final.criteria ?? []) as any[]).map((x) => ({
     criterion_id: x.criterion_id,
     name: x.name,

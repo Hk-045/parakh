@@ -24,7 +24,7 @@ export default function FilePicker({ files, onChange, exts, maxFiles, label, dis
     if (input.current) input.current.value = ''
   }
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2" data-field="files">
       <input
         ref={input}
         type="file"

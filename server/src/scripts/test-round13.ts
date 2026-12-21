@@ -7,8 +7,10 @@ const { hedgeSampleClaims, hedgeRuntimeClaims, hedgeResultText, presentUnchecked
 const { applicableStaticReport, modellingTask, modellingCode, uniqueRefs, taskText } = await import('../engines/static/applicable.js');
 const { checkNotebook, staticFacts } = await import('../engines/static/checks.js');
 const { ingestNotebook, pngSize } = await import('../ingest/notebook.js');
-const { presentCheck, presentEvidenceChecks } = await import('../lib/checkLabels.js');
-const { studentRubricText } = await import('../lib/studentText.js');
+const { presentCheck, presentEvidenceChecks, presentResultChecks } = await import('../lib/checkLabels.js');
+const { studentRubricText, withoutLevelPrefix } = await import('../lib/studentText.js');
+const { samplesUncheckedLine } = await import('../engines/evaluate/samples.js');
+const { readFile, readdir } = await import('node:fs/promises');
 const { downloadName, notebookWords, NOTEBOOK_CHECKS_TITLE, CODE_CHECKS_TITLE } = await import('../routes/student.js');
 const { pool } = await import('../lib/db.js');
 
@@ -191,6 +193,60 @@ const pandasCells = [cell(1, 'import pandas as pd'), cell(2, "df = pd.read_csv('
   check('#11b the task names "employees.csv" → that exact file name', downloadName('employees.csv', 'Pandas basics: employee salary analysis', 'Load "employees.csv" with pd.read_csv("employees.csv").') === 'employees.csv');
   check('#11b not named in the task → the slugged name as before', downloadName('sales_data.xlsx', 'Excel – Sales dashboard', 'Use the sales workbook.') === 'sales_data_excel_sales_dashboard.xlsx');
   check('#11b a longer name that only contains it does not count', downloadName('data.csv', 'X', 'Load my_data.csv first.') === 'data_x.csv');
+}
+
+// ---- Round 13.3 ---------------------------------------------------------------------------------------------------
+{
+  // #2: chips citing a check, in the skills AND the requirements, named from the check's result (the two seed cases).
+  const kabir = presentResultChecks(
+    {
+      criteria: [{ criterion_id: 's', evidence: [{ file: 'README.md', line_start: 1 }, { check: '.env committed' }] }],
+      requirements: [{ requirement: '.env not committed', status: 'met', evidence: [{ check: '.env committed' }] }],
+    },
+    { static: { checks: [{ id: 'env_committed', label: '.env committed', status: 'pass', detail: 'no .env file committed; .env.example present' }] } },
+  ) as any;
+  check('13.3 #2 clean repo: skill chip says "No .env file committed"', kabir.criteria[0].evidence[1].check === 'No .env file committed' && kabir.criteria[0].evidence[0].file === 'README.md', kabir.criteria[0].evidence);
+  check('13.3 #2 clean repo: requirement chip says "No .env file committed" (was ".env committed")', kabir.requirements[0].evidence[0].check === 'No .env file committed' && kabir.requirements[0].requirement === '.env not committed', kabir.requirements[0]);
+  const harish = presentResultChecks(
+    {
+      criteria: [{ criterion_id: 'm', evidence: [{ check: 'Data leakage' }] }],
+      requirements: [{ requirement: 'No leakage', evidence: [{ cell: 4 }, { check: 'Data leakage' }] }],
+    },
+    { static: { checks: [{ id: 'leakage', label: 'Data leakage', status: 'pass', detail: 'scaler fitted after the split' }] } },
+  ) as any;
+  check('13.3 #2 no leakage: skill and requirement chips say "No data leakage found"', harish.criteria[0].evidence[0].check === 'No data leakage found' && harish.requirements[0].evidence[1].check === 'No data leakage found', harish);
+  const leak = presentResultChecks({ requirements: [{ evidence: [{ check: 'Data leakage' }] }] }, { static: { checks: [{ label: 'Data leakage', status: 'fail', detail: 'scaler fitted before the split' }] } }) as any;
+  check('13.3 #2 real leakage keeps a problem name ("Possible data leakage")', leak.requirements[0].evidence[0].check === 'Possible data leakage', leak);
+  const old = presentResultChecks({ criteria: [{ evidence: [{ check: '.env committed' }] }], requirements: [{ evidence: [{ check: 'Data leakage' }] }] }, null) as any;
+  check('13.3 #2 stored result without its checks: neutral names, never the failing one', old.criteria[0].evidence[0].check === 'Environment file check' && old.requirements[0].evidence[0].check === 'Data leakage check', old);
+
+  // #4: no level name in front of a student-facing reason.
+  const L = ['Full', 'Partial', 'Mostly correct', 'None'];
+  check('13.3 #4 "Full: …" → the reason alone', withoutLevelPrefix('Full: both guardrails are handled.', L) === 'Both guardrails are handled.');
+  check('13.3 #4 "Partial: Full (slightly below): …" → the reason alone', withoutLevelPrefix('Partial: Full (slightly below): chunks are cut by raw character count.', L) === 'Chunks are cut by raw character count.');
+  check('13.3 #4 "Mostly correct: …" (a multi-word level)', withoutLevelPrefix('Mostly correct: two joins are right.', L) === 'Two joins are right.');
+  check('13.3 #4 text that only starts with a level-like word stays verbatim', withoutLevelPrefix('Fully indexed queries run fast.', L) === 'Fully indexed queries run fast.' && withoutLevelPrefix('Partial marks: see Q2.', L) === 'Partial marks: see Q2.');
+  check('13.3 #4 no rubric levels → unchanged', withoutLevelPrefix('Full: ok.', []) === 'Full: ok.');
+
+  // #3: the seed fixtures (replayed into the demo) make no runtime / "app works" claims.
+  const CLAIM = /\b(guardrail working|shows? the (app|guardrail|chatbot) (working|works)|app (works|is working)|verified working|proves?|proven|confirms? (the app|it works|that the app)|works (end to end|correctly|as intended)|working (correctly|as intended)|runs correctly|which a test confirms)\b/i;
+  const bad: string[] = [];
+  for (const dir of ['fixtures', 'adversarial']) {
+    const base = new URL(`../../seed/${dir}/`, import.meta.url);
+    for (const f of (await readdir(base)).filter((x) => x.endsWith('.json'))) {
+      const j = JSON.parse(await readFile(new URL(f, base), 'utf8'));
+      const walk = (x: unknown, path: string): void => {
+        if (typeof x === 'string') { if (CLAIM.test(x)) bad.push(`${dir}/${f} ${path}: ${x.slice(0, 120)}`); }
+        else if (Array.isArray(x)) x.forEach((v, i) => walk(v, `${path}[${i}]`));
+        else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) walk(v, `${path}.${k}`);
+      };
+      walk(j.evaluation?.ai_result ?? j.evaluation ?? {}, 'ai_result');
+    }
+  }
+  check('13.3 #3 seed fixtures: no "shows the guardrail working" / "proves" / "verified working" claims', bad.length === 0, bad);
+  const rag = JSON.parse(await readFile(new URL('../../seed/fixtures/rag-good.json', import.meta.url), 'utf8'));
+  const e = rag.evaluation.ai_result.criteria[4];
+  check('13.3 #3 RAG seed: the honest sentence, marks 8/8 kept', e.reason.endsWith(samplesUncheckedLine(3, true)) && /consistent with the refusal coded in the prompt/.test(e.reason) && e.marks === 8, e);
 }
 
 await pool.end();

@@ -100,10 +100,14 @@ function NextActions({ rows }: { rows: AssignmentListItem[] }) {
         {first ? (
           <>
             <div className="flex min-w-0 flex-col gap-1">
-              <span className="text-[13px] font-medium text-muted-foreground">To review</span>
+              {/* Round 13.3: the total is "not released yet"; "waiting for review" means what it means in the admin reports. */}
+              <span className="text-[13px] font-medium text-muted-foreground">Not released yet</span>
               <span className="text-[26px] leading-8 font-semibold tabular-nums">{total}</span>
               <span className="text-meta">
                 {total === 1 ? 'submission' : 'submissions'} across {plural(waiting.length, 'assignment')}
+              </span>
+              <span className="text-meta tabular-nums" data-testid="waiting-split">
+                {splitLine(waiting.reduce((n, a) => n + (a.waiting_review ?? 0), 0), waiting.reduce((n, a) => n + (a.reviewed_unreleased ?? 0), 0))}
               </span>
               {waiting.length === 1 && <Overdue days={first.overdue_days} />}
             </div>
@@ -157,9 +161,7 @@ function NextActions({ rows }: { rows: AssignmentListItem[] }) {
                   <span className="font-medium">{a.title}</span>
                   <span className="text-meta tabular-nums">
                     {' · '}
-                    {a.waiting}
-                    {(a.ready ?? 0) > 0 ? ` · ${a.ready} ready to release` : ''}
-                    {(a.closer_look ?? 0) > 0 ? ` · ${a.closer_look} ${a.closer_look === 1 ? 'needs' : 'need'} a closer look` : ''}
+                    {a.waiting} not released yet: {splitLine(a.waiting_review ?? 0, a.reviewed_unreleased ?? 0)}
                   </span>
                   </span>
                   <Overdue days={a.overdue_days} />
@@ -174,6 +176,13 @@ function NextActions({ rows }: { rows: AssignmentListItem[] }) {
       )}
     </div>
   )
+}
+
+/** Round 13.3: "9 waiting for review · 3 reviewed" (the same words as the admin reports). */
+function splitLine(waitingReview: number, reviewed: number): string {
+  const parts = [`${waitingReview} waiting for review`]
+  if (reviewed) parts.push(`${reviewed} reviewed`)
+  return parts.join(' · ')
 }
 
 /** Round 13 #16a: the admin's "Results overdue" chip, with the days, on the assignment it is about. */

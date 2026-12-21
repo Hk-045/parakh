@@ -597,7 +597,7 @@
      "level": "Full",
      "marks": 8,
      "notes": [],
-     "reason": "Full: exactly 3 samples are in the submit form. Two in-document answers cite a page ([page 2], [page 4]), and the off-topic question gets the exact refusal string, which shows the guardrail working. The answers are plausible for a policy PDF, but they could not be checked against the source document.",
+     "reason": "Full: exactly 3 samples are in the submit form. Two in-document answers cite a page ([page 2], [page 4]), and the off-topic answer is consistent with the refusal coded in the prompt. Parakh did not run the app. Three examples were submitted with citations. Their accuracy could not be checked because the source PDF was not included.",
      "evidence": [
       {
        "quote": "Refunds can be requested within 30 days of purchase if the product is unused [page 2].",
@@ -625,7 +625,7 @@
     "Layered injection defence: the prompt treats PDF text as data and guard.clean_chunk strips instruction-like sentences, backed by a unit test.",
     "Page-tagged <document> blocks make citations reliable, and the API also returns the retrieved pages.",
     "Retries with exponential backoff on transient API errors, plus max_tokens and question-length caps.",
-    "The sample set covers both grounded, cited answers and a correct out-of-document refusal."
+    "The sample set covers cited answers and an out-of-document refusal consistent with the coded refusal."
    ],
    "confidence": "high",
    "penalty_pct": 0,

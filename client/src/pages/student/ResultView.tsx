@@ -853,7 +853,8 @@ function LostMarksSection({
               {head && !foldAi && (
                 <div className="flex flex-col gap-0.5">
                   <span className="text-[13px] font-medium text-muted-foreground">{c.adjusted ? "What happened (AI's first reading — your faculty changed this mark)" : 'What happened'}</span>
-                  <p className="leading-relaxed font-semibold text-foreground">{head}</p>
+                  {/* Round 13 #17: a short headline reads as one; a long one is a paragraph in normal weight. */}
+                  <p className={cn('leading-relaxed text-foreground', head.length <= 120 ? 'font-semibold' : 'font-normal')}>{head}</p>
                 </div>
               )}
               {fix.length > 0 && (

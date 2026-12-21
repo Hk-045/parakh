@@ -105,6 +105,7 @@ function NextActions({ rows }: { rows: AssignmentListItem[] }) {
               <span className="text-meta">
                 {total === 1 ? 'submission' : 'submissions'} across {plural(waiting.length, 'assignment')}
               </span>
+              {waiting.length === 1 && <Overdue days={first.overdue_days} />}
             </div>
             <Button asChild size="lg" className="h-auto min-h-11 max-w-full px-6 py-2 text-[15px] whitespace-normal">
               <Link to={`/faculty/review/${first.id}`}>
@@ -151,7 +152,8 @@ function NextActions({ rows }: { rows: AssignmentListItem[] }) {
           <ul className="divide-y">
             {waiting.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
-                <span className="min-w-0">
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <span>
                   <span className="font-medium">{a.title}</span>
                   <span className="text-meta tabular-nums">
                     {' · '}
@@ -159,6 +161,8 @@ function NextActions({ rows }: { rows: AssignmentListItem[] }) {
                     {(a.ready ?? 0) > 0 ? ` · ${a.ready} ready to release` : ''}
                     {(a.closer_look ?? 0) > 0 ? ` · ${a.closer_look} ${a.closer_look === 1 ? 'needs' : 'need'} a closer look` : ''}
                   </span>
+                  </span>
+                  <Overdue days={a.overdue_days} />
                 </span>
                 <Link to={`/faculty/review/${a.id}`} className="text-[13px] font-semibold text-link hover:underline">
                   Review {a.waiting} →
@@ -169,6 +173,20 @@ function NextActions({ rows }: { rows: AssignmentListItem[] }) {
         </section>
       )}
     </div>
+  )
+}
+
+/** Round 13 #16a: the admin's "Results overdue" chip, with the days, on the assignment it is about. */
+function Overdue({ days }: { days?: number | null }) {
+  if (days === null || days === undefined) return null
+  const d = Math.max(1, Math.round(days))
+  return (
+    <StatusBadge
+      status="results_overdue"
+      label={`Results overdue · ${plural(d, 'day')}`}
+      title={`Closed ${plural(d, 'day')} ago; some results are not released or scheduled yet.`}
+      className="self-start"
+    />
   )
 }
 

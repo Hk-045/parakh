@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { useMutation, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { ApiError } from '@/lib/api'
 
 /**
  * Round 12 #1: admin People actions (add, edit, remove, deactivate, reactivate, archive, restore, faculty assign/remove).
@@ -23,6 +24,8 @@ export function useAdminMutation<TVars, TResult>(opts: {
   /** Refetched as well as ['admin'] */
   alsoRefresh?: QueryKey[]
   onSuccess?: (result: TResult, vars: TVars) => void
+  /** Round 13 #13: the form shows field errors (fieldError) next to the input, so no toast repeats them. */
+  inlineFieldErrors?: string[]
 }) {
   const qc = useQueryClient()
   const running = useRef(false)
@@ -42,6 +45,7 @@ export function useAdminMutation<TVars, TResult>(opts: {
       opts.onSuccess?.(result, vars)
     },
     onError: (err: Error) => {
+      if (opts.inlineFieldErrors?.some((f) => fieldOf(err) === f || fieldOf(err)?.startsWith(`${f}.`))) return
       toast.error(err.message)
     },
   })
@@ -70,4 +74,10 @@ export function patchPerson(qc: QueryClient, id: string, change: { inactive?: bo
   qc.setQueriesData<{ students: { id: string; inactive?: boolean }[] } | undefined>({ queryKey: ['admin', 'cohort'] }, (d) =>
     d && Array.isArray(d.students) ? { ...d, students: d.students.map((p) => (p.id === id ? { ...p, ...change } : p)) } : d,
   )
+}
+
+/** The form field an API error is about (details.field), if any: such a form shows it next to that input. */
+function fieldOf(err: unknown): string | undefined {
+  const f = err instanceof ApiError ? (err.body.details as { field?: unknown } | undefined)?.field : undefined
+  return typeof f === 'string' ? f : undefined
 }

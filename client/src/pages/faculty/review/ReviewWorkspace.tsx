@@ -298,7 +298,7 @@ export default function ReviewWorkspace() {
           </div>
         ) : !queue.data.items.length ? (
           <div className="p-6">
-            <EmptyState title="Nothing to review yet" description="Submissions appear here once the AI draft is ready, or when one needs manual review." action={<Button variant="outline" asChild><Link to="/faculty">Back to Today</Link></Button>} />
+            <EmptyState title="No submissions yet." description="Submissions appear here once the AI draft is ready, or when one needs manual review." action={<Button variant="outline" asChild><Link to="/faculty">Back to Today</Link></Button>} />
           </div>
         ) : (
           <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row">
@@ -334,15 +334,35 @@ export default function ReviewWorkspace() {
               />
             ) : (
               <div className="flex flex-1 items-start justify-center p-10">
-                <EmptyState
-                  title="No submission selected"
-                  description="No submission matches these filters. Change the filter on the left to see the others."
-                  action={
-                    <Button variant="outline" onClick={() => applyFilter({ status: 'todo', conf: 'all' })}>
-                      Show everything waiting
-                    </Button>
-                  }
-                />
+                {/* Round 13 #12: one message for why nothing is on screen, and only buttons that change it. */}
+                {queue.data.items.every(isDone) ? (
+                  <EmptyState
+                    title="You're all caught up."
+                    description="Every submission in this assignment is released or scheduled."
+                    action={
+                      <div className="flex flex-wrap justify-center gap-2">
+                        {statusFilter !== 'reviewed' && (
+                          <Button variant="outline" onClick={() => applyFilter({ status: 'reviewed', conf: 'all' })}>
+                            View released and scheduled
+                          </Button>
+                        )}
+                        <Button variant="ghost" asChild>
+                          <Link to="/faculty">Back to Today</Link>
+                        </Button>
+                      </div>
+                    }
+                  />
+                ) : (
+                  <EmptyState
+                    title="No submissions match your filters."
+                    description="Clear the filters to see what is waiting."
+                    action={
+                      <Button variant="outline" onClick={() => applyFilter({ status: 'todo', conf: 'all' })}>
+                        Clear filters
+                      </Button>
+                    }
+                  />
+                )}
               </div>
             )}
           </div>
@@ -420,7 +440,6 @@ function QueuePanel({
         </div>
       </div>
       <ol className="flex max-h-56 flex-col overflow-y-auto lg:max-h-none lg:min-h-0 lg:flex-1">
-        {items.length === 0 && <li className="px-4 py-6 text-meta">No submissions match these filters.</li>}
         {items.map((r) => {
           const b = rowBadge(r)
           // Round 11 #3 / 12B #3: a closer-look row says why, in one line, from its own flags.

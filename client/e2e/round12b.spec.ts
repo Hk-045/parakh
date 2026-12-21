@@ -75,8 +75,9 @@ test('#1 the open submission is always one the filtered queue shows; empty filte
   // Nothing matches: no student, no marks, no actions; the URL has no submission.
   await page.getByLabel('Status', { exact: true }).selectOption('reviewed')
   await page.getByLabel('Confidence', { exact: true }).selectOption('low')
-  await expect(page.getByText('No submissions match these filters.')).toBeVisible()
-  await expect(page.getByText('No submission selected')).toBeVisible()
+  // Round 13 #12: one message, one button that changes it.
+  await expect(page.getByText('No submissions match your filters.')).toHaveCount(1)
+  await expect(page.getByText('No submission selected')).toHaveCount(0)
   await expect(page.getByRole('spinbutton')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Release and next|Save and next/ })).toHaveCount(0)
   await expect(page.getByTestId('footer-student')).toHaveCount(0)

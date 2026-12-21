@@ -100,7 +100,8 @@ function Attention({ d }: { d: Data }) {
           {d.attention.map((a) => (
             <li key={`${a.kind}-${a.id}`}>
               <Link to={a.to} className={ROW}>
-                <ItemText title={a.title} chip={KIND[a.kind].chip} reason={a.reason} />
+                {/* Round 13 #19: one faculty member, one row: every kind of alert they have, every reason. */}
+                <ItemText title={a.title} chip={(a.kinds ?? [a.kind]).map((k) => KIND[k].chip).join(' · ')} reason={a.reason} />
                 <span className="shrink-0 text-sm font-medium text-link">{KIND[a.kind].action}</span>
               </Link>
             </li>

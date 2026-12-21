@@ -49,7 +49,7 @@ test('Empty queue clears the panel; scheduled release shows "results open on" to
     // P2-12: a filter that matches nothing (nothing is reviewed yet in this throwaway assignment) → the message,
     // and no review panel left over from the student that was open.
     await page.getByLabel('Status').selectOption('reviewed')
-    await expect(page.getByText('No submissions match these filters.')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('No submissions match your filters.')).toBeVisible({ timeout: 15_000 })
     await expect(mark).toHaveCount(0)
     await expect(page.getByRole('button', { name: /^Release and next/ })).toHaveCount(0)
 
@@ -106,7 +106,7 @@ test('Re-release: faculty line keeps "Released" and adds "Updated"; the student 
     await expect(page.getByText(/^Released \d/).first()).toBeVisible({ timeout: 30_000 })
     // Round 7 #4: a deep link to a released submission opens with a filter that shows it (not an empty queue).
     await expect(page.getByLabel('Status')).toHaveValue('reviewed')
-    await expect(page.getByText('No submissions match these filters.')).toHaveCount(0)
+    await expect(page.getByText('No submissions match your filters.')).toHaveCount(0)
     await page.getByRole('button', { name: 'Edit marks' }).click()
     await mark.fill(String(fx.first_max))
     await page.getByRole('button', { name: 'Save changes' }).click()

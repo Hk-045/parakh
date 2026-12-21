@@ -154,6 +154,8 @@ export interface AssignmentListItem {
   ready?: number
   closer_look?: number
   waiting?: number
+  /** Round 13 #16a: closed this many days ago with results not released or scheduled (the admin reports' rule), else null */
+  overdue_days?: number | null
   reviewed?: number
   released?: number
   concern_window_days?: number | null

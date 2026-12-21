@@ -159,15 +159,16 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
       done: aiFinished,
       started: !!aiStart || status === 'evaluating',
       at: aiDone?.created_at,
-      detail: aiDone?.message,
+      // Round 13 #14: the stored event says "AI draft ready" (faculty words); students read what it means for them.
+      detail: aiDone ? (/^AI draft ready\b/i.test(aiDone.message) ? 'Checks completed' : aiDone.message) : undefined,
       hint: 'Each rubric skill gets marks with a reason and evidence',
       runningText: 'Scoring each rubric skill, with a reason and evidence',
     },
     // Round 12D #18: one name per step ("Faculty review" is the next step, not this one).
-    { key: 'draft', label: 'Sent to your faculty', done: draftReady, started: draftReady, hint: 'Your faculty gets the draft with all the evidence' },
+    { key: 'draft', label: scheduled ? 'Ready for faculty review' : 'Sent to your faculty', done: draftReady, started: draftReady, hint: 'Your faculty gets the draft with all the evidence' },
     // Round 5 P1-3: release scheduled → the review is finished; the result opens at that time.
     scheduled
-      ? { key: 'review', label: 'Faculty review', done: true, started: true, detail: 'Reviewed', hint: '' }
+      ? { key: 'review', label: 'Faculty review completed', done: true, started: true, hint: '' }
       : { key: 'review', label: 'Faculty review', done: released, started: status === 'under_review' || status === 'ai_draft_ready' || status === 'reviewed', hint: 'Your faculty checks it and may adjust marks', runningText: 'Your faculty is reviewing it' },
     scheduled
       ? { key: 'released', label: 'Result scheduled', done: false, started: true, hint: '', runningText: `Your result will be available on ${formatIst(releaseAt!)}.` }

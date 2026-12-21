@@ -58,4 +58,18 @@ check('released: every step done (or not run), none current', s4.every((s) => s 
   check('simple: still checking → no manual-marking text', !/by hand/.test(JSON.stringify(g)))
 }
 
+{
+  // Round 13 #14: a scheduled result's processing details use student words, never "AI draft ready".
+  const AT = new Date(Date.UTC(2026, 11, 30, 4, 30)).toISOString()
+  const p = buildPipeline('notebook', 'reviewed', [...base, ev('static_started'), ev('static_done', 'Checked with code · 6 checks'), ev('ai_started'), ev('ai_done', 'AI draft ready'), ev('release_scheduled')], AT)
+  const text = JSON.stringify(p.steps)
+  const label = (k: string) => p.steps.find((x) => x.key === k)
+  check('scheduled details: no "AI draft ready" anywhere', !/AI draft ready/i.test(text), text)
+  check('scheduled details: Checks completed · Ready for faculty review · Faculty review completed · Result scheduled',
+    label('ai')?.detail === 'Checks completed' && label('draft')?.label === 'Ready for faculty review' && label('review')?.label === 'Faculty review completed' && label('released')?.label === 'Result scheduled', text)
+  check('scheduled details: the real event time stays on the AI step', label('ai')?.at === p.steps.find((x) => x.key === 'ai')?.at && !!label('ai')?.at)
+  const q = buildPipeline('notebook', 'ai_draft_ready', [...base, ev('ai_started'), ev('ai_done', 'AI draft ready')])
+  check('waiting for review: no "AI draft ready" either', !/AI draft ready/i.test(JSON.stringify(q.steps)))
+}
+
 process.exit(failures ? 1 : 0)

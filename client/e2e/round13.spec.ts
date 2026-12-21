@@ -64,6 +64,12 @@ test('#1 SQL drafts belong to one student: refresh, persona switch, back/forward
   await page.goto(url)
   await expect(box(page, 'Q1')).toBeVisible({ timeout: 30_000 })
   expect(await values(page), 'M: the legacy draft is not restored for A').toEqual(aAnswers.map(() => ''))
+  // Round 13 #15: the key hints are one shared line (not under every box); each box keeps its own screen-reader hint;
+  // boxes start taller (6 lines).
+  await expect(page.getByTestId('sql-keys-hint')).toHaveCount(1)
+  await expect(page.getByText(/Tab indents ·/)).toHaveCount(1)
+  await expect(box(page, 'Q1')).toHaveAttribute('rows', '6')
+  await expect(box(page, 'Q1')).toHaveAccessibleDescription(/Escape, then Tab/)
   for (const [i, q] of (fx.open_questions as string[]).entries()) await box(page, q).fill(aAnswers[i])
   await page.waitForTimeout(1500)
   // B) refresh → exactly A's answers.

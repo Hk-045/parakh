@@ -427,7 +427,7 @@ export async function overview(allIds: string[], demoOnly: boolean, now = new Da
   // failed"), and one left there too long shows here through the reviews-waiting rule.
   const people = faculty.filter((f) => !f.deactivated_at).map((f) => ({ f, ...facultySummary(f, pairs, requests, now) }));
   const item = (kind: 'faculty' | 'results_overdue' | 'review_requests', f: FacultyInfo, reason: string) => ({ kind, id: f.id, title: f.name, reason, to: `/admin/faculty/${f.id}` });
-  const facultyItems = [
+  const rawFacultyItems = [
     ...people
       .filter((x) => reviewReasons(x.s).length)
       .sort((a, b) => (b.s.oldest_waiting_days ?? 0) - (a.s.oldest_waiting_days ?? 0))
@@ -441,6 +441,7 @@ export async function overview(allIds: string[], demoOnly: boolean, now = new Da
       .sort((a, b) => b.requests!.oldest_days - a.requests!.oldest_days)
       .map((x) => item('review_requests', x.f, requestsText(x.requests)!)),
   ];
+  const facultyItems = groupByFaculty(rawFacultyItems);
 
   const byStudent = new Map<string, WorkPair[]>();
   for (const p of activePairs) byStudent.set(p.student_id, [...(byStudent.get(p.student_id) ?? []), p]);
@@ -579,3 +580,18 @@ export async function studentProfile(studentId: string, visibleIds: string[], no
   };
 }
 
+/**
+ * Round 13 #19: one attention row per faculty member (every item opens the same report), at the place of their most
+ * severe item, listing every reason in order. `kinds` names them all; `kind` stays the first, for older clients.
+ */
+export function groupByFaculty<K extends string, T extends { kind: K; id: string; reason: string; to: string }>(items: T[]): (T & { kinds: K[] })[] {
+  const grouped = new Map<string, T & { kinds: K[] }>();
+  for (const x of items) {
+    const g = grouped.get(`${x.id}|${x.to}`);
+    if (g) {
+      g.kinds.push(x.kind);
+      g.reason = `${g.reason}; ${x.reason}`;
+    } else grouped.set(`${x.id}|${x.to}`, { ...x, kinds: [x.kind] });
+  }
+  return [...grouped.values()];
+}

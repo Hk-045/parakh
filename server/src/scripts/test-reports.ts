@@ -286,5 +286,21 @@ check('status: failed evaluation is counted on its own, and not when scheduled',
   check('tile: waiting more than 5 days counts waiting reviews only (scheduled left out)', w.waiting === 2 && w.waiting_over === 1, JSON.stringify({ waiting: w.waiting, over: w.waiting_over }));
 }
 
+{
+  // Round 13 #19: one attention row per faculty member, every reason, in severity order; other destinations stay apart.
+  const R = await import('../lib/reports.js');
+  const it = (kind: string, id: string, reason: string, to = `/admin/faculty/${id}`) => ({ kind, id, title: id, reason, to });
+  const g = R.groupByFaculty([
+    it('faculty', 'neha', '3 reviews waiting, oldest 6 days'),
+    it('faculty', 'arun', '2 reviews waiting'),
+    it('results_overdue', 'neha', "results overdue: 'Customer churn prediction' (7 days)"),
+    it('review_requests', 'arun', '1 review request waiting 4 days'),
+    it('results_overdue', 'zoya', "results overdue: 'Sales' (3 days)"),
+  ]);
+  check('attention grouping: one row per faculty member, first-seen (most severe) order', g.map((x) => x.id).join() === 'neha,arun,zoya', g.map((x) => x.id).join());
+  check('attention grouping: every reason and kind kept, in order', g[0].reason === "3 reviews waiting, oldest 6 days; results overdue: 'Customer churn prediction' (7 days)" && g[0].kinds.join() === 'faculty,results_overdue' && g[0].kind === 'faculty' && g[1].kinds.join() === 'faculty,review_requests', JSON.stringify(g));
+  check('attention grouping: a different destination is never merged', R.groupByFaculty([it('faculty', 'x', 'a'), it('batch', 'x', 'b', '/admin/batches/x')]).length === 2);
+}
+
 console.log(failures ? `\n${failures} check(s) failed.` : '\nAll report helper checks passed.');
 process.exitCode = failures ? 1 : 0;

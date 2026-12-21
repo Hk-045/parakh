@@ -41,6 +41,7 @@ export default function CohortFormDialog({ open, onOpenChange, cohort, onSaved }
       cohort ? api<AdminCohort>(`/admin/cohorts/${cohort.id}`, { method: 'PATCH', body: JSON.stringify(body) }) : api<AdminCohort>('/admin/cohorts', { method: 'POST', body: JSON.stringify(body) }),
     success: cohort ? 'Batch updated' : 'Batch created',
     alsoRefresh: [['me']],
+    inlineFieldErrors: ['name'],
     onSuccess: (c) => {
       onOpenChange(false)
       onSaved?.(c)

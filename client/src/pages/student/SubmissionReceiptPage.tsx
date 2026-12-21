@@ -406,7 +406,8 @@ function NextStep({ s }: { s: Receipt }) {
   return (
     <>
       {/* Round 11 #4: the progress card already says who has it and that we notify; only the new fact here. */}
-      <p className={p}>{st.key === 'scheduled' ? `Your marks and full feedback open on this page on ${formatWhen(s.release_at!)}.` : 'Your marks and full feedback open on this page once they are released.'}</p>
+      {/* Round 13 #18: the date is in the progress card already; here only what happens then. */}
+      <p className={p}>{st.key === 'scheduled' ? 'Your marks and full feedback will appear on this page at that time.' : 'Your marks and full feedback open on this page once they are released.'}</p>
       <p className={p}>
         {s.resubmit_request
           ? `Your faculty asked you to submit again: ${s.resubmit_request.reason} It won't count as late.`

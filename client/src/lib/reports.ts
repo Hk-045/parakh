@@ -15,7 +15,7 @@ export interface AdminOverview {
   /** waiting_over: waiting reviews older than 5 days (Round 12C) */
   tiles: { batches: number; students: number; assignments: number; open_assignments: number; waiting: number; waiting_over: number }
   /** Round 12C: one item per batch, and per faculty member one per problem (reviews waiting, results overdue, review requests) */
-  attention: { kind: AttentionKind; id: string; title: string; reason: string; to: string }[]
+  attention: { kind: AttentionKind; /** Round 13 #19: every kind of alert in this row (one row per faculty member) */ kinds?: AttentionKind[]; id: string; title: string; reason: string; to: string }[]
   attention_more: number
   students_needing_help: { count: number; rule: string; items: { id: string; name: string; batch_id: string; batch: string; reasons: string[] }[] }
 }

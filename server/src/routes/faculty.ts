@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { getVisibleCohortIds } from '../middleware/roles.js';
-import { isEligible, perAssignment, uniquePairs } from '../lib/metrics.js';
+import { isEligible, overdueResults, perAssignment, uniquePairs } from '../lib/metrics.js';
 import { workPairs } from '../lib/reports.js';
 import { queueBucket } from './review.js';
 import { DOMAINS, SUBMISSION_TYPES, answerLeaks, draftDocSchema, draftProblems, rubricTotal, schemaProblems, sqlCheckRows, type DraftDoc } from '../assignments/draft.js';
@@ -290,7 +290,11 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
   // Round 12B #2: "x of y submitted" counts eligible students only, in my batches, each student once: the same
   // rule (lib/metrics isEligible, uniquePairs) as the admin reports and batch progress. A student who joined after
   // the deadline is not expected; a submission from another faculty's batch is not counted here.
-  const counts = new Map(perAssignment(await workPairs(cohortIds), new Date()).map((c) => [c.assignment_id, c]));
+  const now = new Date();
+  const pairs = await workPairs(cohortIds);
+  const counts = new Map(perAssignment(pairs, now).map((c) => [c.assignment_id, c]));
+  // Round 13 #16a: "Results overdue · N days", the admin reports' rule (lib/metrics overdueResults), in my batches.
+  const overdue = new Map(overdueResults(pairs, now).map((o) => [o.assignment_id, o.days]));
   // Round 12B #3/#12: the review queue's two buckets per assignment, from the same rule (queueBucket = bulk release
   // eligibility), so Today, this list and the queue always show the same numbers. waiting = ready + closer_look.
   const buckets = await bucketCounts(rows.filter((r) => r.status === 'published').map((r) => r.id), cohortIds);
@@ -305,6 +309,7 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
     r.ready = b.ready;
     r.closer_look = b.closer_look;
     r.waiting = b.ready + b.closer_look;
+    r.overdue_days = overdue.get(r.id) ?? null;
   }
   res.json(rows);
 });

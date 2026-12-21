@@ -80,6 +80,7 @@ export default function PersonDialog({ open, onOpenChange, role, person }: Props
         : api<Created>('/admin/people', { method: 'POST', body: JSON.stringify(body) }),
     success: person ? 'Changes saved' : role === 'student' ? 'Student added' : 'Faculty added',
     alsoRefresh: [['me'], ['demo-personas']],
+    inlineFieldErrors: ['name', 'email', 'cohort_ids'],
     onSuccess: (r) => {
       if (!person && r.temp_password) setCreated(r)
       else onOpenChange(false)

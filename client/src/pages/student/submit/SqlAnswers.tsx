@@ -21,6 +21,11 @@ interface Props {
 /** One monospace query box per question. "Run" shows only the student's own output on the sample data. */
 export default function SqlAnswers({ assignmentId, questions, answers, onChange, disabled }: Props) {
   return (
+    <>
+      {/* Round 13 #15: the keys and what Run does, said once for every box (each box also has its own screen-reader hint). */}
+      <p className="text-meta border-b px-4 py-2.5 sm:px-5" data-testid="sql-keys-hint">
+        Tab indents · Esc then Tab moves on · Ctrl+Enter runs. Run uses the sample data and shows only your output; answers are checked after you submit.
+      </p>
     <ol className="flex flex-col divide-y">
       {questions.map((q, i) => (
         <SqlQuestion
@@ -34,6 +39,7 @@ export default function SqlAnswers({ assignmentId, questions, answers, onChange,
         />
       ))}
     </ol>
+    </>
   )
 }
 
@@ -68,7 +74,7 @@ function SqlQuestion({ assignmentId, label, prompt, value: initial, onChange, di
       </div>
       <StableTextarea
         aria-label={`Your query for ${label}`}
-        rows={Math.min(10, Math.max(4, value.split('\n').length + 1))}
+        rows={Math.min(14, Math.max(6, value.split('\n').length + 1))}
         value={initial}
         onLive={setValue}
         onValue={onChange}
@@ -87,13 +93,12 @@ function SqlQuestion({ assignmentId, label, prompt, value: initial, onChange, di
         disabled={disabled}
         className="font-mono text-[13px]"
       />
-      <p id={`sql-keys-${label}`} className="text-meta -mt-1">Tab indents · Esc then Tab to move on</p>
+      <span id={`sql-keys-${label}`} className="sr-only">Tab indents. Press Escape, then Tab, to move on. Control+Enter runs the query on the sample data.</span>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" size="sm" onClick={run} disabled={!value.trim() || running || disabled}>
           {running ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
           Run
         </Button>
-        <span className="text-meta">Runs on the sample data and shows your output only. Ctrl+Enter also runs it.</span>
       </div>
       {result && (
         <div className={stale ? 'opacity-60' : undefined}>

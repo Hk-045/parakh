@@ -109,6 +109,13 @@ try {
 
   const ids = [A, T];
   const before = await overview(ids, true);
+  {
+    // Round 13 #19: one attention row per faculty member, with every reason (reviews waiting, results overdue, requests).
+    const fac = before.attention.filter((x: any) => x.kind !== 'batch');
+    const idsSeen = fac.map((x: any) => x.id);
+    check('attention: one row per faculty member, never two', new Set(idsSeen).size === idsSeen.length, fac);
+    check('attention: a grouped row names every kind and keeps one link', fac.every((x: any) => Array.isArray(x.kinds) && x.kinds.length >= 1 && x.kinds[0] === x.kind && x.reason.split('; ').length >= x.kinds.length && /^\/admin\/faculty\//.test(x.to)), fac);
+  }
   check('before archive: 6 assignments, 2 open (A open, T open)', before.tiles.assignments === 6 && before.tiles.open_assignments === 2, before.tiles);
   check('before archive: waiting counts both batches (s2 in A, t1 twice in T)', before.tiles.waiting === 3, before.tiles);
 

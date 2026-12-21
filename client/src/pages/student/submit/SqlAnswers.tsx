@@ -3,6 +3,7 @@ import { Loader2, Play } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import StableTextarea from '@/components/StableTextarea'
+import { useCodeKeys } from '@/lib/useCodeKeys'
 
 type RunResult =
   | { ok: true; columns: string[]; rows: unknown[][]; row_count: number; ms: number }
@@ -43,6 +44,7 @@ function SqlQuestion({ assignmentId, label, prompt, value: initial, onChange, di
   const [result, setResult] = useState<RunResult | null>(null)
   const [ran, setRan] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
+  const codeKeys = useCodeKeys()
   async function run() {
     setRunning(true)
     try {
@@ -72,13 +74,18 @@ function SqlQuestion({ assignmentId, label, prompt, value: initial, onChange, di
           if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && value.trim() && !running) {
             e.preventDefault()
             void run()
+            return
           }
+          codeKeys.onKeyDown(e)
         }}
+        onFocus={codeKeys.onFocus}
+        aria-describedby={`sql-keys-${label}`}
         placeholder="SELECT …"
         spellCheck={false}
         disabled={disabled}
         className="font-mono text-[13px]"
       />
+      <p id={`sql-keys-${label}`} className="text-meta -mt-1">Tab indents · Esc then Tab to move on</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" size="sm" onClick={run} disabled={!value.trim() || running || disabled}>
           {running ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}

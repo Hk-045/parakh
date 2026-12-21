@@ -13,6 +13,8 @@ import { cn } from '@/lib/utils'
 import { formatWhen, type Receipt, type ResultEvidence, type StudentConcern, type StudentResult } from '@/lib/student'
 import { MiniTable, evidenceLabel, fmt } from '../faculty/SubmissionPanel'
 import { formatIst, formatIstDate } from '@/lib/deadline'
+import { lostMarks, matchImprovements, specificStrengths } from '@/lib/lostMarks'
+import { forStudent, studentCheckLabel } from '@/lib/studentWords'
 
 const day = (iso: string) => formatIstDate(iso)
 const initials = (name: string) =>
@@ -42,6 +44,14 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
   const gapHead = gap
     ? (({ head, rest }) => wholeHeadline(head, rest).head)(reasonHeadline(noDeadlineLine(gap.reason!), false, gap.lost_because && noDeadlineLine(gap.lost_because)))
     : null
+  // Round 11 #1: "Where you lost marks" from the final awarded skill marks; shown only when it adds up to the score.
+  const lm = r.off_topic ? null : lostMarks(r)
+  const lostItems = lm?.ok ? lm.items : []
+  const showLost = lostItems.length > 0
+  const lostById = new Map(lostItems.map((x) => [x.criterion_id, x.lost]))
+  const matched = showLost ? matchImprovements(r.improvements, r.criteria.filter((c) => lostById.has(c.criterion_id))) : null
+  const improveNext = matched ? matched.rest : r.improvements
+  const strengths = specificStrengths(r.strengths)
   const checkCount = r.sql
     ? { passed: r.sql.matched, attention: r.sql.total - r.sql.matched }
     : r.checks && r.checks.length > 0
@@ -54,8 +64,8 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
         <section className="flex gap-3 rounded-xl bg-status-warning-bg px-5 py-4 text-status-warning-fg sm:px-6" role="status">
           <TriangleAlert className="mt-0.5 size-5 shrink-0" />
           <div className="flex flex-col gap-1 text-sm">
-            <span className="text-[15px] font-semibold">Doesn't match the assignment</span>
-            {r.off_topic_note && <span>{r.off_topic_note}</span>}
+            <span className="text-[15px] font-semibold">This work doesn't match the assignment</span>
+            {r.off_topic_note && <span>{forStudent(r.off_topic_note)}</span>}
           </div>
         </section>
       )}
@@ -88,9 +98,9 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
             {r.rereleased_at && ` · Updated by your faculty on ${formatIst(r.rereleased_at)}`}
             {r.cohort_average !== null && <span className="tabular-nums"> · Batch average {fmt(r.cohort_average)}</span>}
           </span>
-          {(gapHead || checkCount) && (
+          {((gapHead && !showLost) || checkCount) && (
             <div className="mt-1 flex flex-col gap-1.5">
-              {gapHead && gap && (
+              {gapHead && gap && !showLost && (
                 <p className="text-sm">
                   <span className="font-semibold">Biggest gap:</span> {gap.name} — {gapHead}
                 </p>
@@ -112,10 +122,10 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
       </section>
 
       {/* Done well first, then Improve next */}
-      {(r.strengths.length > 0 || r.improvements.length > 0) && (
+      {(strengths.length > 0 || improveNext.length > 0) && (
         <div className="grid gap-4 md:grid-cols-2">
-          {r.strengths.length > 0 && <FeedbackCard title="Done well" tone="good" items={r.strengths} />}
-          {r.improvements.length > 0 && <FeedbackCard title="Improve next" tone="next" items={r.improvements} />}
+          {strengths.length > 0 && <FeedbackCard title="What you did well" tone="good" items={strengths} />}
+          {improveNext.length > 0 && <FeedbackCard title={showLost ? 'Also improve next' : 'Improve next'} tone="next" items={improveNext} />}
         </div>
       )}
 
@@ -126,13 +136,30 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
           <span className="text-meta">
             {r.concerns_close_at
               ? r.concerns_open
-                ? `Concerns open until ${day(r.concerns_close_at)}`
-                : `Concerns closed on ${day(r.concerns_close_at)}`
+                ? `You can ask for a review until ${day(r.concerns_close_at)}`
+                : `Reviews closed on ${day(r.concerns_close_at)}`
               : 'Every mark has a reason and the evidence it is based on.'}
           </span>
         </div>
         <ol>
-          {r.criteria.map((c) => (
+          {r.criteria.map((c) => showLost && lostById.has(c.criterion_id) ? (
+            // Round 11 #1: a skill that lost marks gets a short label here; the detail is in "Where you lost marks".
+            <li key={c.criterion_id} className="flex flex-col gap-1.5 border-t px-5 py-4 first:border-t-0 sm:px-6">
+              <div className="flex items-start justify-between gap-3">
+                <span className="flex flex-wrap items-center gap-2 font-semibold">
+                  {c.name}
+                  {c.adjusted && <StatusBadge label="Adjusted by your faculty" tone="neutral" className="h-5 text-[11px]" />}
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums">
+                  {fmt(c.marks)} / {fmt(c.max_marks)}
+                </span>
+              </div>
+              <MarksBar marks={c.marks} max={c.max_marks} />
+              <a href={`#lost-${c.criterion_id}`} className="w-fit text-[13px] font-medium text-link tabular-nums hover:underline">
+                −{fmt(lostById.get(c.criterion_id)!)} {lostById.get(c.criterion_id) === 1 ? 'mark' : 'marks'} · see why below
+              </a>
+            </li>
+          ) : (
             <li key={c.criterion_id} className="flex flex-col gap-1.5 border-t px-5 py-4 first:border-t-0 sm:px-6">
               <div className="flex items-start justify-between gap-3">
                 <span className="flex flex-wrap items-center gap-2 font-semibold">
@@ -146,7 +173,7 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
               <MarksBar marks={c.marks} max={c.max_marks} />
               {c.faculty_note && (
                 <p className="rounded-lg bg-muted px-3 py-2 text-[13px] leading-relaxed">
-                  <span className="font-semibold">Your faculty:</span> {c.faculty_note}
+                  <span className="font-semibold">From your faculty:</span> {c.faculty_note}
                 </p>
               )}
               {c.reason &&
@@ -189,6 +216,21 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
         </ol>
       </section>
 
+      {showLost && lm?.ok && (
+        <LostMarksSection
+          r={r}
+          items={lostItems}
+          penalty={lm.penalty}
+          totalLost={lm.totalLost}
+          improvements={matched!.byCriterion}
+          form={form}
+          setForm={setForm}
+          latest={latest}
+          canRaise={canRaise}
+          submissionId={s.id}
+        />
+      )}
+
       {r.sql && <SqlResults sql={r.sql} answers={s.sql_answers ?? []} deadline={s.deadline} />}
 
       {r.checks && r.checks.length > 0 &&
@@ -226,14 +268,14 @@ export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
       )}
 
       {r.note_to_student && (
-        <section className="flex items-start gap-3 rounded-xl border bg-card px-5 py-4 sm:px-6" aria-label="Note from your faculty">
+        <section className="flex items-start gap-3 rounded-xl border bg-card px-5 py-4 sm:px-6" aria-label="From your faculty">
           {by && (
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-status-neutral-bg text-xs font-semibold text-status-neutral-fg" aria-hidden>
               {initials(by)}
             </span>
           )}
           <div className="min-w-0">
-            <div className="text-[13px] font-semibold">Note from {by ?? 'your faculty'}</div>
+            <div className="text-[13px] font-semibold">From your faculty{by ? ` · ${by}` : ''}</div>
             <p className="leading-relaxed whitespace-pre-line text-[#34403A]">{r.note_to_student}</p>
           </div>
         </section>
@@ -298,7 +340,7 @@ function SqlResults({ sql, answers, deadline }: { sql: NonNullable<StudentResult
       {sel && (
         <div className="flex flex-col gap-2.5">
           <p className="text-sm">
-            <span className="font-semibold">{sel.label}:</span> {sel.summary}
+            <span className="font-semibold">{sel.label}:</span> {forStudent(sel.summary)}
           </p>
           {query && <pre className="overflow-x-auto rounded-lg border bg-background px-3 py-2 font-mono text-[12.5px] whitespace-pre-wrap">{query}</pre>}
           <div className="grid gap-3 md:grid-cols-2">
@@ -347,7 +389,7 @@ function ChecksList({ title, checks, deadline, kpi }: { title: string; checks: {
             <li key={i} className="flex items-start gap-3 border-t py-2 text-sm first:border-t-0">
               <VerifyChip kind={m.kind} label={m.label} className="mt-0.5 shrink-0" />
               <span className="min-w-0">
-                <span className="font-medium">{c.label}</span> <span className="break-words text-muted-foreground">{c.detail}</span>
+                <span className="font-medium">{studentCheckLabel(c.label, c.status)}</span> <span className="break-words text-muted-foreground">{forStudent(c.detail)}</span>
               </span>
             </li>
           )
@@ -358,21 +400,21 @@ function ChecksList({ title, checks, deadline, kpi }: { title: string; checks: {
   )
 }
 
-/** Under a criterion: the concern's status and reply, or the "Raise concern" button. */
+/** Under a criterion: the review request's status and reply, or the "Ask for review" button. */
 function ConcernSlot({ concern, canRaise, open, onOpen, overall }: { concern?: StudentConcern; canRaise: boolean; open: boolean; onOpen: () => void; overall?: boolean }) {
   return (
     <div className="flex flex-col gap-1.5">
       {concern && concern.status !== 'resolved' && (
         <p className="text-[13px] text-muted-foreground">
-          <StatusBadge label={concern.status === 'in_review' ? `Concern in review · sent ${day(concern.created_at)}` : `Concern sent · ${day(concern.created_at)}`} tone="neutral" />
+          <StatusBadge label={`Sent to faculty · ${day(concern.created_at)}`} tone="neutral" />
         </p>
       )}
       {concern && concern.status === 'resolved' && (
         <div className="flex flex-col gap-1 rounded-lg border px-3 py-2 text-[13px]">
           <span className="font-semibold">
-            {concern.marks_changed && concern.marks_before !== null && concern.marks_after !== null
-              ? `Marks changed ${fmt(concern.marks_before)} → ${fmt(concern.marks_after)}`
-              : 'Marks kept'}
+            {concern.marks_changed
+              ? `Resolved — marks updated${concern.marks_before !== null && concern.marks_after !== null ? ` ${fmt(concern.marks_before)} → ${fmt(concern.marks_after)}` : ''}`
+              : 'Resolved — marks unchanged'}
             <span className="font-normal text-muted-foreground"> · answered {day(concern.resolved_at!)}</span>
           </span>
           {concern.faculty_reply && <span className="leading-relaxed whitespace-pre-line">{concern.faculty_reply}</span>}
@@ -388,7 +430,7 @@ function ConcernSlot({ concern, canRaise, open, onOpen, overall }: { concern?: S
             open ? 'border border-foreground font-semibold' : 'font-medium text-[#475249] hover:bg-muted',
           )}
         >
-          {overall ? 'Raise an overall concern' : 'Raise concern'} {open ? '▴' : ''}
+          {overall ? 'Ask for a review of the overall result' : 'Ask for review'} {open ? '▴' : ''}
         </button>
       )}
     </div>
@@ -415,11 +457,11 @@ function ConcernForm({ submissionId, criterionId, name, r, onDone }: { submissio
       if (link.trim()) fd.append('link', link.trim())
       if (file) fd.append('file', file)
       await api(`/student/submissions/${submissionId}/concerns`, { method: 'POST', body: fd })
-      toast.success('Concern sent to your faculty')
+      toast.success('Review request sent to your faculty')
       await qc.invalidateQueries({ queryKey: ['student', 'submission', submissionId] })
       onDone()
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't send the concern. Try again.")
+      toast.error(e instanceof Error ? e.message : "Couldn't send the review request. Try again.")
     } finally {
       setBusy(false)
     }
@@ -427,7 +469,7 @@ function ConcernForm({ submissionId, criterionId, name, r, onDone }: { submissio
 
   return (
     <div className="mt-1 flex flex-col gap-2.5 rounded-[10px] border border-[#C9D3CB] bg-background p-4">
-      <span className="font-semibold">Raise a concern on {name}</span>
+      <span className="font-semibold">Ask for a review of {name}</span>
       <label htmlFor={id} className="text-[13px] text-[#34403A]">
         What do you think was missed?
       </label>
@@ -515,5 +557,140 @@ function MarksBar({ marks, max }: { marks: number; max: number }) {
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
       <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
     </div>
+  )
+}
+
+/**
+ * Round 11 #1: every skill that lost marks, largest deduction first (the first one is the biggest gap): what
+ * happened, how to improve (only the result's own improvement lines), the evidence, and "Ask for review".
+ * The late penalty is its own line; the footer adds everything up to the score shown at the top.
+ */
+function LostMarksSection({
+  r,
+  items,
+  penalty,
+  totalLost,
+  improvements,
+  form,
+  setForm,
+  latest,
+  canRaise,
+  submissionId,
+}: {
+  r: StudentResult
+  items: { criterion_id: string; lost: number }[]
+  penalty: number
+  totalLost: number
+  improvements: Map<string, string[]>
+  form: string | null
+  setForm: (v: string | null) => void
+  latest: (cid: string | null) => StudentConcern | undefined
+  canRaise: (cid: string | null) => boolean
+  submissionId: string
+}) {
+  const marks = (n: number) => `${fmt(n)} ${n === 1 ? 'mark' : 'marks'}`
+  return (
+    <section className="rounded-xl border bg-card" aria-labelledby="lost-marks">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5 sm:px-6">
+        <h2 id="lost-marks" className="text-[15px] font-semibold">
+          Where you lost marks
+        </h2>
+        <span className="text-meta">Largest first</span>
+      </div>
+      <ol>
+        {items.map((x, i) => {
+          const c = r.criteria.find((k) => k.criterion_id === x.criterion_id)!
+          const reason = c.reason ? noDeadlineLine(c.reason) : ''
+          const lost = c.lost_because ? noDeadlineLine(c.lost_because) : null
+          const h = reason ? reasonHeadline(reason, false, lost) : { head: '', rest: '' }
+          const { head, rest } = wholeHeadline(h.head, h.rest)
+          const fix = improvements.get(c.criterion_id) ?? []
+          const foldAi = c.adjusted && c.marks === 0 && !c.faculty_note
+          const where = c.evidence.length > 0 ? `${evidenceLabel(c.evidence[0])}${c.evidence.length > 1 ? ` +${c.evidence.length - 1}` : ''}` : null
+          return (
+            <li key={c.criterion_id} id={`lost-${c.criterion_id}`} className="flex scroll-mt-20 flex-col gap-2 border-t px-5 py-4 first:border-t-0 sm:px-6">
+              <div className="flex items-start justify-between gap-3">
+                <span className="flex flex-wrap items-center gap-2 font-semibold">
+                  {c.name}
+                  {i === 0 && items.length > 1 && <StatusBadge label="Biggest gap" tone="warning" className="h-5 text-[11px]" />}
+                  {c.adjusted && <StatusBadge label="Adjusted by your faculty" tone="neutral" className="h-5 text-[11px]" />}
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums">−{marks(x.lost)}</span>
+              </div>
+              {c.faculty_note && (
+                <p className="rounded-lg bg-muted px-3 py-2 text-[13px] leading-relaxed">
+                  <span className="font-semibold">From your faculty:</span> {c.faculty_note}
+                </p>
+              )}
+              {head && !foldAi && (
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[13px] font-medium text-muted-foreground">{c.adjusted ? "What happened (AI's first reading — your faculty changed this mark)" : 'What happened'}</span>
+                  <p className="leading-relaxed font-semibold text-foreground">{head}</p>
+                </div>
+              )}
+              {fix.length > 0 && (
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[13px] font-medium text-muted-foreground">How to improve</span>
+                  {fix.map((t, j) => (
+                    <p key={j} className="leading-relaxed text-[#34403A]">
+                      {t}
+                    </p>
+                  ))}
+                </div>
+              )}
+              {(foldAi ? !!reason : rest || c.evidence.length > 0) && (
+                <details className="group">
+                  <summary className="w-fit cursor-pointer rounded text-[13px] font-medium text-link hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+                    {foldAi ? (
+                      "AI's first reading — your faculty changed this mark"
+                    ) : (
+                      <>
+                        <span className="group-open:hidden">View evidence</span>
+                        <span className="hidden group-open:inline">Hide evidence</span>
+                        {where && <span className="font-normal text-muted-foreground"> · {where}</span>}
+                      </>
+                    )}
+                  </summary>
+                  <div className="mt-1.5 flex flex-col gap-1.5">
+                    {foldAi ? (
+                      <p className="leading-relaxed text-[#34403A]">
+                        <BoldFirst text={reason} full={false} lost={lost} />
+                      </p>
+                    ) : (
+                      rest && <p className="leading-relaxed text-[#34403A]">{rest}</p>
+                    )}
+                    {c.evidence.length > 0 && <EvidenceLine evidence={c.evidence} />}
+                  </div>
+                </details>
+              )}
+              <ConcernSlot
+                concern={latest(c.criterion_id)}
+                canRaise={canRaise(c.criterion_id)}
+                open={form === c.criterion_id}
+                onOpen={() => setForm(form === c.criterion_id ? null : c.criterion_id)}
+              />
+              {form === c.criterion_id && <ConcernForm submissionId={submissionId} criterionId={c.criterion_id} name={c.name} r={r} onDone={() => setForm(null)} />}
+            </li>
+          )
+        })}
+        {penalty > 0 && (
+          <li className="flex items-start justify-between gap-3 border-t px-5 py-4 sm:px-6">
+            <span className="flex flex-col gap-0.5">
+              <span className="font-semibold">Late penalty</span>
+              <span className="text-[13px] text-muted-foreground tabular-nums">Submitted after the deadline · {r.penalty_pct}% of {fmt(r.total)} marks</span>
+            </span>
+            <span className="shrink-0 font-semibold tabular-nums">−{marks(penalty)}</span>
+          </li>
+        )}
+        <li className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/40 px-5 py-3 text-[13px] sm:px-6">
+          <span className="text-muted-foreground tabular-nums">
+            {fmt(r.max_total)} − {fmt(totalLost)} lost = {fmt(r.total_after_penalty)}
+          </span>
+          <span className="font-semibold tabular-nums">
+            Your score {fmt(r.total_after_penalty)} / {fmt(r.max_total)}
+          </span>
+        </li>
+      </ol>
+    </section>
   )
 }

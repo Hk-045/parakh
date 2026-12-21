@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 /** Vertical step list for the live pipeline (design/Pipeline). "mini" is the student home card. */
 export default function PipelineTimeline({ steps, mini = false }: { steps: Step[]; mini?: boolean }) {
   return (
-    <ol className="flex flex-col" aria-label="Evaluation steps">
+    <ol className="flex flex-col" aria-label="Checking your work">
       {steps.map((s, i) => {
         const last = i === steps.length - 1
         const dim = s.state === 'upcoming' || s.state === 'skipped'

@@ -11,6 +11,7 @@ import {
   LIVE,
   dueLabel,
   formatWhen,
+  hasLocalDraft,
   rowState,
   type StudentHomeData,
   type StudentListItem,
@@ -123,15 +124,19 @@ export default function StudentHome() {
   // Audit P2-15: three plain sections. To do (by deadline, missed ones last), with faculty, results (newest first).
   const byDeadline = (x: StudentListItem, y: StudentListItem) => x.deadline.localeCompare(y.deadline);
   const results = rows.filter((a) => !!a.result).sort((x, y) => (y.result?.released_at ?? '').localeCompare(x.result?.released_at ?? ''));
-  const withFaculty = rows.filter((a) => !a.result && isWaiting(a)).sort(byDeadline);
+  // Round 11 #5: a reviewed result waiting for its release date has its own section, so each count matches its list.
+  const isScheduled = (a: StudentListItem) => isWaiting(a) && !!a.latest?.release_at;
+  const withFaculty = rows.filter((a) => !a.result && isWaiting(a) && !isScheduled(a)).sort(byDeadline);
+  const scheduledRows = rows.filter((a) => !a.result && isScheduled(a)).sort((x, y) => x.latest!.release_at!.localeCompare(y.latest!.release_at!));
   const todo = rows.filter((a) => !a.result && !isWaiting(a));
   const todoOpen = todo.filter((a) => !a.closed).sort(byDeadline);
   const todoMissed = todo.filter((a) => a.closed).sort(byDeadline).reverse();
   const sections = [
     { key: 'todo', title: 'To do', items: [...todoOpen, ...todoMissed], empty: 'Nothing to submit right now.' },
     { key: 'faculty', title: 'With faculty', items: withFaculty, empty: 'Nothing waiting for review.' },
+    ...(scheduledRows.length ? [{ key: 'scheduled', title: 'Results scheduled', items: scheduledRows, empty: '' }] : []),
     { key: 'results', title: 'Results', items: results, empty: 'No results released yet.' },
-  ].filter((x) => (show === 'due' ? x.key === 'todo' : show === 'waiting' ? x.key === 'faculty' : true));
+  ].filter((x) => (show === 'due' ? x.key === 'todo' : show === 'waiting' ? x.key === 'faculty' || x.key === 'scheduled' : true));
   // The newest submission still moving through the pipeline gets the live card (design/Student).
   const live = assignments
     .filter((a) => a.latest && LIVE.includes(a.latest.status))
@@ -139,8 +144,11 @@ export default function StudentHome() {
       y.latest!.submitted_at.localeCompare(x.latest!.submitted_at),
     )[0];
   const scheduled = assignments
-    .filter((a) => a.latest && WAITING.includes(a.latest.status) && a.latest.release_at)
+    .filter((a) => isScheduled(a))
     .sort((x, y) => x.latest!.release_at!.localeCompare(y.latest!.release_at!))
+  // The stat cards count the same lists the sections show (all batches).
+  const withFacultyCount = assignments.filter((a) => !a.result && isWaiting(a) && !isScheduled(a)).length
+  const releasedCount = assignments.filter((a) => !!a.result).length
   const myCohorts = cohorts.filter((c) =>
     assignments.some((a) => a.cohorts.some((x) => x.id === c.id)),
   );
@@ -165,7 +173,7 @@ export default function StudentHome() {
           {/* Round 7: a reviewed result waiting for its release date is not "with faculty" any more. */}
           <StatCard
             label="With faculty"
-            value={stats.waiting_for_review - scheduled.length}
+            value={withFacultyCount}
             to="?show=waiting"
           />
           {scheduled.length > 0 && (
@@ -176,8 +184,8 @@ export default function StudentHome() {
               to="?show=waiting"
             />
           )}
-          {stats.results_released > 0 && (
-            <StatCard label="Results released" value={stats.results_released} to="/student/results" action="See results" />
+          {releasedCount > 0 && (
+            <StatCard label="Results released" value={releasedCount} to="/student/results" action="See results" />
           )}
           {stats.average_pct !== null && (
             <StatCard label="Average score" value={`${stats.average_pct}%`} hint="Across released results" to="/student/results" />
@@ -243,7 +251,20 @@ export default function StudentHome() {
                   <h3 id={`sec-${sec.key}`} className="border-b bg-muted/50 px-4 py-2 text-[13px] font-semibold text-[#34403A] sm:px-5">
                     {sec.title} <span className="font-normal text-muted-foreground tabular-nums">· {sec.items.length}</span>
                   </h3>
-                  {sec.items.length === 0 ? (
+                  {sec.items.length === 0 && sec.key === 'todo' ? (
+                    // Round 11 #5: nothing to do → say so plainly, with the way to earlier results.
+                    <p className="text-meta border-b px-4 py-3 sm:px-5">
+                      You're all caught up. No assignments are due right now.
+                      {releasedCount > 0 && (
+                        <>
+                          {' '}
+                          <Link to="/student/results" className="font-medium text-link hover:underline">
+                            See your previous results
+                          </Link>
+                        </>
+                      )}
+                    </p>
+                  ) : sec.items.length === 0 ? (
                     <p className="text-meta border-b px-4 py-3 sm:px-5">{sec.empty}</p>
                   ) : (
                     <ul className="divide-y border-b">
@@ -293,7 +314,7 @@ function Chip({
 }
 
 function Row({ a, now }: { a: StudentListItem; now: number }) {
-  const state = rowState(a, now);
+  const state = rowState(a, now, !a.latest && !a.closed && hasLocalDraft(a.id));
   const due = dueLabel(a.deadline, now);
   const isNew =
     !a.latest && now - new Date(a.published_at).getTime() < NEW_MS && !a.closed;
@@ -304,7 +325,7 @@ function Row({ a, now }: { a: StudentListItem; now: number }) {
   ];
   if (a.latest) meta.push(`Submitted ${formatWhen(a.latest.submitted_at)}`);
   const to =
-    (state.action === "Track" || a.result) && a.latest
+    (state.action === "View submission" || state.action === "View result") && a.latest
       ? `/student/submissions/${a.latest.id}`
       : `/student/assignments/${a.id}`;
   return (
@@ -334,7 +355,7 @@ function Row({ a, now }: { a: StudentListItem; now: number }) {
         <Button
           asChild
           size="sm"
-          variant={state.action === "Submit" ? "default" : "outline"}
+          variant={state.action === "Start assignment" || state.action === "Continue" ? "default" : "outline"}
           className="min-w-20 max-sm:h-11"
         >
           <Link to={to}>

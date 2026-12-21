@@ -71,7 +71,9 @@ test('Empty queue clears the panel; scheduled release shows "results open on" to
     await sp.goto(`/student/submissions/${fx.submission}`)
     await expect(sp.getByText(/Reviewed · results open on \d{1,2} \w{3}, \d{2}:\d{2} IST/).first()).toBeVisible({ timeout: 30_000 })
     await expect(sp.getByText('Your faculty is reviewing it')).toHaveCount(0)
-    await expect(sp.getByText(/Results open on \d{1,2} \w{3}, \d{2}:\d{2} IST/).first()).toBeVisible()
+    // Round 11: simple steps show the scheduled date; the detailed pipeline is behind "View processing details".
+    await expect(sp.getByText(/Results scheduled · opens \d{1,2} \w{3}, \d{2}:\d{2} IST/).first()).toBeVisible()
+    await sp.getByText('View processing details').click()
     // Round 7: the last step is a date (calendar), not "In progress".
     await expect(sp.getByText(/Scheduled · opens \d{1,2} \w{3}, \d{2}:\d{2} IST/).first()).toBeVisible()
     await expect(sp.getByText('In progress')).toHaveCount(0)

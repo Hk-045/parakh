@@ -159,7 +159,7 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
       hint: 'Each rubric skill gets marks with a reason and evidence',
       runningText: 'Scoring each rubric skill, with a reason and evidence',
     },
-    { key: 'draft', label: 'AI draft ready', done: draftReady, started: draftReady, hint: 'Your faculty gets the draft with all the evidence' },
+    { key: 'draft', label: 'Waiting for faculty review', done: draftReady, started: draftReady, hint: 'Your faculty gets the draft with all the evidence' },
     // Round 5 P1-3: release scheduled → the review is finished; the result opens at that time.
     scheduled
       ? { key: 'review', label: 'Faculty review', done: true, started: true, detail: `Reviewed · results open on ${formatIst(releaseAt!)}`, hint: '' }
@@ -256,4 +256,68 @@ export function sortEvents<T extends { id: number; stage: string; created_at: st
   const firstSafety = safety.length ? Math.min(...safety) : Infinity
   const sec = (e: T) => (e.stage === 'ingest_done' ? Math.min(raw(e), firstSafety) : raw(e))
   return [...events].sort((a, b) => sec(a) - sec(b) || rank(a.stage) - rank(b.stage) || a.id - b.id)
+}
+
+/**
+ * Round 11 #4: the student's simple progress, mapped from the real status only (no percentage, no time estimate):
+ * Submission received → Checking your work → Waiting for faculty review → (Results scheduled) → Result available.
+ * "Your faculty will mark it by hand" appears only when the server set needs_manual_review.
+ */
+export interface SimpleStep {
+  key: 'received' | 'checking' | 'review' | 'scheduled' | 'result'
+  label: string
+  state: 'done' | 'current' | 'upcoming' | 'stopped'
+  detail?: string
+}
+export interface SimpleProgress {
+  steps: SimpleStep[]
+  /** One line: where the work is and what happens next */
+  line: string
+  manual: boolean
+  paused: boolean
+}
+
+const CHECKING = ['submitted', 'processing', 'ready_for_evaluation', 'evaluating']
+
+export function simpleProgress(status: string, events: Pick<PipelineEvent, 'stage' | 'message'>[], releaseAt?: string | null): SimpleProgress {
+  const released = status === 'released'
+  const manual = status === 'needs_manual_review' || status === 'manual_review'
+  const withFaculty = AFTER_REVIEW.includes(status) && !released
+  const scheduled = !!releaseAt && withFaculty
+  const checking = CHECKING.includes(status)
+  const paused = checking && status === 'ready_for_evaluation' && events.some((e) => e.stage === 'eval_paused')
+  const st = (done: boolean, current: boolean): SimpleStep['state'] => (done ? 'done' : current ? 'current' : 'upcoming')
+
+  const steps: SimpleStep[] = [
+    { key: 'received', label: 'Submission received', state: 'done' },
+    manual
+      ? { key: 'checking', label: 'Checking your work', state: 'stopped', detail: "We couldn't finish checking your work automatically." }
+      : {
+          key: 'checking',
+          label: 'Checking your work',
+          state: st(!checking, checking),
+          ...(paused ? { detail: 'Paused: the daily checking limit was reached. It resumes automatically.' } : {}),
+        },
+    {
+      key: 'review',
+      label: 'Waiting for faculty review',
+      state: manual ? 'current' : st(released || scheduled, withFaculty),
+      ...(manual ? { detail: 'Your faculty will mark it by hand.' } : {}),
+    },
+  ]
+  if (scheduled) steps.push({ key: 'scheduled', label: `Results scheduled · opens ${formatIst(releaseAt!)}`, state: 'current' })
+  steps.push({ key: 'result', label: 'Result available', state: st(released, false) })
+
+  const line = released
+    ? 'Your result is available.'
+    : manual
+      ? "We couldn't finish checking your work. Your faculty will mark it by hand."
+      : scheduled
+        ? `Reviewed · results open on ${formatIst(releaseAt!)}. You'll get a notification then.`
+        : withFaculty
+          ? 'Your work has been checked. Your faculty will review it before publishing your marks.'
+          : paused
+            ? 'Checking is paused for now and resumes automatically. Nothing is lost.'
+            : "We're checking your work."
+  return { steps, line, manual, paused }
 }

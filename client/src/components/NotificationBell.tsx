@@ -5,6 +5,8 @@ import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { useAuth } from '@/auth/AuthProvider'
+import { forStudent } from '@/lib/studentWords'
 
 interface Notification {
   id: string
@@ -28,6 +30,7 @@ function ago(iso: string) {
 /** Header bell (every role): unread count, latest 20, polled every 30 seconds. No email. */
 export default function NotificationBell() {
   const qc = useQueryClient()
+  const student = useAuth().me?.profile.role === 'student'
   const navigate = useNavigate()
   const q = useQuery({
     queryKey: ['notifications'],
@@ -75,13 +78,13 @@ export default function NotificationBell() {
           ) : !q.data ? (
             <p className="px-3 py-4 text-meta">Loading…</p>
           ) : q.data.items.length === 0 ? (
-            <p className="px-3 py-4 text-meta">No notifications yet. New assignments, results and concerns show up here.</p>
+            <p className="px-3 py-4 text-meta">{student ? 'No notifications yet. New assignments, results and review replies show up here.' : 'No notifications yet. New assignments, results and concerns show up here.'}</p>
           ) : (
             q.data.items.map((n) => (
               <DropdownMenuItem key={n.id} onSelect={() => void open(n)} className="flex items-start gap-2.5 rounded-none border-t px-3 py-2.5 first:border-t-0">
                 <span className={cn('mt-1.5 size-2 shrink-0 rounded-full', n.read ? 'bg-transparent' : 'bg-primary')} aria-hidden />
                 <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className={cn('text-[13px] leading-snug whitespace-normal', !n.read && 'font-semibold')}>{n.title}</span>
+                  <span className={cn('text-[13px] leading-snug whitespace-normal', !n.read && 'font-semibold')}>{student ? forStudent(n.title) : n.title}</span>
                   <span className="text-[12px] text-muted-foreground">
                     {ago(n.created_at)}
                     {!n.read && <span className="sr-only"> · unread</span>}

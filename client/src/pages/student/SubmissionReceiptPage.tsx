@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Bell, ExternalLink, Loader2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Bell, CalendarClock, CheckCircle2, Circle, CircleDot, ExternalLink, Loader2, TriangleAlert } from 'lucide-react'
 import { ApiError, api } from '@/lib/api'
 import { TYPE_LABEL, formatBytes } from '@/lib/assignments'
 import { MANUAL_REVIEW_TEXT, formatWhen, type Receipt } from '@/lib/student'
 import { buildPipeline, clock, elapsed, useSubmissionEvents, type Pipeline } from '@/lib/pipeline'
-import { plainWords } from '@/lib/pipelineSteps'
+import { plainWords, simpleProgress, type SimpleStep } from '@/lib/pipelineSteps'
+import { forStudent } from '@/lib/studentWords'
 import PageHeader from '@/components/PageHeader'
 import PipelineTimeline from '@/components/PipelineTimeline'
 import StatusBadge from '@/components/StatusBadge'
@@ -16,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import QuickChecks from './submit/QuickChecks'
 import ResultView from './ResultView'
 import { SubmissionFileLink } from '@/components/SubmissionFileLink'
+import { cn } from '@/lib/utils'
 
 /**
  * Live pipeline for one submission (design/Pipeline), also its receipt. /student/submissions/:id
@@ -93,18 +95,6 @@ export default function SubmissionReceiptPage() {
       ) : (
         back
       )}
-      {s.is_latest && status !== 'released' && status !== 'needs_manual_review' && (
-        // By stage: while code and the AI check the work, then once the AI draft is with the faculty.
-        <p className="mb-3 text-[15px] font-medium" aria-live="polite">
-          {pipeline.releaseAt
-            ? `Reviewed · results open on ${formatWhen(pipeline.releaseAt)}. You'll get a notification then.`
-            : pipeline.phase === 'review'
-            ? `Your work is with ${s.faculty_name ?? 'your faculty'}. You'll get a notification when marks are released.`
-            : pipeline.phase === 'waiting'
-              ? "We've read your work. The AI check starts soon; you can leave this page."
-              : "We're checking your work. This usually takes about a minute."}
-        </p>
-      )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <StatusBadge label={meta} tone="neutral" />
         {s.is_late ? <StatusBadge status="late" label={`Late · −${s.late_penalty_pct}% at release`} /> : <StatusBadge status="on_time" />}
@@ -143,7 +133,7 @@ export default function SubmissionReceiptPage() {
               </div>
             </section>
           )}
-          <StepsCard pipeline={pipeline} events={live.data?.events ?? []} isLatest={s.is_latest} loading={!live.data && !live.error} error={live.error} />
+          <StepsCard status={status} pipeline={pipeline} events={live.data?.events ?? []} isLatest={s.is_latest} loading={!live.data && !live.error} error={live.error} />
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4">
@@ -208,7 +198,11 @@ export default function SubmissionReceiptPage() {
   )
 }
 
-function StepsCard({ pipeline, events, isLatest, loading, error }: { pipeline: Pipeline; events: { id: number; stage: string; message: string; created_at: string }[]; isLatest: boolean; loading: boolean; error: Error | null }) {
+/**
+ * Round 11 #4: simple steps first (mapped from the real status: no percentage, no time estimate) with one
+ * next-step line; the detailed pipeline is behind "View processing details".
+ */
+function StepsCard({ status, pipeline, events, isLatest, loading, error }: { status: string; pipeline: Pipeline; events: { id: number; stage: string; message: string; created_at: string }[]; isLatest: boolean; loading: boolean; error: Error | null }) {
   const running = pipeline.phase === 'running'
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -234,51 +228,77 @@ function StepsCard({ pipeline, events, isLatest, loading, error }: { pipeline: P
           : pipeline.phase === 'review'
             ? `${completed} of ${n} completed · with your faculty`
           : `${completed} of ${n} completed${time ? ` · ${time}` : ''}`
-  const [title, sub] =
-    pipeline.phase === 'stopped'
-      ? ["We couldn't finish checking your work", 'Nothing is lost: your faculty reviews it by hand.']
-      : pipeline.phase === 'waiting'
-        ? ['Your work was read', `Read in ${time ?? 'a moment'}. Waiting for AI evaluation, then your faculty reviews it.`]
-        : pipeline.releaseAt
-          ? ['Reviewed', `Results open on ${formatWhen(pipeline.releaseAt)}. You'll get a notification then.`]
-        : pipeline.phase === 'review'
-          ? ['AI draft ready', 'Your faculty checks it next. Your marks appear here once they release them.']
-          : pipeline.phase === 'done'
-            ? ['Your result is released', 'Your marks and feedback are ready.']
-          : ['Your work is being checked', 'This usually takes about a minute.']
+  const simple = simpleProgress(status, events, pipeline.releaseAt)
   return (
     <section className="rounded-xl border bg-card px-4 py-5 sm:px-7 sm:py-6" aria-live="polite">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold">{isLatest ? title : 'Earlier submission'}</h2>
-          <span className="text-meta">{isLatest ? sub : 'Only your latest submission is evaluated.'}</span>
-        </div>
-        {!loading && <StatusBadge label={pill} tone="neutral" className="h-auto min-h-7 max-w-full whitespace-normal px-3 py-1 text-[13px] leading-snug font-semibold tabular-nums" />}
+      <div className="mb-4">
+        <h2 className="text-lg font-semibold">{isLatest ? 'Your progress' : 'Earlier submission'}</h2>
+        {/* On manual review the banner above already says it; the line is not repeated. */}
+        {(!isLatest || !simple.manual) && <p className="text-[15px] text-[#34403A]">{isLatest ? simple.line : 'Only your latest submission is evaluated.'}</p>}
       </div>
+      {isLatest && <SimpleSteps steps={simple.steps} />}
       {isLatest && !loading && pipeline.phase !== 'done' && pipeline.phase !== 'stopped' && (
         // Round 6 §5: said once, plainly, where it can't be missed.
-        <p className="mb-5 flex items-center gap-2 rounded-lg bg-status-neutral-bg px-3 py-2 text-[13px] font-medium text-status-neutral-fg">
+        <p className="mt-4 flex items-center gap-2 rounded-lg bg-status-neutral-bg px-3 py-2 text-[13px] font-medium text-status-neutral-fg">
           <Bell className="size-4 shrink-0" aria-hidden /> You can leave this page — we'll notify you.
         </p>
       )}
-      {loading ? (
-        <div className="text-meta flex items-center gap-2">
-          <Loader2 className="size-4 animate-spin" /> Loading the steps…
+      <details className="group mt-4 border-t pt-3" open={!isLatest}>
+        <summary className="w-fit cursor-pointer rounded text-[13px] font-medium text-link hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+          <span className="group-open:hidden">View processing details</span>
+          <span className="hidden group-open:inline">Hide processing details</span>
+        </summary>
+        <div className="mt-4 flex flex-col gap-4">
+          {!loading && <StatusBadge label={pill} tone="neutral" className="h-auto min-h-7 max-w-full self-start whitespace-normal px-3 py-1 text-[13px] leading-snug font-semibold tabular-nums" />}
+          {loading ? (
+            <div className="text-meta flex items-center gap-2">
+              <Loader2 className="size-4 animate-spin" /> Loading the steps…
+            </div>
+          ) : (
+            <PipelineTimeline steps={pipeline.steps} />
+          )}
         </div>
-      ) : (
-        <PipelineTimeline steps={pipeline.steps} />
-      )}
+      </details>
       <ResultHistory events={events} />
       {error && <p className="text-meta mt-3">Couldn't refresh the steps. Trying again in a few seconds.</p>}
     </section>
   )
 }
 
+function SimpleSteps({ steps }: { steps: SimpleStep[] }) {
+  return (
+    <ol className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:gap-x-5" aria-label="Progress">
+      {steps.map((x) => {
+        const Icon =
+          x.state === 'done' ? CheckCircle2 : x.state === 'stopped' ? TriangleAlert : x.key === 'scheduled' ? CalendarClock : x.state === 'current' ? CircleDot : Circle
+        return (
+          <li key={x.key} className="flex min-w-0 items-start gap-2 text-sm" aria-current={x.state === 'current' ? 'step' : undefined}>
+            <Icon
+              aria-hidden
+              className={cn(
+                'mt-0.5 size-4 shrink-0',
+                x.state === 'done' ? 'text-verified' : x.state === 'stopped' ? 'text-status-warning-fg' : x.state === 'current' ? 'text-primary' : 'text-muted-foreground/60',
+              )}
+            />
+            <span className="flex min-w-0 flex-col">
+              <span className={cn(x.state === 'current' || x.state === 'stopped' ? 'font-semibold' : x.state === 'upcoming' ? 'text-muted-foreground' : '')}>
+                {x.label}
+                <span className="sr-only"> · {x.state === 'done' ? 'done' : x.state === 'current' ? 'now' : x.state === 'stopped' ? 'stopped' : 'next'}</span>
+              </span>
+              {x.detail && <span className="text-meta">{x.detail}</span>}
+            </span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 /** Round 5 P1-10: what happened after release: concerns, replies and re-releases, in order. */
 const HISTORY: Record<string, (at: string, message: string) => string> = {
   released: (at) => `Released to you ${formatWhen(at)}`,
-  concern_raised: (at, m) => `${m} · ${formatWhen(at)}`,
-  concern_resolved: (at, m) => `${m} · ${formatWhen(at)}`,
+  concern_raised: (at, m) => `${forStudent(m)} · ${formatWhen(at)}`,
+  concern_resolved: (at, m) => `${forStudent(m)} · ${formatWhen(at)}`,
   rereleased: (at) => `Marks updated by faculty ${formatWhen(at)}`,
 }
 function ResultHistory({ events }: { events: { id: number; stage: string; message: string; created_at: string }[] }) {
@@ -313,7 +333,7 @@ function Activity({ events }: { events: { id: number; message: string; created_a
         {events.map((e) => (
           <li key={e.id} className="flex gap-2">
             <span className="shrink-0 text-[#66726B] tabular-nums">{clock(e.created_at)}</span>
-            <span className="min-w-0 break-words">{plainWords(e.message)}</span>
+            <span className="min-w-0 break-words">{forStudent(plainWords(e.message))}</span>
           </li>
         ))}
       </ol>
@@ -346,7 +366,7 @@ function NextStep({ s }: { s: Receipt }) {
         <Link to={`/student/submissions/${s.id}`} className="font-semibold text-primary">
           View result →
         </Link>
-        {close ? (open ? ` · Concerns open until ${formatWhen(close)}` : ` · Concerns closed on ${formatWhen(close)}`) : ''}
+        {close ? (open ? ` · You can ask for a review until ${formatWhen(close)}` : ` · Reviews closed on ${formatWhen(close)}`) : ''}
       </p>
     )
   }
@@ -358,7 +378,8 @@ function NextStep({ s }: { s: Receipt }) {
   )
   return (
     <>
-      <p className={p}>Marks stay hidden until your faculty releases them. You'll get a notification, and the full feedback opens on this page.</p>
+      {/* Round 11 #4: the progress card already says who has it and that we notify; only the new fact here. */}
+      <p className={p}>Your marks and full feedback open on this page once they are released.</p>
       <p className={p}>
         {s.resubmit_request
           ? `Your faculty asked you to submit again: ${s.resubmit_request.reason} It won't count as late.`

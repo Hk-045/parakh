@@ -261,27 +261,41 @@ export function formatWhen(iso: string) {
 
 const WITH_FACULTY = ['ai_draft_ready', 'under_review', 'reviewed']
 
-/** Status + next action for one row of "Due next". */
-export function rowState(a: StudentListItem, now: number): {
+/** Round 11 #5: the next action on a home row. Start/Continue open the assignment; the others the submission. */
+export type RowAction = 'Start assignment' | 'Continue' | 'View submission' | 'View result' | 'View assignment'
+
+/** Status + next action for one row of the student home. `draft`: answers saved on this device, not submitted yet. */
+export function rowState(a: StudentListItem, now: number, draft = false): {
   label: string
   tone: Tone
-  action: 'Submit' | 'Open' | 'View' | 'Track'
+  action: RowAction
 } {
-  if (a.result) return { label: 'Released', tone: 'success', action: 'View' }
-  if (a.latest?.status === 'needs_manual_review') return { label: 'Needs manual review', tone: 'error', action: 'Track' }
+  if (a.result) return { label: 'Released', tone: 'success', action: 'View result' }
+  if (a.latest?.status === 'needs_manual_review') return { label: 'Needs manual review', tone: 'error', action: 'View submission' }
   if (a.latest && LIVE.includes(a.latest.status)) {
-    const label = a.latest.status === 'ready_for_evaluation' ? 'Ready for evaluation' : a.latest.status === 'evaluating' ? 'Evaluating' : 'Processing'
-    return { label: a.latest.is_late ? `${label} · Late` : label, tone: a.latest.is_late ? 'warning' : 'neutral', action: 'Track' }
+    const label = 'Checking your work'
+    return { label: a.latest.is_late ? `${label} · Late` : label, tone: a.latest.is_late ? 'warning' : 'neutral', action: 'View submission' }
   }
   if (a.latest) {
     // AI draft ready, under review, reviewed (or release scheduled): the work is with the faculty now.
-    if (a.latest.release_at && WITH_FACULTY.includes(a.latest.status)) return { label: `Reviewed · results open on ${formatIst(a.latest.release_at)}`, tone: 'neutral', action: 'Open' }
-    const label = WITH_FACULTY.includes(a.latest.status) ? 'With faculty' : 'Submitted'
-    return { label: a.latest.is_late ? `${label} · Late` : label, tone: a.latest.is_late ? 'warning' : 'neutral', action: 'Open' }
+    if (a.latest.release_at && WITH_FACULTY.includes(a.latest.status)) return { label: `Reviewed · results open on ${formatIst(a.latest.release_at)}`, tone: 'neutral', action: 'View submission' }
+    const label = WITH_FACULTY.includes(a.latest.status) ? 'Waiting for faculty review' : 'Submitted'
+    return { label: a.latest.is_late ? `${label} · Late` : label, tone: a.latest.is_late ? 'warning' : 'neutral', action: 'View submission' }
   }
-  if (a.closed) return { label: 'Closed', tone: 'neutral', action: 'View' }
-  if (new Date(a.deadline).getTime() < now) return { label: 'Late', tone: 'warning', action: 'Submit' }
-  return { label: 'Not started', tone: 'neutral', action: 'Submit' }
+  if (a.closed) return { label: 'Closed', tone: 'neutral', action: 'View assignment' }
+  const action = draft ? 'Continue' : 'Start assignment'
+  if (new Date(a.deadline).getTime() < now) return { label: 'Late', tone: 'warning', action }
+  return { label: draft ? 'Draft saved' : 'Not started', tone: 'neutral', action }
+}
+
+/** SQL answers typed but not submitted live on this device (StudentAssignmentPage autosave). */
+export function hasLocalDraft(assignmentId: string): boolean {
+  try {
+    const saved = JSON.parse(localStorage.getItem(`parakh:sql-answers:${assignmentId}`) ?? '[]')
+    return Array.isArray(saved) && saved.some((x) => typeof x === 'string' && x.trim() !== '')
+  } catch {
+    return false
+  }
 }
 
 /** Penalty if submitted now (same rule as the server: X% per started day). */

@@ -478,7 +478,7 @@ function SubmitPanel({
       )}
 
       {latest?.status === 'released' ? (
-        <p className="text-meta">Your result is released, so this assignment takes no more submissions. Changes now go through a concern on the result page.</p>
+        <p className="text-meta">Your result is released, so this assignment takes no more submissions. To question a mark, use Ask for review on the result page.</p>
       ) : a.closed ? (
         <p className="rounded-lg bg-status-neutral-bg px-3 py-2.5 text-sm text-status-neutral-fg">
           The deadline was {formatWhen(a.deadline)}, and this assignment doesn't accept late work.

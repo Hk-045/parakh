@@ -1,5 +1,5 @@
 // Run: npm run test:pipeline -w client. Round 3 P1-8: the timeline is strictly in order.
-import { buildPipeline } from './pipelineSteps'
+import { buildPipeline, simpleProgress } from './pipelineSteps'
 import type { PipelineEvent } from './student'
 
 declare const process: { exit(code: number): never }
@@ -37,5 +37,24 @@ check('just submitted: done, then one current step, then upcoming', inOrder(s3) 
 const p4 = buildPipeline('notebook', 'released', [...base, ev('ai_started'), ev('ai_done'), ev('released')])
 const s4 = p4.steps.map((s) => s.state)
 check('released: every step done (or not run), none current', s4.every((s) => s === 'done' || s === 'skipped'), s4.join(','))
+
+// Round 11 #4: simple progress steps from the real status (no fake percentage); manual text only on manual review.
+{
+  const cur = (p: ReturnType<typeof simpleProgress>) => p.steps.filter((x) => x.state === 'current' || x.state === 'stopped').map((x) => x.key).join()
+  const a = simpleProgress('evaluating', [])
+  check('simple: evaluating → Checking your work is current', cur(a) === 'checking' && a.steps[0].state === 'done' && !a.manual, cur(a))
+  const b = simpleProgress('ai_draft_ready', [])
+  check('simple: AI draft ready → Waiting for faculty review, no "AI draft" wording', cur(b) === 'review' && /checked\. Your faculty will review it before publishing/.test(b.line) && !/AI draft/.test(JSON.stringify(b)), b.line)
+  const c = simpleProgress('reviewed', [], '2026-12-24T12:30:00Z')
+  check('simple: scheduled → Results scheduled step with the IST date', cur(c) === 'scheduled' && /Results scheduled · opens 24 Dec, 18:00 IST/.test(c.steps.find((x) => x.key === 'scheduled')!.label) && c.steps.find((x) => x.key === 'review')!.state === 'done', JSON.stringify(c.steps))
+  const d = simpleProgress('released', [])
+  check('simple: released → every step done, no scheduled step', d.steps.every((x) => x.state === 'done') && !d.steps.some((x) => x.key === 'scheduled'))
+  const e = simpleProgress('needs_manual_review', [])
+  check('simple: manual review (server) → "mark it by hand"', e.manual && /by hand/.test(e.line) && cur(e) === 'checking,review', cur(e))
+  const f = simpleProgress('ready_for_evaluation', [{ stage: 'eval_paused', message: 'Evaluation paused: daily AI budget reached' }])
+  check('simple: paused (retryable) → actual status, never "by hand"', f.paused && !/by hand/.test(JSON.stringify(f)) && /resumes automatically/.test(f.line), f.line)
+  const g = simpleProgress('processing', [])
+  check('simple: still checking → no manual-marking text', !/by hand/.test(JSON.stringify(g)))
+}
 
 process.exit(failures ? 1 : 0)

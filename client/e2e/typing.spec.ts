@@ -106,7 +106,7 @@ test('Concern box: 300 characters, exact (not sent)', async ({ page }) => {
   let opened = false
   for (const href of hrefs) {
     await page.goto(href)
-    const raise = page.getByRole('button', { name: /^Raise (concern|an overall concern)/ }).first()
+    const raise = page.getByRole('button', { name: /^Ask for (review|a review of the overall result)/ }).first()
     if (await raise.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) {
       await raise.click()
       opened = true

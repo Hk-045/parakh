@@ -12,7 +12,8 @@
     "test:headline": "node src/lib/sentence.test.ts",
     "test:e2e": "playwright test",
     "test:pipeline": "tsx src/lib/pipeline.test.ts",
-    "test:leak": "tsx src/lib/leak.test.ts"
+    "test:leak": "tsx src/lib/leak.test.ts",
+    "test:lost": "tsx src/lib/lostMarks.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",

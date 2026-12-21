@@ -14,6 +14,11 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { evidenceLabel, fmt, type Evidence } from './SubmissionPanel'
 import { formatIstDate } from '@/lib/deadline'
+import { finalTotal } from '@/lib/score'
+import { clampMarks } from './review/MarkingPanel'
+
+/** Evidence the review workspace can open (a place in the work); anything else stays plain text. */
+const canOpen = (e: Evidence) => !!(e.file || e.question || e.sheet || e.page || e.sample)
 
 interface ListItem {
   id: string
@@ -168,6 +173,12 @@ function Detail({ id }: { id: string }) {
   const shown = c.criterion_id ? c.criteria.filter((x) => x.criterion_id === c.criterion_id) : c.criteria
   const target = c.criteria.find((x) => x.criterion_id === criterion)
   const resolved = c.status === 'resolved'
+  // Round 12B #16: the new total, live, with the late penalty (the server's own formula).
+  const typed = marks.trim() === '' ? NaN : Number(marks)
+  const proposed = action === 'change' && target && !Number.isNaN(typed) ? clampMarks(typed, target.max_marks) : null
+  const now = finalTotal(c.criteria.map((x) => x.marks), c.penalty_pct)
+  const next = proposed === null ? null : finalTotal(c.criteria.map((x) => (x.criterion_id === target!.criterion_id ? proposed : x.marks)), c.penalty_pct)
+  const evidenceLink = (e: Evidence) => `/faculty/review/${c.assignment_id}?s=${c.submission_id}&ev=${encodeURIComponent(JSON.stringify(e))}`
 
   /** Audit P1-14: the status moves only when faculty say so (or reply). */
   async function startReview() {
@@ -297,11 +308,22 @@ function Detail({ id }: { id: string }) {
               {x.reason && <p className="text-[13px] leading-relaxed text-[#34403A]">{x.reason}</p>}
               {x.evidence.length > 0 && (
                 <div className="flex flex-wrap gap-1">
-                  {x.evidence.map((e, i) => (
-                    <span key={i} title={e.quote} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-primary">
-                      {evidenceLabel(e)}
-                    </span>
-                  ))}
+                  {x.evidence.map((e, i) =>
+                    canOpen(e) ? (
+                      <Link
+                        key={i}
+                        to={evidenceLink(e)}
+                        title={e.quote ? `Open in the work: ${e.quote}` : 'Open in the work'}
+                        className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-link underline-offset-2 hover:underline"
+                      >
+                        {evidenceLabel(e)}
+                      </Link>
+                    ) : (
+                      <span key={i} title={e.quote} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                        {evidenceLabel(e)}
+                      </span>
+                    ),
+                  )}
                 </div>
               )}
             </li>
@@ -309,7 +331,8 @@ function Detail({ id }: { id: string }) {
         </ol>
       </section>
 
-      {/* AI second opinion: on demand, advice for faculty only, never changes marks. */}
+      {/* AI second opinion: on demand, advice for faculty only, never changes marks. A resolved concern shows it only if one was asked for. */}
+      {(!resolved || c.ai_second_opinion) && (
       <section className="flex flex-col gap-2 rounded-xl border bg-card px-5 py-4" aria-label="AI second opinion">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[15px] font-semibold">AI second opinion</h3>
@@ -361,6 +384,7 @@ function Detail({ id }: { id: string }) {
           </label>
         )}
       </section>
+      )}
 
       {resolved ? (
         <section className="flex flex-col gap-1.5 rounded-xl border bg-card px-5 py-4">
@@ -409,8 +433,21 @@ function Detail({ id }: { id: string }) {
                 className="w-20 rounded-md border border-[#C9D3CB] px-2 py-1.5 text-center font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               />
               <span className="text-muted-foreground tabular-nums">/ {fmt(target.max_marks)}</span>
-              <span className="text-meta">The total and any late penalty are recomputed.</span>
             </div>
+          )}
+          {action === 'change' && target && (
+            <p className="text-[13px] tabular-nums" data-testid="concern-new-total">
+              <span className="text-muted-foreground">Total now</span> {fmt(c.total_after_penalty ?? now.after)} / {fmt(c.max_total ?? 0)}
+              {next ? (
+                <>
+                  {' '}
+                  <span className="text-muted-foreground">→ new total</span> <span className="font-semibold">{fmt(next.after)} / {fmt(c.max_total ?? 0)}</span>
+                </>
+              ) : (
+                <span className="text-muted-foreground"> · type the new marks to see the new total</span>
+              )}
+              {c.penalty_pct > 0 && <span className="text-muted-foreground"> (after the {c.penalty_pct}% late penalty)</span>}
+            </p>
           )}
           <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
             Reply to {c.student_name}

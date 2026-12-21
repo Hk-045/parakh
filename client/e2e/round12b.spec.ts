@@ -234,11 +234,73 @@ test('#2 late joiner is "Not assigned" and the counts leave them out', async ({ 
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page, fx.f1_email)
   await page.goto(`/faculty/assignments/${fx.shared}`)
-  await expect(page.getByText('2 / 9 submitted')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId('submissions-summary')).toContainText(/^2 of 9 submitted · .* · 1 not assigned$/, { timeout: 20_000 })
   const late = page.getByRole('row').filter({ hasText: fx.names.late })
   await expect(late).toContainText('Not assigned')
   await expect(late).not.toContainText('Missing')
   await expect(page.getByRole('row').filter({ hasText: fx.names.multi })).toHaveCount(1)
+})
+
+test('#10 #13 assignments list: one action per row, release goes through the confirm, filters and Clear filters', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await login(page, fx.f1_email)
+  await page.goto('/faculty/assignments')
+  const row = page.getByRole('row').filter({ hasText: fx.queue_title })
+  // Test #7 saved Chirag: ready = Bela, Eshan, Chirag (3); closer look = Aarav, Diya, Farah, Gauri (4).
+  await expect(row.getByRole('link', { name: 'Review 7' })).toBeVisible({ timeout: 20_000 })
+  const release = row.getByRole('button', { name: 'Release 3 results' })
+  await expect(release).toBeVisible()
+  // No repeated "Closed" in the deadline cell: the status column says it once.
+  await expect(row.getByRole('cell').nth(4)).not.toContainText('Closed')
+  await release.click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg.getByTestId('bulk-summary')).toHaveText('Release 3 results · Needs individual review: 4 (1 off-topic, 1 needs manual review, 2 medium confidence)')
+  await dlg.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page).toHaveURL(/\/faculty\/assignments$/) // the row click did not fire
+  await expect(row.getByRole('button', { name: 'Release 3 results' })).toBeVisible() // nothing released
+  // Before the deadline there is no release button on the row.
+  await expect(page.getByRole('row').filter({ hasText: fx.open_title }).getByRole('button', { name: /Release/ })).toHaveCount(0)
+  // Filters: the draft has "Continue editing"; a search with no match offers Clear filters.
+  await page.getByRole('button', { name: /^Drafts/ }).click()
+  await expect(page.getByRole('row').filter({ hasText: `${fx.queue_title.replace(' Review queue', '')} Draft` }).getByRole('link', { name: 'Continue editing' })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Search assignments or batches' }).fill('zz-no-such-assignment')
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(row).toBeVisible()
+})
+
+test('#11 submissions table: marks, reasons, one summary line; row click and action go to the same place', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await login(page, fx.f1_email)
+  await page.goto(`/faculty/assignments/${fx.queue}`)
+  const summary = page.getByTestId('submissions-summary')
+  await expect(summary).toContainText(/^\d+ of \d+ submitted · \d+ reviewed · \d+ released · 4 need a closer look/, { timeout: 20_000 })
+  const farah = page.getByRole('row').filter({ hasText: fx.names.farah })
+  await expect(farah.getByTestId('attention-reason')).toHaveText('The file could not be read.')
+  await expect(farah.getByRole('button', { name: 'Open review' })).toBeVisible()
+  const hari = page.getByRole('row').filter({ hasText: fx.names.hari })
+  await expect(hari).toContainText(`${fx.hari_final} / ${fx.max}`)
+  await expect(hari.getByRole('button', { name: 'View' })).toBeVisible()
+  // The row and its button open the same review.
+  await page.getByRole('row').filter({ hasText: fx.names.diya }).getByRole('cell').first().click()
+  await expect(page).toHaveURL(new RegExp(`/faculty/review/${fx.queue}\\?s=${fx.subs.diya}`))
+})
+
+test('#12 Today: next actions first, counts from the queue buckets, start with the biggest queue', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await login(page, fx.f1_email)
+  await page.goto('/faculty')
+  // Queue 7 (3 ready + 4 closer) · shared 1 ready (Aarav) · open 1 ready (Aarav) · early 1 closer (Bela, medium).
+  const start = page.getByTestId('start-reviewing')
+  await expect(start).toContainText('10 submissions across 4 assignments', { timeout: 20_000 })
+  await expect(start.getByRole('link', { name: `Start with ${fx.queue_title} · 7` })).toBeVisible()
+  await expect(page.getByText('Ready to release', { exact: true }).locator('..')).toContainText('5')
+  await expect(page.getByText('Needs a closer look', { exact: true }).locator('..')).toContainText('5')
+  // My batches once, two balanced columns, nothing from the old "Batches at a glance" duplicate.
+  await expect(page.getByText('Batches at a glance')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'My batches' })).toHaveCount(1)
+  await page.getByText('Needs a closer look', { exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/faculty/review/${fx.queue}`))
+  await expect(page.getByLabel('Status', { exact: true })).toHaveValue('closer_look')
 })
 
 test('#6 #8 bulk release: one list, counts from the server, honest wording, one request on a double click; counts refresh', async ({ page }) => {
@@ -275,4 +337,49 @@ test('admin and phones: faculty review is laptop-only, no page scrolls sideways 
     const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(over, path).toBeLessThanOrEqual(0)
   }
+})
+
+test('#16 concerns: the AI second opinion never picks "Change marks"; the new total shows live', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await login(page, fx.f1_email)
+  await page.goto(`/faculty/concerns/${fx.concern}`)
+  await page.getByRole('button', { name: 'Get AI second opinion' }).click()
+  await expect(page.getByRole('region', { name: 'AI second opinion' }).getByRole('button', { name: 'Ask again' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('radio', { name: 'Reply and keep marks' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('spinbutton', { name: /New marks for/ })).toHaveCount(0)
+  await page.getByRole('radio', { name: 'Change marks' }).click()
+  const c = fx.concern_criterion
+  await page.getByRole('spinbutton', { name: `New marks for ${c.name}` }).fill(String(c.max))
+  const expected = Math.round((fx.multi_total - c.marks + c.max) * 100) / 100
+  await expect(page.getByTestId('concern-new-total')).toContainText(`new total ${expected} / ${fx.max}`)
+})
+
+test('#9 a released student sees resubmission closed, with Ask for review', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await login(page, fx.emails.hari)
+  await page.goto(`/student/assignments/${fx.queue}`)
+  const closed = page.getByTestId('resubmit-closed')
+  await expect(closed).toContainText("Your result has been released, so resubmission is closed. Think something's wrong?", { timeout: 20_000 })
+  await expect(closed.getByRole('link', { name: 'Ask for review' })).toHaveAttribute('href', `/student/submissions/${fx.subs.hari}`)
+  await expect(page.getByRole('button', { name: /Submit/ })).toHaveCount(0)
+})
+
+test('#15 rubric total: fixing it clears the warning at once; no stale "add up to" from an older save', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await login(page, fx.f1_email)
+  await page.goto(`/faculty/assignments/${fx.draft}`)
+  const skill = page.getByRole('spinbutton', { name: 'Skill 1 marks' }).or(page.getByRole('textbox', { name: 'Skill 1 marks' }))
+  await expect(skill).toBeVisible({ timeout: 20_000 })
+  const over = fx.draft_total + 3
+  await skill.fill(String(fx.draft_skill1 + 3))
+  await expect(page.getByText(`Rubric adds up to ${over}, not ${fx.draft_total}.`)).toBeVisible()
+  await expect(page.getByText('Draft saved', { exact: true })).toBeVisible({ timeout: 20_000 })
+  await skill.fill(String(fx.draft_skill1))
+  await expect(page.getByText(`Rubric adds up to ${fx.draft_total}.`, { exact: false })).toBeVisible()
+  await expect(page.getByText(new RegExp(`add(s)? up to ${over}`))).toHaveCount(0)
+  await expect(page.getByText('Draft saved', { exact: true })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText(new RegExp(`add(s)? up to ${over}`))).toHaveCount(0)
+  // The answer key folds by default with a summary line.
+  await expect(page.getByTestId('answer-key')).toContainText('Answer key & marking guide')
+  await expect(page.getByTestId('answer-key')).toContainText('students never see this')
 })

@@ -41,6 +41,8 @@ interface QueueItem {
   release_at?: string | null
   manual_review_reason?: string | null
   confidence_reasons?: string[]
+  /** Round 12B #9: an earlier submission of this student was already reviewed; that review isn't applied to this one. */
+  resubmitted_after_review?: boolean
   /** Round 12B #3, from the server's bulk-release rule: exactly what a bulk release would send, or waiting for a person */
   bucket: 'ready' | 'closer_look' | null
   rank: number
@@ -108,7 +110,11 @@ const sentence = (t: string) => (/[.!?]$/.test(t) ? t : `${t}.`)
 export default function ReviewWorkspace() {
   const { assignmentId = '' } = useParams()
   const [params, setParams] = useSearchParams()
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('todo')
+  // Round 12B #12: Today links straight to a bucket (?f=ready / ?f=closer_look); read once, on load.
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() => {
+    const f = params.get('f')
+    return f === 'ready' || f === 'closer_look' ? f : 'todo'
+  })
   const [confFilter, setConfFilter] = useState<ConfFilter>('all')
   const [help, setHelp] = useState(false)
   const queue = useQuery({ queryKey: ['review', 'queue', assignmentId], queryFn: () => api<Queue>(`/faculty/review/assignments/${assignmentId}/queue`) })
@@ -127,6 +133,18 @@ export default function ReviewWorkspace() {
   // opens with a filter that shows it. Once, on load; filter changes after that are the faculty's.
   const deepLinkDone = useRef(false)
   const requested = params.get('s')
+  // Round 12B #16: a concern's evidence link (?ev=…) opens that place in the work, once, for the submission it names.
+  const [deepEvidence] = useState<{ id: string; e: Evidence } | null>(() => {
+    const s = params.get('s')
+    const raw = params.get('ev')
+    if (!s || !raw) return null
+    try {
+      const e = JSON.parse(raw)
+      return e && typeof e === 'object' ? { id: s, e: e as Evidence } : null
+    } catch {
+      return null
+    }
+  })
   /**
    * Round 12B #1 (P0): the submission on screen is always one the filtered queue shows. The one asked for (URL ?s=)
    * if it is visible, else the first visible one; none when the filters match nothing. Header, work, marks, the
@@ -142,6 +160,8 @@ export default function ReviewWorkspace() {
     if (!deepLinkDone.current) {
       deepLinkDone.current = true
       const it = requested ? queue.data.items.find((r) => r.id === requested) : undefined
+      // Round 12B #18: a link (a notification, an old tab) to a submission this queue no longer has.
+      if (requested && !it) toast.info("That submission isn't in this queue any more (the student may have submitted again). Showing what's waiting instead.")
       if (it && !matchesFilter(it, statusFilter, confFilter)) {
         setStatusFilter(isDone(it) ? 'reviewed' : 'all')
         return // the URL is synced on the next render, with the filter that shows it
@@ -305,6 +325,7 @@ export default function ReviewWorkspace() {
               <SubmissionReview
                 key={selected}
                 id={selected}
+                initialEvidence={deepEvidence?.id === selected ? deepEvidence.e : undefined}
                 isCurrent={isCurrent}
                 onDirty={reportDirty}
                 onPrev={() => go(-1)}
@@ -340,9 +361,9 @@ export default function ReviewWorkspace() {
 
 /** Round 12B #12: "3 more in other assignments" (Today's count, minus this assignment). */
 function useOtherWaiting(assignmentId: string): string | null {
-  const list = useQuery({ queryKey: ['faculty', 'assignments'], queryFn: () => api<{ id: string; status: string; to_review?: number }[]>('/faculty/assignments') })
-  const others = (list.data ?? []).filter((x) => x.id !== assignmentId && x.status === 'published' && (x.to_review ?? 0) > 0)
-  const n = others.reduce((s, x) => s + (x.to_review ?? 0), 0)
+  const list = useQuery({ queryKey: ['faculty', 'assignments'], queryFn: () => api<{ id: string; status: string; waiting?: number }[]>('/faculty/assignments') })
+  const others = (list.data ?? []).filter((x) => x.id !== assignmentId && x.status === 'published' && (x.waiting ?? 0) > 0)
+  const n = others.reduce((s, x) => s + (x.waiting ?? 0), 0)
   if (!n) return null
   return `${n} more in ${others.length === 1 ? 'another assignment' : `${others.length} other assignments`}`
 }
@@ -440,6 +461,7 @@ function QueuePanel({
                 <span className="flex flex-wrap gap-1">
                   <StatusBadge label={b.label} tone={b.tone} />
                   {r.is_late && <StatusBadge status="late" />}
+                  {r.resubmitted_after_review && <StatusBadge label="Resubmitted after your review" tone="neutral" />}
                 </span>
                 {r.injection ? (
                   <span className="line-clamp-2 text-[12px] text-muted-foreground" title={why ? `Needs your review: ${sentence(why)}` : undefined}>
@@ -463,6 +485,7 @@ type ReviewResponse = ReviewData & { viewer: Viewer }
 
 function SubmissionReview({
   id,
+  initialEvidence,
   isCurrent,
   onDirty,
   onPrev,
@@ -470,6 +493,8 @@ function SubmissionReview({
   onSaved,
 }: {
   id: string
+  /** Round 12B #16: open this place in the work once the submission has loaded (a concern's evidence link) */
+  initialEvidence?: Evidence
   /** Round 12B #1: false once the queue has moved on to another submission (this panel is on its way out) */
   isCurrent: (id: string) => boolean
   /** Unsaved edits on this panel, for the filter guard */
@@ -791,6 +816,13 @@ function SubmissionReview({
   }, [save, release])
 
   const openEvidence = (e: Evidence) => setFocus({ ...e, n: ++nonce.current })
+  const deepDone = useRef(false)
+  const loaded = !!marking && review.isFetchedAfterMount
+  useEffect(() => {
+    if (!loaded || !initialEvidence || deepDone.current) return
+    deepDone.current = true
+    setFocus({ ...initialEvidence, n: ++nonce.current })
+  }, [loaded, initialEvidence])
 
   if (review.isPending || !marking || !review.isFetchedAfterMount) {
     if (review.isError)
@@ -903,6 +935,8 @@ function SubmissionReview({
             <span>
               {releaseMeans(data?.submission.concern_window_days)} {AFTER_RELEASE}
             </span>
+            {/* Round 12B #9: a released result closes resubmission. */}
+            <span className="font-medium text-foreground">{data?.submission.student_name ?? 'The student'} can no longer resubmit after this.</span>
           </span>
         }
         confirmLabel="Release now"

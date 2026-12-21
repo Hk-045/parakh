@@ -14,6 +14,7 @@
 //              farah  needs manual review      → needs a closer look
 //              gauri  off-topic                → needs a closer look
 //              hari   released, late (10%), faculty changed one mark → done
+//              multi  released, on time, one open concern (concerns page)
 //   shared   closed assignment in A and B (deadline 5 days ago): aarav submitted, multi submitted once (in B),
 //            the late joiner is "Not assigned", bela is missing
 //   open     open assignment in A (deadline in 5 days): the late joiner is eligible; aarav submitted (resubmission tests)
@@ -201,6 +202,22 @@ export async function create(run: string) {
     out.hari_final = final.total_after_penalty;
     out.hari_ai = Math.round((ai.total - Math.round(ai.total * 10) / 100) * 100) / 100;
   }
+  // Multi: released, on time, with an open concern on the first skill (concerns page checks).
+  subs.multi = await submission(Q.id, students.multi, out.batchA, 'released', { hoursAgo: 46 });
+  {
+    const ai = aiResult(Q.rubric, { confidence: 'high', off: 2 });
+    const criteria = ai.criteria.map((c) => ({ ...c, ai_marks: c.marks, edited: false, faculty_note: '' }));
+    const final = { source: 'ai_draft', criteria, total: ai.total, max_total: max, penalty_pct: 0, penalty_applied: 0, total_after_penalty: ai.total, note_to_student: '', strengths: ai.strengths, improvements: ai.improvements, feedback_edited: false };
+    await evaluation(subs.multi, ai, { final, reviewedBy: out.f1, releasedBy: out.f1, totalFinal: ai.total });
+    const ev = await one(`select id from public.evaluations where submission_id = $1`, [subs.multi]);
+    out.concern = (
+      await one(`insert into public.concerns (evaluation_id, student_id, criterion_id, criterion_name, message) values ($1, $2, $3, $4, $5) returning id`, [
+        ev.id, students.multi, Q.rubric[0].id, Q.rubric[0].name, 'I think Q2 is right: the extra row is a tie, so it should count.',
+      ])
+    ).id;
+    out.multi_total = ai.total;
+    out.concern_criterion = { id: Q.rubric[0].id, name: Q.rubric[0].name, marks: criteria[0].marks, max: Q.rubric[0].max_marks };
+  }
   out.subs = subs;
 
   // ---- Eligibility (closed 5 days ago, in A and B)
@@ -220,6 +237,20 @@ export async function create(run: string) {
   out.open_aarav = await submission(O.id, students.aarav, out.batchA, 'ai_draft_ready', { hoursAgo: 5 });
   await evaluation(out.open_aarav, aiResult(O.rubric, { confidence: 'high' }));
   out.open_expect = { eligible: 10, submitted: 1 };
+
+  // ---- A draft for the editor (rubric total checks): a template draft, never published.
+  {
+    const t = findTemplate('sql-joins-groupby')!;
+    const d = await one(
+      `insert into public.assignments (created_by, title, problem_statement, domain, submission_type, source, draft, total_marks, status, late_policy,
+          late_penalty_pct_per_day, concern_window_days, type_config, sql_schema, sql_seed, is_demo, is_test)
+       values ($1, $2, $3, 'DA', 'sql', 'template', $4, $5, 'draft', 'allow', 10, 7, '{}', $6, $7, true, true) returning id`,
+      [out.f1, `${P} Draft`, t.draft.problem_statement, { ...t.draft, title: `${P} Draft` }, t.draft.total_marks, t.draft.sql_schema ?? '', t.draft.sql_seed ?? ''],
+    );
+    out.draft = d.id;
+    out.draft_total = t.draft.total_marks;
+    out.draft_skill1 = t.draft.rubric[0].max_marks;
+  }
 
   // ---- Preview redaction before the deadline: a secret expected value in the SQL checks.
   const E = await assignment(`${P} Early preview`, out.f1, [out.batchA], 3);

@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, Loader2, Lock, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight, Loader2, Lock, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { DOMAINS, type Domain } from '@/lib/types'
 import { TYPE_LABEL, hasOuterOrderBy, type DraftDoc, type Question, type ValueCheck, type QuestionCheckState } from '@/lib/assignments'
 import StatusBadge from '@/components/StatusBadge'
@@ -20,6 +20,64 @@ const NOTES_LABEL: Record<DraftDoc['submission_type'], string> = {
   github: 'Required features',
   dashboard: 'Required visuals and KPIs',
   code: 'Required behaviour and sample inputs',
+}
+
+/** Lines in the notes that warn about the document itself ("Document states 200 marks but only 9 questions (180)"). */
+const WARNING_LINE = /\b(warning|inconsisten|mismatch|but only|does not match|doesn't match|do not match|don't match|unclear|ambiguous|check this)\b/i
+
+/**
+ * Round 12B #14: the grader notes as "Answer key & marking guide", folded by default with a one-line summary. Any
+ * warning line in them stays visible while folded. The content and how it is made are unchanged.
+ */
+function AnswerKey({ notes, questions, readOnly, onChange }: { notes: string; questions: number; readOnly?: boolean; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const warnings = notes
+    .split(/\n+/)
+    .map((l) => l.replace(/^[\s*•-]+/, '').trim())
+    .filter((l) => l && WARNING_LINE.test(l))
+  const summary = notes.trim()
+    ? `Answer key ready for ${questions} ${questions === 1 ? 'question' : 'questions'}`
+    : 'No answer key yet: the AI marks from the rubric alone'
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-dashed bg-muted/40 p-3" data-testid="answer-key">
+      <button type="button" aria-expanded={open} aria-controls="d-grader-body" onClick={() => setOpen(!open)} className="flex items-start gap-1.5 text-left">
+        <ChevronRight className={`mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-90' : ''}`} aria-hidden />
+        <span className="flex min-w-0 flex-col">
+          <span className="flex flex-wrap items-center gap-x-1.5 text-sm font-medium">
+            <Lock className="size-3.5 text-muted-foreground" aria-hidden />
+            Answer key &amp; marking guide
+            <span className="font-normal text-muted-foreground">· students never see this</span>
+          </span>
+          {!open && <span className="text-meta">{summary}</span>}
+        </span>
+      </button>
+      {warnings.length > 0 && (
+        <ul className="flex flex-col gap-1 rounded-md bg-status-warning-bg px-2.5 py-1.5 text-[13px] text-status-warning-fg" data-testid="answer-key-warnings">
+          {warnings.map((w) => (
+            <li key={w} className="flex items-start gap-1.5">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <span>{w}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && (
+        <div id="d-grader-body">
+          <Label htmlFor="d-grader" className="sr-only">
+            Answer key and marking guide
+          </Label>
+          <Textarea
+            id="d-grader"
+            rows={6}
+            value={notes}
+            readOnly={readOnly}
+            placeholder="Expected approach, edge cases in the data, common mistakes. The AI uses these when it marks."
+            onChange={(e) => onChange(e.target.value)}
+          />
+        </div>
+      )}
+    </div>
+  )
 }
 
 function Block({ title, tag, hint, action, field, children }: { title: string; tag?: ReactNode; hint?: string; action?: ReactNode; field?: string; children: ReactNode }) {
@@ -118,20 +176,7 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
             <Label htmlFor="d-notes">{NOTES_LABEL[doc.submission_type]}</Label>
             <Textarea id="d-notes" rows={3} value={doc.type_notes} onChange={(e) => onChange({ type_notes: e.target.value })} />
           </div>
-          <div className="space-y-1.5 rounded-lg border border-dashed bg-muted/40 p-3">
-            <Label htmlFor="d-grader" className="flex items-center gap-1.5">
-              <Lock className="size-3.5 text-muted-foreground" aria-hidden />
-              Grader notes
-              <span className="font-normal text-muted-foreground">· Students never see this</span>
-            </Label>
-            <Textarea
-              id="d-grader"
-              rows={3}
-              value={doc.grader_notes ?? ''}
-              placeholder="Expected approach, edge cases in the data, common mistakes. The AI uses these when it marks."
-              onChange={(e) => onChange({ grader_notes: e.target.value })}
-            />
-          </div>
+          <AnswerKey notes={doc.grader_notes ?? ''} questions={doc.questions.length} readOnly={readOnly} onChange={(v) => onChange({ grader_notes: v })} />
         </div>
 
         <Block

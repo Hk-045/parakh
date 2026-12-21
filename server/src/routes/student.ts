@@ -90,6 +90,9 @@ const eligibleSql = (S: string, C: string) => `(exists (select 1 from public.ass
    or exists (select 1 from public.submissions es where es.assignment_id = a.id and es.student_id = ${S}
         and exists (select 1 from public.assignment_cohorts ac2 where ac2.assignment_id = a.id and ac2.cohort_id = any(${C}))))`;
 
+/** Round 12B #9: once my result is released, this assignment takes no more submissions from me (enforced here). */
+export const RESUBMIT_CLOSED = "Your result has been released, so resubmission is closed. Think something's wrong? Ask for review.";
+
 const isClosed = (a: Pick<StudentAssignment, 'late_policy' | 'deadline'>, now = new Date()) =>
   a.late_policy === 'hard' && now.getTime() > new Date(a.deadline).getTime();
 
@@ -391,6 +394,12 @@ studentRouter.post('/student/assignments/:id/submissions', async (req, res) => {
   if (isClosed(a, now) && !requested) {
     throw new HttpError(403, "The deadline has passed, and this assignment doesn't accept late work.");
   }
+  // Checked again inside the transaction (with a row lock), so a release at the same moment can't slip between.
+  const released = await pool.query(
+    `select 1 from public.submissions where assignment_id = $1 and student_id = $2 and is_latest and status = 'released'`,
+    [a.id, req.user!.id],
+  );
+  if (released.rowCount) throw new HttpError(409, RESUBMIT_CLOSED);
   const { outcome, input } = await checkRequest(req, res, a);
   if (!outcome.ok) {
     return res.status(422).json({ error: outcome.checks.find((c) => c.level === 'error')!.text, checks: outcome.checks });
@@ -420,6 +429,11 @@ studentRouter.post('/student/assignments/:id/submissions', async (req, res) => {
   const db = await pool.connect();
   try {
     await db.query('begin');
+    const prev = await db.query(
+      `select status from public.submissions where assignment_id = $1 and student_id = $2 and is_latest for update`,
+      [a.id, student],
+    );
+    if (prev.rows[0]?.status === 'released') throw new HttpError(409, RESUBMIT_CLOSED);
     await db.query(`update public.submissions set is_latest = false where assignment_id = $1 and student_id = $2 and is_latest`, [a.id, student]);
     let row;
     for (let attempt = 0; ; attempt++) {

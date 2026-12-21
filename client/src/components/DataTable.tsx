@@ -34,6 +34,9 @@ interface Props<T> {
   /** Link or button on the right of the title, e.g. "View all" */
   headerAction?: ReactNode
   className?: string
+  /** Optional: rows are already narrowed by the caller's own filters; with onClearFilters, "no matches" offers to clear them */
+  filtersActive?: boolean
+  onClearFilters?: () => void
 }
 
 /** Dense, clean table with sorting, text filter and row click (CLAUDE.md §17). */
@@ -50,6 +53,8 @@ export default function DataTable<T>({
   title,
   headerAction,
   className,
+  filtersActive,
+  onClearFilters,
 }: Props<T>) {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState(initialSort ?? null)
@@ -178,6 +183,21 @@ export default function DataTable<T>({
               <tr>
                 <td colSpan={columns.length} className="text-meta px-3 py-8 text-center">
                   {query ? `No matches for "${query}".` : 'Nothing matches these filters.'}
+                  {onClearFilters && (query || filtersActive) && (
+                    <>
+                      {' '}
+                      <button
+                        type="button"
+                        className="font-semibold text-link underline-offset-2 hover:underline"
+                        onClick={() => {
+                          setQuery('')
+                          onClearFilters()
+                        }}
+                      >
+                        Clear filters
+                      </button>
+                    </>
+                  )}
                 </td>
               </tr>
             )}

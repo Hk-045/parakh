@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import ManualReviewTools, { OriginalWorkLinks } from './ManualReviewTools'
 import { FLAG_LABEL, evidenceLabel, flagReason, fmt, needsReviewReason, type Detail, type Evidence } from '../SubmissionPanel'
 import { formatIst, istTime, sameIstDay } from '@/lib/deadline'
+import { finalTotal } from '@/lib/score'
 import type { StudentResult } from '@/lib/student'
 import ResultView from '@/pages/student/ResultView'
 import { AFTER_RELEASE, releaseMeans } from '@/lib/releasePolicy'
@@ -103,6 +104,18 @@ export interface ReviewData {
   /** An AI draft or a saved review exists, so it can be released as it is */
   releasable: boolean
   draft: { draft: { criteria: { criterion_id: string; marks: number | null; note: string }[]; note_to_student: string; strengths?: string[]; improvements?: string[] }; base_version: number; updated_at: string } | null
+  /** Round 12B #9: the student resubmitted after this review; it is shown for reference and never applied here. */
+  earlier_review?: EarlierReview | null
+}
+export interface EarlierReview {
+  submission_id: string
+  submitted_at: string
+  reviewed_at: string
+  reviewed_by_name: string | null
+  total: number | null
+  max_total: number | null
+  criteria: { criterion_id: string; marks: number | null; max_marks: number }[]
+  note_to_student: string | null
 }
 
 /** What the faculty member is editing: marks as typed (string), a note per criterion, and the note to the student. */
@@ -153,17 +166,14 @@ export const clampMarks = (v: number, max: number) => Math.min(Math.max(Math.rou
 const parse = (s: string) => (s.trim() === '' ? null : Number(s))
 
 export function totals(d: ReviewData, m: Marking) {
-  let total = 0
+  const given: number[] = []
   let missing = 0
   for (const r of d.rubric) {
     const v = parse(m.marks[r.id] ?? '')
     if (v === null || Number.isNaN(v)) missing++
-    else total += clampMarks(v, r.max_marks)
+    else given.push(clampMarks(v, r.max_marks))
   }
-  total = Math.round(total * 100) / 100
-  const pct = d.submission.is_late ? d.submission.late_penalty_pct : 0
-  const penalty = Math.round(total * pct) / 100
-  return { total, missing, pct, penalty, after: Math.round((total - penalty) * 100) / 100 }
+  return { ...finalTotal(given, d.submission.is_late ? d.submission.late_penalty_pct : 0), missing }
 }
 
 export default function MarkingPanel({
@@ -293,6 +303,7 @@ export default function MarkingPanel({
       )}
       {/* What code checked, as a fact of its own: "4 of 5 answers correct" is not the AI's confidence. */}
       {codeFact(detail) && <p className="text-meta tabular-nums">{codeFact(detail)}</p>}
+      {data.earlier_review && <EarlierReviewNote r={data.earlier_review} rubric={data.rubric} />}
       {t.pct > 0 && !released && (
         <p className="rounded-lg bg-status-warning-bg px-3 py-2 text-[13px] text-status-warning-fg tabular-nums">
           Late: {fmt(t.total)} minus {fmt(t.penalty)} late penalty ({t.pct}%) = {fmt(t.after)}. Computed by code; the student sees it with the result.
@@ -817,6 +828,36 @@ function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking 
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+/** Round 12B #9: the earlier review, for reference only (the marks above are this submission's own). */
+function EarlierReviewNote({ r, rubric }: { r: EarlierReview; rubric: RubricRow[] }) {
+  const name = (id: string) => rubric.find((c) => c.id === id)?.name ?? 'Skill'
+  return (
+    <details className="rounded-lg border bg-background px-3 py-2 text-[13px]" data-testid="earlier-review">
+      <summary className="cursor-pointer font-medium">
+        <StatusBadge label="Resubmitted after your review" tone="neutral" className="mr-1.5 align-middle" />
+        Earlier review{r.total !== null && r.max_total ? <span className="tabular-nums">: {fmt(r.total)} / {fmt(r.max_total)}</span> : null}
+      </summary>
+      <div className="mt-2 flex flex-col gap-1.5">
+        <p className="text-muted-foreground">
+          {r.reviewed_by_name ? `${r.reviewed_by_name} reviewed` : 'Reviewed'} the submission from {formatIst(r.submitted_at)} on {formatIst(r.reviewed_at)}. The student
+          has submitted again since, so that review isn't applied here. Mark this submission on its own.
+        </p>
+        {r.criteria.length > 0 && (
+          <ul className="flex flex-col gap-0.5">
+            {r.criteria.map((c) => (
+              <li key={c.criterion_id} className="flex justify-between gap-3">
+                <span className="min-w-0">{name(c.criterion_id)}</span>
+                <span className="shrink-0 tabular-nums">{c.marks === null ? '–' : `${fmt(c.marks)} / ${fmt(c.max_marks)}`}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {r.note_to_student && <p className="text-muted-foreground">Note to student: {r.note_to_student}</p>}
+      </div>
+    </details>
   )
 }
 

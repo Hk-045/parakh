@@ -107,7 +107,7 @@ export default function PersonaSwitcher() {
           ) : list.isError ? (
             <div className="text-meta px-3 py-3">
               Couldn't load accounts.{' '}
-              <button type="button" className="text-accent hover:underline" onClick={() => list.refetch()}>
+              <button type="button" className="font-medium text-link underline-offset-2 hover:underline" onClick={() => list.refetch()}>
                 Try again
               </button>
             </div>

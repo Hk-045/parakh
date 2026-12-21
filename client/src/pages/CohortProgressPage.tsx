@@ -86,7 +86,7 @@ export default function CohortProgressPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b text-left text-meta">
-                      <th className="sticky left-0 bg-card px-4 py-2 font-medium">Student</th>
+                      <th className="sticky left-0 z-[1] border-r bg-card px-4 py-2 font-medium">Student</th>
                       <th className="px-3 py-2 text-right font-medium">Average</th>
                       {p!.assignments.map((a) => (
                         <th key={a.id} className="w-[160px] min-w-[140px] px-3 py-2 align-bottom font-medium">
@@ -107,7 +107,7 @@ export default function CohortProgressPage() {
                   <tbody>
                     {students.map((s) => (
                       <tr key={s.id} id={`student-${s.id}`} className={cn('border-b last:border-b-0', s.id === focus && 'bg-status-warning-bg/40')}>
-                        <th scope="row" className={cn('sticky left-0 px-4', s.id === focus ? 'bg-status-warning-bg' : 'bg-card', 'py-2 text-left font-medium whitespace-nowrap')}>
+                        <th scope="row" className={cn('sticky left-0 z-[1] border-r px-4', s.id === focus ? 'bg-status-warning-bg' : 'bg-card', 'py-2 text-left font-medium whitespace-nowrap')}>
                           <span className="flex items-center gap-2">
                             {s.name}
                             {s.at_risk.length > 0 && (
@@ -136,7 +136,8 @@ export default function CohortProgressPage() {
             )}
           </section>
           <p className="inline-flex items-center gap-1.5 text-meta">
-            <Info className="size-3.5" /> Scores show after release. Missing means the deadline passed with no submission.
+            <Info className="size-3.5 shrink-0" /> Scores show after release. Missing: the deadline passed with no submission. Not submitted yet: still open. Not
+            assigned: wasn't in this batch for that assignment. Scheduled: reviewed, released at a set time. Late is shown next to the status.
           </p>
         </div>
       )}
@@ -144,8 +145,16 @@ export default function CohortProgressPage() {
   )
 }
 
+/** Round 12B #17: every empty-looking cell says what it is (no bare "–" with two meanings). */
+const NOT_ASSIGNED_TIP = "Wasn't in this batch for this assignment (for example, joined after the deadline). Not counted as missing."
 function Cell({ c, max }: { c: Progress['students'][number]['cells'][string] | undefined; max: number }) {
-  if (!c || c.state === 'open') return <span className="text-muted-foreground">–</span>
+  if (!c)
+    return (
+      <span className="text-[12px] text-muted-foreground" title={NOT_ASSIGNED_TIP}>
+        Not assigned
+      </span>
+    )
+  if (c.state === 'open') return <span className="text-[12px] text-muted-foreground">Not submitted yet</span>
   if (c.state === 'released' && c.score !== null)
     return (
       <span className="flex flex-wrap items-center gap-1">
@@ -155,7 +164,7 @@ function Cell({ c, max }: { c: Progress['students'][number]['cells'][string] | u
         {c.late && <StatusBadge status="late" className="h-5 text-[11px]" />}
       </span>
     )
-  const label = { released: 'Released', in_review: 'In review', submitted: 'Submitted', missing: 'Missing' }[c.state]
+  const label = { released: 'Released', scheduled: 'Scheduled', in_review: 'In review', submitted: 'Submitted', missing: 'Missing' }[c.state]
   return (
     <span className="flex flex-wrap gap-1">
       <StatusBadge status={c.state} label={label} className="h-5 text-[11px]" />

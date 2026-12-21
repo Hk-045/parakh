@@ -135,7 +135,9 @@ export default function AssignmentEditorPage() {
           method: 'PUT',
           body: JSON.stringify(docRef.current),
         })
-        setProblems(r.problems)
+        // Round 12B #15: an answer for a draft that has changed since it was sent is stale: the next save brings
+        // the problems for what is on screen now.
+        if (!dirtyRef.current) setProblems(r.problems)
         setSave(dirtyRef.current ? 'dirty' : 'saved')
       } catch (e) {
         dirtyRef.current = true
@@ -409,7 +411,9 @@ export default function AssignmentEditorPage() {
   const totalOk = total === doc.total_marks
   const checks = questionChecks(doc, sqlCheck)
   const firstError = checks.findIndex((c) => c.status === 'error')
-  const blocking = problems.filter((p) => !p.startsWith(NO_DATASET) && !p.startsWith(HINT_PREFIX))
+  // The rubric total is checked here from the current values (totalOk); the server's own "add up to" line can be
+  // from an older save, so it never blocks or shows next to a tick. Publish still runs the server's full check.
+  const blocking = problems.filter((p) => !p.startsWith(NO_DATASET) && !p.startsWith(HINT_PREFIX) && !ADDS_UP.test(p))
   const blockedReason = !totalOk
     ? 'Rubric marks must add up to the total.'
     : firstError !== -1
@@ -649,6 +653,9 @@ function SourceFileLink({ assignmentId, file }: { assignmentId: string; file: No
   )
 }
 
+/** The server's rubric-total problem ("Rubric marks add up to 23, but the total is 20."): checked live on the client. */
+const ADDS_UP = /add up to/
+
 function ChecksPanel({
   doc,
   total,
@@ -674,7 +681,7 @@ function ChecksPanel({
   const totalOk = total === doc.total_marks
   const sql = doc.submission_type === 'sql'
   // Round 8: a tick only when publish would accept it (the server's limits and rules included).
-  const rubricBad = problems.some((p) => /^(Rubric\b|Criterion \d|Skill \d|Rubric row \d)/.test(p))
+  const rubricBad = problems.some((p) => /^(Rubric\b|Criterion \d|Skill \d|Rubric row \d)/.test(p) && !ADDS_UP.test(p))
   const questionsBad = problems.some((p) => /^(Questions:|Q\d+\b)/.test(p) && !p.startsWith(LEAK_PREFIX))
   const items: { ok: boolean; text: string }[] = [
     {

@@ -14,6 +14,7 @@ import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { getVisibleCohortIds } from '../middleware/roles.js';
 import { isEligible, perAssignment, uniquePairs } from '../lib/metrics.js';
 import { workPairs } from '../lib/reports.js';
+import { queueBucket } from './review.js';
 import { DOMAINS, SUBMISSION_TYPES, answerLeaks, draftDocSchema, draftProblems, rubricTotal, schemaProblems, sqlCheckRows, type DraftDoc } from '../assignments/draft.js';
 import { TEMPLATES, findTemplate } from '../assignments/templates.js';
 import { convertDocument, generateDraft } from '../assignments/generate.js';
@@ -251,7 +252,7 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
   const { rows } = await pool.query(
     `select a.id, a.title, a.domain, a.submission_type, a.status, a.deadline, a.published_at, a.updated_at,
             a.total_marks::float as total_marks, a.late_policy, a.late_penalty_pct_per_day::float as late_penalty_pct_per_day,
-            (a.created_by = $1) as mine,
+            a.concern_window_days, (a.created_by = $1) as mine,
             coalesce((select json_agg(json_build_object('id', c.id, 'name', c.name) order by c.name)
                         from public.assignment_cohorts ac join public.cohorts c on c.id = ac.cohort_id
                        where ac.assignment_id = a.id), '[]') as cohorts,
@@ -290,6 +291,9 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
   // rule (lib/metrics isEligible, uniquePairs) as the admin reports and batch progress. A student who joined after
   // the deadline is not expected; a submission from another faculty's batch is not counted here.
   const counts = new Map(perAssignment(await workPairs(cohortIds), new Date()).map((c) => [c.assignment_id, c]));
+  // Round 12B #3/#12: the review queue's two buckets per assignment, from the same rule (queueBucket = bulk release
+  // eligibility), so Today, this list and the queue always show the same numbers. waiting = ready + closer_look.
+  const buckets = await bucketCounts(rows.filter((r) => r.status === 'published').map((r) => r.id), cohortIds);
   for (const r of rows) {
     if (r.status !== 'published') continue;
     const c = counts.get(r.id);
@@ -297,9 +301,35 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
     r.submitted = c?.submitted ?? 0;
     r.reviewed = c?.reviewed ?? 0;
     r.released = c?.released ?? 0;
+    const b = buckets.get(r.id) ?? { ready: 0, closer_look: 0 };
+    r.ready = b.ready;
+    r.closer_look = b.closer_look;
+    r.waiting = b.ready + b.closer_look;
   }
   res.json(rows);
 });
+
+/** Ready to release / Needs a closer look per assignment, in my batches (the review queue's own rows and rule). */
+async function bucketCounts(assignmentIds: string[], cohortIds: string[]) {
+  const out = new Map<string, { ready: number; closer_look: number }>();
+  if (!assignmentIds.length) return out;
+  const { rows } = await pool.query(
+    `select s.assignment_id, s.status, e.confidence, e.flags, (e.ai_result is not null) as has_ai,
+            (e.release_at is not null and e.released_at is null) as scheduled
+       from public.submissions s
+       left join public.evaluations e on e.submission_id = s.id
+      where s.assignment_id = any($1) and s.is_latest and s.cohort_id = any($2) and s.status in (${WAITING_SQL}, 'reviewed')`,
+    [assignmentIds, cohortIds],
+  );
+  for (const r of rows) {
+    const b = queueBucket(r);
+    if (!b) continue;
+    const c = out.get(r.assignment_id) ?? { ready: 0, closer_look: 0 };
+    c[b]++;
+    out.set(r.assignment_id, c);
+  }
+  return out;
+}
 
 /** Create a draft from a prompt (AI) or a template. */
 facultyRouter.post('/faculty/assignments/drafts', async (req, res) => {
@@ -415,11 +445,19 @@ facultyRouter.get('/faculty/assignments/:id/submissions', async (req, res) => {
             s.id as submission_id, s.receipt_code, s.submitted_at, s.is_late, s.late_penalty_pct::float as late_penalty_pct,
             s.status, s.type, s.manual_review_reason, s.cohort_id as sub_cohort_id,
             (select count(*) from public.submissions h where h.assignment_id = $1 and h.student_id = p.id)::int as attempts,
-            (select json_build_object('size_bytes', b.size_bytes, 'ms', b.ms) from public.evidence_bundles b where b.submission_id = s.id) as evidence
+            (select json_build_object('size_bytes', b.size_bytes, 'ms', b.ms) from public.evidence_bundles b where b.submission_id = s.id) as evidence,
+            -- Round 12B #11: marks and the review state (the queue's own fields and bucket rule).
+            e.total_ai::float as total_ai, e.total_final::float as total_final, e.reviewed_at, e.released_at, e.release_at,
+            e.confidence, coalesce(e.flags, '[]'::jsonb) as flags, (e.ai_result is not null) as has_ai,
+            coalesce(e.ai_result->'confidence_reasons', '[]'::jsonb) as confidence_reasons,
+            (select json_build_object('at', i->>'at')
+               from public.evidence_bundles ib, jsonb_array_elements(coalesce(ib.checks->'safety'->'injection', '[]'::jsonb)) i
+              where ib.submission_id = s.id limit 1) as injection
        from public.cohort_students cs
        join public.profiles p on p.id = cs.student_id
        join public.cohorts c on c.id = cs.cohort_id
        left join public.submissions s on s.assignment_id = $1 and s.student_id = p.id and s.is_latest
+       left join public.evaluations e on e.submission_id = s.id
       where cs.cohort_id = any($2) and (cs.removed_at is null or s.id is not null)
       order by p.id, c.name`,
     [a.id, cohorts],
@@ -428,7 +466,9 @@ facultyRouter.get('/faculty/assignments/:id/submissions', async (req, res) => {
   // never "Missing", and is left out of the counts; a multi-batch student is one row, in the batch of their work
   // (or the batch that made them eligible).
   const now = new Date();
-  const pairs = uniquePairs((await workPairs(cohorts)).filter((p) => p.assignment_id === a.id), now);
+  const mine = (await workPairs(cohorts)).filter((p) => p.assignment_id === a.id);
+  const pairs = uniquePairs(mine, now);
+  const per = perAssignment(mine, now).find((x) => x.assignment_id === a.id);
   const byStudent = new Map(pairs.map((p) => [p.student_id, p]));
   const names = new Map(
     (await pool.query(`select id, name from public.cohorts where id = any($1)`, [cohorts])).rows.map((c) => [c.id as string, c.name as string]),
@@ -437,7 +477,16 @@ facultyRouter.get('/faculty/assignments/:id/submissions', async (req, res) => {
     const p = byStudent.get(r.student_id);
     const eligible = !!p && isEligible(p, now);
     const cohortId = (r.submission_id ? r.sub_cohort_id : null) ?? (eligible ? p!.cohort_id : r.cohort_id);
-    const row = { ...r, cohort_id: cohortId, cohort_name: names.get(cohortId) ?? r.cohort_name, eligible, not_assigned_reason: null as string | null };
+    const bucket = r.submission_id ? queueBucket({ ...r, scheduled: !!r.release_at && !r.released_at }) : null;
+    const row = {
+      ...r,
+      flags: ((r.flags ?? []) as { type: string; detail: string }[]).slice(0, 3).map((f) => ({ type: f.type, detail: String(f.detail).slice(0, 200) })),
+      cohort_id: cohortId,
+      cohort_name: names.get(cohortId) ?? r.cohort_name,
+      eligible,
+      bucket,
+      not_assigned_reason: null as string | null,
+    };
     delete (row as { sub_cohort_id?: unknown }).sub_cohort_id;
     if (r.submission_id || eligible) return [row];
     // Not eligible and nothing submitted: shown only while they are in the batch now (a late joiner).
@@ -451,7 +500,17 @@ facultyRouter.get('/faculty/assignments/:id/submissions', async (req, res) => {
       String(y.submitted_at ?? '').localeCompare(String(x.submitted_at ?? '')) ||
       x.name.localeCompare(y.name),
   );
-  res.json({ deadline: a.deadline, students });
+  const total = Number(a.draft?.total_marks);
+  // Round 12B #11: the summary line from the shared helper (the same numbers as the assignments list and admin reports).
+  const summary = {
+    eligible: per?.eligible ?? 0,
+    submitted: per?.submitted ?? 0,
+    reviewed: per?.reviewed ?? 0,
+    released: per?.released ?? 0,
+    ready: students.filter((r) => r.bucket === 'ready').length,
+    closer_look: students.filter((r) => r.bucket === 'closer_look').length,
+  };
+  res.json({ deadline: a.deadline, total_marks: Number.isFinite(total) && total > 0 ? total : null, concern_window_days: a.draft?.concern_window_days ?? null, summary, students });
 });
 
 /** Autosave. Lenient: the draft may be mid-edit; publish runs the strict checks. */

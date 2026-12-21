@@ -93,6 +93,12 @@ export default function NotificationBell() {
               </DropdownMenuItem>
             ))
           )}
+          {/* Round 12B #18: the badge counts every unread one; say so when some are older than the 20 shown. */}
+          {q.data && unread > q.data.items.filter((n) => !n.read).length && (
+            <p className="border-t px-3 py-2 text-[12px] text-muted-foreground" data-testid="more-unread">
+              {unread - q.data.items.filter((n) => !n.read).length} older unread not shown. Mark all as read to clear them.
+            </p>
+          )}
         </div>
       </DropdownMenuContent>
     </DropdownMenu>

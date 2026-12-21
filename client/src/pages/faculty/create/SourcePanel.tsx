@@ -78,6 +78,8 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
   const [marksTouched, setMarksTouched] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [instruction, setInstruction] = useState('')
+  // Round 12B #15: once a draft exists, the template list folds away behind "Change template".
+  const [showTemplates, setShowTemplates] = useState(!existing)
   const fileRef = useRef<HTMLInputElement>(null)
   const templates = useQuery({ queryKey: ['faculty', 'templates'], queryFn: () => api<TemplateSummary[]>('/faculty/templates'), staleTime: Infinity })
 
@@ -280,7 +282,16 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
         </form>
       )}
 
-      {tab === 'template' && (
+      {tab === 'template' && existing && !showTemplates && (
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-meta">Your draft is on the right. Picking another template replaces it.</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => setShowTemplates(true)} disabled={isBusy || disabled}>
+            Change template
+          </Button>
+        </div>
+      )}
+
+      {tab === 'template' && showTemplates && (
         <div className="flex flex-col gap-2">
           {templates.isPending && <p className="text-meta">Loading templates…</p>}
           {templates.isError && <p className="text-meta">Couldn't load templates. Try again.</p>}
@@ -299,7 +310,12 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
               {busy === t.id ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : <ChevronRight className="size-4 text-muted-foreground" />}
             </button>
           ))}
-          <p className="text-meta">Each template is complete, including the SQL tables, sample data and model answers.</p>
+          <p className="text-meta">Each template includes questions, marking rules and any supporting material needed for that assignment.</p>
+          {existing && (
+            <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => setShowTemplates(false)}>
+              Hide templates
+            </Button>
+          )}
         </div>
       )}
     </section>

@@ -33,6 +33,7 @@ export default function FacultyAssignments() {
         <AssignmentTable
           rows={list.data}
           searchable
+          filterable
           empty={
             <EmptyState
               icon={ClipboardList}

@@ -3,17 +3,17 @@
 // Signs in every demo persona with the anon key (like the browser does) and calls GET /api/me.
 import { createClient } from '@supabase/supabase-js';
 import { env } from '../env.js';
+import { COHORTS, DEMO_ACCOUNTS } from '../seed/data.js';
 
 const API = (process.argv[2] || `http://localhost:${env.PORT}`).replace(/\/$/, '');
 
-const expected: { email: string; role: string; cohorts: number; domains?: string[] }[] = [
-  { email: 'admin@parakh.demo', role: 'admin', cohorts: 4 },
-  { email: 'faculty.a@parakh.demo', role: 'faculty', cohorts: 2, domains: ['DA', 'DS'] },
-  { email: 'faculty.b@parakh.demo', role: 'faculty', cohorts: 2, domains: ['FSD', 'GenAI'] },
-  { email: 'student1@parakh.demo', role: 'student', cohorts: 2, domains: ['DA', 'DS'] },
-  { email: 'student2@parakh.demo', role: 'student', cohorts: 2, domains: ['FSD', 'GenAI'] },
-  { email: 'student3@parakh.demo', role: 'student', cohorts: 1, domains: ['DA'] },
-];
+// Round 12B #18: expectations come from the seed itself (5 batches today), not from live data. Each account must
+// see at least its seed batches (the admin: every seed batch). Batches an admin adds on the live site don't fail it.
+const expected: { email: string; role: string; batches: string[] }[] = DEMO_ACCOUNTS.map((a) => ({
+  email: a.email,
+  role: a.role,
+  batches: (a.role === 'admin' ? Object.values(COHORTS) : a.cohorts.map((k) => COHORTS[k])).map((c) => c.name),
+}));
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = '') {
@@ -39,14 +39,15 @@ async function main() {
       continue;
     }
     const res = await fetch(`${API}/api/me`, { headers: { Authorization: `Bearer ${data.session.access_token}` } });
-    const body = (await res.json()) as { profile?: { role: string }; cohorts?: { domain: string }[] };
-    const domains = [...new Set((body.cohorts ?? []).map((c) => c.domain))].sort();
-    const ok =
-      res.status === 200 &&
-      body.profile?.role === e.role &&
-      body.cohorts?.length === e.cohorts &&
-      (!e.domains || JSON.stringify(domains) === JSON.stringify([...e.domains].sort()));
-    check(`${e.email.padEnd(24)} role=${body.profile?.role} cohorts=${body.cohorts?.length} [${domains.join(',')}]`, ok);
+    const body = (await res.json()) as { profile?: { role: string }; cohorts?: { name: string; domain: string }[] };
+    const names = new Set((body.cohorts ?? []).map((c) => c.name));
+    const missing = e.batches.filter((n) => !names.has(n));
+    const ok = res.status === 200 && body.profile?.role === e.role && missing.length === 0;
+    check(
+      `${e.email.padEnd(24)} role=${body.profile?.role} sees its ${e.batches.length} seed ${e.batches.length === 1 ? 'batch' : 'batches'} (${body.cohorts?.length} in all)`,
+      ok,
+      missing.length ? `missing: ${missing.join(', ')}` : '',
+    );
   }
 
   // Round 10: the head role is retired. A head account that still exists (until deactivate:heads runs) gets 403.

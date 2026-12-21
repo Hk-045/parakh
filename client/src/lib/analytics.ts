@@ -11,7 +11,7 @@ export const CATEGORY_OPTIONS: { value: Category; label: string }[] = [
   { value: 'other', label: 'Other' },
 ]
 
-export type CellState = 'released' | 'in_review' | 'submitted' | 'missing' | 'open'
+export type CellState = 'released' | 'scheduled' | 'in_review' | 'submitted' | 'missing' | 'open'
 export interface Progress {
   cohort: { id: string; name: string; domain: string; faculty: string | null }
   assignments: { id: string; title: string; deadline: string; total_marks: number }[]

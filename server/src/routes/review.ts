@@ -101,6 +101,45 @@ async function rubricOf(assignmentId: string) {
   return rows as { id: string; name: string; description: string; max_marks: number; levels: unknown }[];
 }
 
+/**
+ * Round 12B #9: an earlier submission of the same student for the same assignment that a faculty member had
+ * already reviewed. That review is never applied to the new submission; it is shown for reference.
+ */
+const EARLIER_REVIEW_WHERE = `select 1 from public.submissions ps join public.evaluations pe on pe.submission_id = ps.id
+   where ps.assignment_id = s.assignment_id and ps.student_id = s.student_id and ps.id <> s.id
+     and not ps.is_latest and ps.submitted_at < s.submitted_at and pe.reviewed_at is not null`;
+
+async function earlierReview(s: { id: string; assignment_id: string; student_id: string; submitted_at: string }) {
+  const { rows } = await pool.query(
+    `select ps.id as submission_id, ps.submitted_at, pe.reviewed_at, rp.name as reviewed_by_name, pe.final_result
+       from public.submissions ps
+       join public.evaluations pe on pe.submission_id = ps.id
+       left join public.profiles rp on rp.id = pe.reviewed_by
+      where ps.assignment_id = $1 and ps.student_id = $2 and ps.id <> $3 and not ps.is_latest
+        and ps.submitted_at < $4 and pe.reviewed_at is not null
+      order by ps.submitted_at desc limit 1`,
+    [s.assignment_id, s.student_id, s.id, s.submitted_at],
+  );
+  const r = rows[0];
+  if (!r) return null;
+  const f = r.final_result ?? {};
+  const criteria = ((f.criteria ?? []) as { criterion_id: string; name?: string; marks: number | null; max_marks: number }[]).map((c) => ({
+    criterion_id: c.criterion_id,
+    marks: c.marks,
+    max_marks: c.max_marks,
+  }));
+  return {
+    submission_id: r.submission_id,
+    submitted_at: r.submitted_at,
+    reviewed_at: r.reviewed_at,
+    reviewed_by_name: r.reviewed_by_name,
+    total: typeof f.total_after_penalty === 'number' ? f.total_after_penalty : typeof f.total === 'number' ? f.total : null,
+    max_total: typeof f.max_total === 'number' ? f.max_total : criteria.reduce((t, c) => t + Number(c.max_marks ?? 0), 0) || null,
+    criteria,
+    note_to_student: f.note_to_student || null,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Queue
 // ---------------------------------------------------------------------------
@@ -112,7 +151,8 @@ reviewRouter.get('/faculty/review/assignments/:id/queue', async (req, res) => {
             e.confidence, e.flags, e.total_ai::float as total_ai, e.total_final::float as total_final, e.reviewed_at, e.released_at,
             e.release_at, (e.ai_result is not null) as has_ai, coalesce(e.ai_result->'confidence_reasons', '[]'::jsonb) as confidence_reasons,
             (select json_build_object('at', i->>'at', 'snippet', i->>'snippet')
-               from jsonb_array_elements(coalesce(b.checks->'safety'->'injection', '[]'::jsonb)) i limit 1) as injection
+               from jsonb_array_elements(coalesce(b.checks->'safety'->'injection', '[]'::jsonb)) i limit 1) as injection,
+            exists (${EARLIER_REVIEW_WHERE}) as resubmitted_after_review
        from public.submissions s
        join public.profiles p on p.id = s.student_id
        left join public.cohorts c on c.id = s.cohort_id
@@ -131,7 +171,8 @@ reviewRouter.get('/faculty/review/assignments/:id/queue', async (req, res) => {
       rank: queueRank(r),
     }))
     .sort((x, y) => x.rank - y.rank || new Date(x.submitted_at).getTime() - new Date(y.submitted_at).getTime());
-  const left = items.filter((r) => TO_REVIEW.includes(r.status) && !r.release_at).length;
+  // Round 12B #12: "left" is what the default "To do" filter shows (both buckets): the same number Today shows.
+  const left = items.filter((r) => r.bucket !== null).length;
   const buckets = {
     ready: items.filter((r) => r.bucket === 'ready').length,
     closer_look: items.filter((r) => r.bucket === 'closer_look').length,
@@ -209,6 +250,7 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
     ),
     pool.query(`select draft, base_version, updated_at from public.review_drafts where submission_id = $1 and faculty_id = $2`, [s.id, req.user!.id]),
   ]);
+  const earlier = await earlierReview(s as any);
   const r = rows[0];
   const draft = draftQ.rows[0];
   const { sql_answers: _sa, student_id: _st, file_paths, ...sub } = s;
@@ -237,6 +279,7 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
       : { evaluation_id: null, version: 0, ai_result: null, final_result: null, reviewed_at: null, reviewed_by_name: null, released_at: null, released_by_name: null, rereleased_at: null, rereleased_by_name: null, concerns_close_at: null, release_at: null },
     releasable: s.is_latest && RELEASABLE.includes(s.status) && !!(r.final_result || r.ai_result),
     draft: draft ?? null,
+    earlier_review: earlier,
     viewer: viewerOf(s.type, r.bundle, s),
   });
 });
@@ -500,7 +543,9 @@ async function releaseOne(db: PoolClient, s: ReviewSub, facultyId: string, expec
     [ev.id, JSON.stringify(final), final.total_after_penalty, final.penalty_applied, facultyId, Number(s.concern_window_days ?? 7)],
   );
   if (!rows.length) throw new HttpError(409, 'This result is already released.');
-  await db.query(`update public.submissions set status = 'released' where id = $1`, [s.id]);
+  // Round 12B #9: only the latest submission is released. A resubmission that won the race rolls this back.
+  const sub = await db.query(`update public.submissions set status = 'released' where id = $1 and is_latest returning id`, [s.id]);
+  if (!sub.rowCount) throw new HttpError(409, 'The student has submitted again. Open the latest submission instead.');
   await db.query(`insert into public.evaluation_events (submission_id, stage, message, level) values ($1, 'released', $2, 'success')`, [
     s.id,
     'Result released. Open it to see your marks and feedback.',
@@ -870,8 +915,10 @@ const modeInput = z.enum(['high_confidence', 'reviewed', 'ready']);
 reviewRouter.get('/faculty/review/assignments/:id/release', async (req, res) => {
   const mode = modeInput.safeParse(req.query.mode);
   if (!mode.success) throw new HttpError(400, 'Choose what to release.');
-  const { ids, skipped } = await bulkPlan(req, String(req.params.id), mode.data);
-  res.json({ mode: mode.data, count: ids.length, ids, skipped });
+  const { a, ids, skipped } = await bulkPlan(req, String(req.params.id), mode.data);
+  // Round 12B #9: released now, before the deadline, these students lose their chance to resubmit.
+  const beforeDeadline = !!a.deadline && Date.now() < new Date(a.deadline).getTime();
+  res.json({ mode: mode.data, count: ids.length, ids, skipped, closes_resubmission: beforeDeadline ? ids.length : 0 });
 });
 
 const bulkInput = z.object({ mode: modeInput, ids: z.array(z.string().uuid()).max(2000), when: whenInput });

@@ -150,6 +150,13 @@ export interface AssignmentListItem {
   /** Round 7: reviewed and scheduled to release (not in to_review), and the earliest release time */
   scheduled?: number
   scheduled_at?: string | null
+  /** Round 12B: the review queue's buckets in my batches (same rule as bulk release); waiting = ready + closer_look */
+  ready?: number
+  closer_look?: number
+  waiting?: number
+  reviewed?: number
+  released?: number
+  concern_window_days?: number | null
 }
 
 export interface TemplateSummary {

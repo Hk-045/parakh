@@ -240,7 +240,8 @@ async function cohortNames(ids: string[]) {
 
 // ---- Cohort progress (faculty, and heads read-only) ------------------------------------------------------
 
-export type CellState = 'released' | 'in_review' | 'submitted' | 'missing' | 'open';
+/** Round 12B #17: 'scheduled' = reviewed and set to release later. A pair the student wasn't eligible for has no cell (Not assigned). */
+export type CellState = 'released' | 'scheduled' | 'in_review' | 'submitted' | 'missing' | 'open';
 export async function cohortProgress(cohortId: string, now = new Date()) {
   // Every read at once: one round trip of waiting instead of three.
   const [[cohort], rows, crit, { rows: enrolled }] = await Promise.all([
@@ -259,7 +260,17 @@ export async function cohortProgress(cohortId: string, now = new Date()) {
   );
   const stats = new Map(studentStats(rows, now).map((s) => [s.student_id, s]));
   const state = (r: PairRow): CellState =>
-    isReleased(r) ? 'released' : r.status && IN_REVIEW.includes(r.status) ? 'in_review' : r.submission_id ? 'submitted' : isDue(r, now) ? 'missing' : 'open';
+    isReleased(r)
+      ? 'released'
+      : r.submission_id && r.release_at
+        ? 'scheduled'
+        : r.status && IN_REVIEW.includes(r.status)
+          ? 'in_review'
+          : r.submission_id
+            ? 'submitted'
+            : isDue(r, now)
+              ? 'missing'
+              : 'open';
   const students = enrolled.map((p) => {
     const s = stats.get(p.id);
     const cells: Record<string, { state: CellState; score: number | null; late: boolean }> = {};

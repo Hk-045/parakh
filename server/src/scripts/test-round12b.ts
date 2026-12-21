@@ -9,6 +9,7 @@ const { env } = await import('../env.js');
 const { createClient } = await import('@supabase/supabase-js');
 const { create, drop, pool, SECRET } = await import('./round12b-data.js');
 const { bulkDecision, queueBucket } = await import('../routes/review.js');
+const { RESUBMIT_CLOSED } = await import('../routes/student.js');
 
 const API = (process.argv[2] || `http://localhost:${env.PORT}`).replace(/\/$/, '');
 const RUN = `${Date.now().toString(36)}`;
@@ -153,6 +154,8 @@ async function main() {
     const st2 = await call(aarav, 'GET', `/faculty/review/assignments/${fx.queue}/queue`);
     check('a student cannot open the faculty queue (403)', st2.status === 403, st2.status);
 
+    await phase2(fx, f1, f2);
+
     // ---- #8 bulk release: exactly the ready ones; a second click releases nothing more
     const rel = await call(f1, 'POST', `/faculty/review/assignments/${fx.queue}/release`, { mode: 'ready', ids: plan.json.ids, when: 'now' });
     const states = (await pool.query(`select s.id, s.status from public.submissions s where s.assignment_id = $1 and s.is_latest`, [fx.queue])).rows;
@@ -163,11 +166,98 @@ async function main() {
     const q3 = await call(f1, 'GET', `/faculty/review/assignments/${fx.queue}/queue`);
     check('#8 after release: ready 0, closer look still 5', q3.json?.buckets?.ready === 0 && q3.json?.buckets?.closer_look === 5, q3.json?.buckets);
 
+    await resubmitPolicy(fx, f1, hari, await token(fx.emails.bela));
+
     // ---- #4 across every submission type in the demo seed (read-only: preview only)
     await previewAllTypes();
   } finally {
     console.log('cleanup', JSON.stringify(await drop(RUN)));
   }
+}
+
+/** Phase 2: list buckets (#10/#12), submissions table (#11), batch progress states (#17), concerns (#16), access (#18). */
+async function phase2(fx: Record<string, any>, f1: string, f2: string) {
+  const list = await call(f1, 'GET', '/faculty/assignments');
+  const row = (list.json ?? []).find((a: any) => a.id === fx.queue) ?? {};
+  const q = await call(f1, 'GET', `/faculty/review/assignments/${fx.queue}/queue`);
+  check('#10/#12 list buckets == the queue\'s (ready 2, closer look 5, waiting 7 == queue "left")', row.ready === q.json?.buckets?.ready && row.closer_look === q.json?.buckets?.closer_look && row.waiting === row.ready + row.closer_look && row.waiting === q.json?.left, { row: [row.ready, row.closer_look, row.waiting], q: [q.json?.buckets, q.json?.left] });
+  const all = (list.json ?? []).filter((a: any) => a.status === 'published');
+  const waitingSum = all.reduce((n: number, a: any) => n + (a.waiting ?? 0), 0);
+  const perQueue = await Promise.all(all.map((a: any) => call(f1, 'GET', `/faculty/review/assignments/${a.id}/queue`)));
+  const leftSum = perQueue.reduce((n, r) => n + (r.json?.left ?? 0), 0);
+  check('#12 Today\'s total waiting == the sum of every queue\'s "To do" (no submission counted twice)', waitingSum === leftSum, { waitingSum, leftSum });
+
+  const subs = await call(f1, 'GET', `/faculty/assignments/${fx.queue}/submissions`);
+  const sm = subs.json?.summary ?? {};
+  const rows = subs.json?.students ?? [];
+  check('#11 summary from the shared helper: eligible/submitted/reviewed/released match the assignments list', sm.eligible === row.students && sm.submitted === row.submitted && sm.reviewed === row.reviewed && sm.released === row.released, { sm, row: [row.students, row.submitted, row.reviewed, row.released] });
+  check('#11 summary closer look == the queue bucket (5); rows carry the bucket', sm.closer_look === 5 && rows.filter((r: any) => r.bucket === 'closer_look').length === 5, sm);
+  const hariRow = rows.find((r: any) => r.student_id === fx.students.hari);
+  check('#11 a released row has AI and final marks; a manual row has no AI marks (never 0)', hariRow?.total_final === fx.hari_final && hariRow?.total_ai > 0 && rows.find((r: any) => r.student_id === fx.students.farah)?.has_ai === false, { hari: hariRow && [hariRow.total_ai, hariRow.total_final] });
+
+  const prog = await call(f1, 'GET', `/cohorts/${fx.batchA}/progress`);
+  const studentRow = (id: string) => (prog.json?.students ?? []).find((s: any) => s.id === id);
+  check('#17 batch progress: the late joiner has no cell for closed work (Not assigned), a cell for open work', !studentRow(fx.students.late)?.cells?.[fx.queue] && studentRow(fx.students.late)?.cells?.[fx.open]?.state === 'open', studentRow(fx.students.late)?.cells);
+  check('#17 batch progress: missing only after the deadline (bela on the shared one), released has a score', studentRow(fx.students.bela)?.cells?.[fx.shared]?.state === 'missing' && studentRow(fx.students.hari)?.cells?.[fx.queue]?.state === 'released');
+
+  // #16 concerns: another faculty can't open it; the AI second opinion (mock) never changes marks or the outcome.
+  const other = await call(f2, 'GET', `/faculty/concerns/${fx.concern}`);
+  check('#18 another faculty member cannot open the concern (404)', other.status === 404, other.status);
+  const before = (await pool.query(`select e.final_result, e.total_final from public.evaluations e where e.submission_id = $1`, [fx.subs.multi])).rows[0];
+  const op = await call(f1, 'POST', `/faculty/concerns/${fx.concern}/second-opinion`, { criterion_id: fx.concern_criterion.id });
+  const after = (await pool.query(`select e.final_result, e.total_final, c.status from public.evaluations e join public.concerns c on c.evaluation_id = e.id where e.submission_id = $1`, [fx.subs.multi])).rows[0];
+  check('#16 AI second opinion (mock AI): advice only, marks and total unchanged, concern not resolved', op.status === 200 && JSON.stringify(after.final_result) === JSON.stringify(before.final_result) && Number(after.total_final) === Number(before.total_final) && after.status !== 'resolved', { status: op.status, text: op.text.slice(0, 200), concern: after.status });
+}
+
+/**
+ * #9 resubmit policy. The refused case goes through the real submit route (it answers 409 before anything is stored,
+ * so no job is ever queued). The allowed resubmission is written straight to the test rows: a real submit would
+ * queue an ingest job, and this test must never hand work to a worker.
+ */
+async function resubmitPolicy(fx: Record<string, any>, f1: string, hari: string, bela: string) {
+  const before = (await pool.query(`select count(*)::int as n from public.submissions where assignment_id = $1 and student_id = $2`, [fx.queue, fx.students.hari])).rows[0].n;
+  const form = new FormData();
+  form.set('sql_answers', JSON.stringify(['select 1']));
+  const r = await fetch(`${API}/api/student/assignments/${fx.queue}/submissions`, { method: 'POST', headers: { Authorization: `Bearer ${hari}` }, body: form });
+  const body = await r.json().catch(() => ({}));
+  const afterRows = (await pool.query(`select count(*)::int as n, bool_and(status = 'released') filter (where is_latest) as kept from public.submissions where assignment_id = $1 and student_id = $2`, [fx.queue, fx.students.hari])).rows[0];
+  const jobs = (await pool.query(`select count(*)::int as n from public.jobs j join public.submissions s on s.id = j.submission_id where s.assignment_id = $1 and s.student_id = $2`, [fx.queue, fx.students.hari])).rows[0].n;
+  check('#9 released → the server refuses a resubmission (409, the student message), nothing stored, no job', r.status === 409 && body.error === RESUBMIT_CLOSED && afterRows.n === before && afterRows.kept === true && jobs === 0, { status: r.status, body, afterRows, jobs });
+
+  // Before release and before the deadline: the faculty reviews, then the student resubmits.
+  const er = await call(f1, 'GET', `/faculty/review/${fx.early_sub}`);
+  const crit = er.json.rubric.map((c: any) => ({ criterion_id: c.id, marks: c.max_marks, note: '' }));
+  const saved = await call(f1, 'PUT', `/faculty/review/${fx.early_sub}`, { version: er.json.review.version, submission_id: fx.early_sub, criteria: crit, note_to_student: 'Good work.' });
+  check('#9 setup: faculty saved a review (before the deadline)', saved.status === 200, saved.text.slice(0, 200));
+  const earlyPlan = await call(f1, 'GET', `/faculty/review/assignments/${fx.early}/release?mode=ready`);
+  const closedPlan = await call(f1, 'GET', `/faculty/review/assignments/${fx.queue}/release?mode=ready`);
+  check('#9 releasing before the deadline: the plan says how many students can no longer resubmit (1); after the deadline 0', earlyPlan.json?.count === 1 && earlyPlan.json?.closes_resubmission === 1 && closedPlan.json?.closes_resubmission === 0, { early: earlyPlan.json, closed: closedPlan.json?.closes_resubmission });
+
+  const meBefore = await call(bela, 'GET', `/student/submissions/${fx.early_sub}`);
+  check('#9 reviewed but not released, before the deadline: the student can still resubmit', meBefore.json?.can_resubmit === true, meBefore.json?.can_resubmit);
+
+  // The resubmission (test rows only, no job).
+  await pool.query(`update public.submissions set is_latest = false where id = $1`, [fx.early_sub]);
+  const fresh = (await pool.query(
+    `insert into public.submissions (assignment_id, student_id, cohort_id, type, file_paths, sql_answers, status, is_latest, is_late, late_penalty_pct, receipt_code, checks, submitted_at)
+     values ($1, $2, $3, 'sql', '[]', '[{"label":"Q1","query":"select 2"}]', 'ai_draft_ready', true, false, 0, 'PK-B' || substr(md5(random()::text), 1, 6), '[]', now()) returning id`,
+    [fx.early, fx.students.bela, fx.batchA],
+  )).rows[0].id as string;
+  await pool.query(
+    `insert into public.evaluations (submission_id, ai_result, total_ai, confidence, badge, flags, model)
+     select $1, ai_result, total_ai, confidence, badge, flags, 'mock' from public.evaluations where submission_id = $2`,
+    [fresh, fx.early_sub],
+  );
+  const q = await call(f1, 'GET', `/faculty/review/assignments/${fx.early}/queue`);
+  const items = q.json?.items ?? [];
+  check('#9 queue: the new submission carries "Resubmitted after your review"; the old one is gone', items.length === 1 && items[0].id === fresh && items[0].resubmitted_after_review === true, items.map((i: any) => [i.id === fresh, i.resubmitted_after_review]));
+  const nr = await call(f1, 'GET', `/faculty/review/${fresh}`);
+  const ear = nr.json?.earlier_review;
+  check('#9 the old review is shown for reference, never applied (new submission has no saved review)', ear?.submission_id === fx.early_sub && ear?.total === fx.max && ear?.criteria?.length === er.json.rubric.length && nr.json?.review?.final_result === null && nr.json?.review?.reviewed_at === null, { ear, final: nr.json?.review?.final_result });
+  const oldRel = await call(f1, 'POST', `/faculty/review/${fx.early_sub}/release`, { version: saved.json?.version ?? 1, submission_id: fx.early_sub });
+  check('#9 the old submission cannot be released any more (409)', oldRel.status === 409, oldRel.text.slice(0, 200));
+  const freshQ = await call(f1, 'GET', `/faculty/review/assignments/${fx.queue}/queue`);
+  check('#9 no chip without an earlier review', (freshQ.json?.items ?? []).every((i: any) => i.resubmitted_after_review === false));
 }
 
 /** Every submission type the demo seed has: the preview builds, has every rubric skill, and leaks nothing before a deadline. */

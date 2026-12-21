@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Check, Copy, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
-import { useApiMutation } from '@/lib/useApiMutation'
+import { useAdminMutation } from '@/lib/adminMutation'
 import { fieldError, type BatchRef, type PeopleBatch } from '@/lib/people'
 import { DOMAINS, type Domain } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -70,13 +70,13 @@ export default function PersonDialog({ open, onOpenChange, role, person }: Props
     select: (d) => d.items.filter((b) => !b.archived),
   })
 
-  const save = useApiMutation({
+  const save = useAdminMutation({
     fn: (body: object) =>
       person
         ? api<Created>(`/admin/people/${person.id}`, { method: 'PATCH', body: JSON.stringify(body) })
         : api<Created>('/admin/people', { method: 'POST', body: JSON.stringify(body) }),
     success: person ? 'Changes saved' : role === 'student' ? 'Student added' : 'Faculty added',
-    invalidate: [['admin'], ['me'], ['demo-personas']],
+    alsoRefresh: [['me'], ['demo-personas']],
     onSuccess: (r) => {
       if (!person && r.temp_password) setCreated(r)
       else onOpenChange(false)

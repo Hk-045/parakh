@@ -68,10 +68,10 @@ export default function ImportCsvDialog({ open, onOpenChange }: { open: boolean;
     setBusy('import')
     try {
       const r = await api<ImportResult>('/admin/people/import', { method: 'POST', body: JSON.stringify({ csv }) })
+      // Round 12 #1: the lists behind the dialog are fresh before the summary shows (Import stays busy until then).
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ['admin'] }), queryClient.invalidateQueries({ queryKey: ['demo-personas'] })]).catch(() => undefined)
       setResult(r)
       toast.success(`${r.added} added`)
-      queryClient.invalidateQueries({ queryKey: ['admin'] })
-      queryClient.invalidateQueries({ queryKey: ['demo-personas'] })
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -103,7 +103,7 @@ export default function ImportCsvDialog({ open, onOpenChange }: { open: boolean;
                   {' — '}
                   <button
                     type="button"
-                    className="text-accent underline-offset-2 hover:underline"
+                    className="font-medium text-link underline-offset-2 hover:underline"
                     onClick={() => downloadText('skipped-rows.csv', result.skipped_csv!, 'text/csv')}
                   >
                     download skipped rows

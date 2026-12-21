@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { FileUp, Pencil, Plus, UserCheck, UserX } from 'lucide-react'
 import { api } from '@/lib/api'
-import { useApiMutation } from '@/lib/useApiMutation'
+import { patchPerson, useAdminMutation } from '@/lib/adminMutation'
 import type { FacultyPerson, PeopleBatch, StudentRow } from '@/lib/people'
 import { dateText } from '@/lib/reports'
 import PageHeader from '@/components/PageHeader'
@@ -12,7 +12,7 @@ import EmptyState from '@/components/EmptyState'
 import StatusBadge from '@/components/StatusBadge'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import { TableSkeleton } from '@/components/LoadingSkeleton'
-import { DomainFilter } from '@/components/ReportBits'
+import { DomainFilter, LINK } from '@/components/ReportBits'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -28,11 +28,13 @@ function BatchNames({ batches }: { batches: { id: string; name: string }[] }) {
   return <span className="line-clamp-2 text-sm">{batches.map((b) => b.name).join(', ')}</span>
 }
 
+/** Round 12 #1: the row changes at once, the lists refetch, and the button stays busy until they are back. */
 function useToggleActive() {
-  return useApiMutation({
-    fn: ({ id, active }: { id: string; active: boolean }) => api(`/admin/people/${id}/${active ? 'reactivate' : 'deactivate'}`, { method: 'POST' }),
-    success: (_r) => 'Saved',
-    invalidate: [['admin'], ['demo-personas']],
+  return useAdminMutation({
+    fn: ({ id, active }: { id: string; name: string; active: boolean }) => api(`/admin/people/${id}/${active ? 'reactivate' : 'deactivate'}`, { method: 'POST' }),
+    patch: (qc, v) => patchPerson(qc, v.id, { inactive: !v.active }),
+    alsoRefresh: [['demo-personas']],
+    success: (_r, v) => `${v.name} ${v.active ? 'reactivated' : 'deactivated'}`,
   })
 }
 
@@ -151,12 +153,12 @@ function StudentsTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (p: Editabl
             <span className="hidden lg:inline">Edit</span>
           </Button>
           {s.inactive ? (
-            <Button variant="ghost" size="sm" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: s.id, active: true })}>
+            <Button variant="ghost" size="sm" aria-label={`Reactivate ${s.name}`} disabled={toggle.isPending} onClick={() => toggle.mutate({ id: s.id, name: s.name, active: true })}>
               <UserCheck className="size-4" />
               <span className="hidden lg:inline">Reactivate</span>
             </Button>
           ) : (
-            <Button variant="ghost" size="sm" aria-label={`Deactivate ${s.name}`} onClick={() => setConfirm(s)}>
+            <Button variant="ghost" size="sm" aria-label={`Deactivate ${s.name}`} disabled={toggle.isPending} onClick={() => setConfirm(s)}>
               <UserX className="size-4" />
               <span className="hidden lg:inline">Deactivate</span>
             </Button>
@@ -216,7 +218,7 @@ function StudentsTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (p: Editabl
         description="They are signed out and can't sign in. They won't get new assignments. Past submissions and results stay; you can reactivate them later."
         confirmLabel="Deactivate"
         destructive
-        onConfirm={() => toggle.mutateAsync({ id: confirm!.id, active: false })}
+        onConfirm={() => toggle.mutateAsync({ id: confirm!.id, name: confirm!.name, active: false })}
       />
     </>
   )
@@ -274,12 +276,12 @@ function FacultyTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (p: Editable
             <span className="hidden lg:inline">Edit</span>
           </Button>
           {f.inactive ? (
-            <Button variant="ghost" size="sm" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: f.id, active: true })}>
+            <Button variant="ghost" size="sm" aria-label={`Reactivate ${f.name}`} disabled={toggle.isPending} onClick={() => toggle.mutate({ id: f.id, name: f.name, active: true })}>
               <UserCheck className="size-4" />
               <span className="hidden lg:inline">Reactivate</span>
             </Button>
           ) : (
-            <Button variant="ghost" size="sm" aria-label={`Deactivate ${f.name}`} onClick={() => setConfirm(f)}>
+            <Button variant="ghost" size="sm" aria-label={`Deactivate ${f.name}`} disabled={toggle.isPending} onClick={() => setConfirm(f)}>
               <UserX className="size-4" />
               <span className="hidden lg:inline">Deactivate</span>
             </Button>
@@ -316,7 +318,7 @@ function FacultyTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (p: Editable
         description="They are signed out and can't sign in. Their assignments, reviews and reports stay; you can reactivate them later."
         confirmLabel="Deactivate"
         destructive
-        onConfirm={() => toggle.mutateAsync({ id: confirm!.id, active: false })}
+        onConfirm={() => toggle.mutateAsync({ id: confirm!.id, name: confirm!.name, active: false })}
       />
     </>
   )
@@ -354,7 +356,7 @@ function BatchesTab({ onCreate }: { onCreate: () => void }) {
       header: '',
       align: 'right',
       cell: (b) => (
-        <Link to={`/admin/batches/${b.id}`} className="text-sm text-accent hover:underline" onClick={(e) => e.stopPropagation()}>
+        <Link to={`/admin/batches/${b.id}`} className={`text-sm whitespace-nowrap ${LINK}`} onClick={(e) => e.stopPropagation()}>
           View report
         </Link>
       ),

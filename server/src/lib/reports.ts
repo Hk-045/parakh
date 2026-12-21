@@ -26,8 +26,6 @@ import {
 } from './metrics.js';
 import { isFailedEvaluation, reviewState } from './status.js';
 
-const round1 = (n: number) => Math.round(n * 10) / 10;
-
 export interface BatchInfo {
   id: string;
   name: string;
@@ -127,6 +125,7 @@ function batchRow(b: BatchInfo, pairs: WorkPair[], now: Date) {
     closed_assignments: s.closed_assignments,
     open_assignments: s.open_assignments,
     expected: s.expected,
+    submitted: s.submitted,
     submission_rate: s.submission_rate,
     average: s.average,
     released: s.released,
@@ -192,7 +191,7 @@ export async function batchReport(id: string, now = new Date()) {
         failed: isFailedEvaluation(p.status, p.release_at),
         late: !!p.is_late,
         submitted_at: p.submitted_at,
-        score: p.status === 'released' && p.total_final !== null && p.total_marks > 0 ? round1(scorePct(p)) : null,
+        score: p.status === 'released' && p.total_final !== null && p.total_marks > 0 ? scorePct(p) : null,
       }))
       .sort((x, y) => x.name.localeCompare(y.name)),
   }));
@@ -203,7 +202,8 @@ export async function batchReport(id: string, now = new Date()) {
     status: health.status,
     rule: RULE_TEXT.batch,
     student_rule: RULE_TEXT.student,
-    tiles: { students: b.students, submission_rate: s.submission_rate, on_time_rate: s.on_time_rate, average: s.average, expected: s.expected, released: s.released },
+    // Round 12 #5: the counts go with the rates, so the page rounds once from them (26/34 → 76%).
+    tiles: { students: b.students, submission_rate: s.submission_rate, on_time_rate: s.on_time_rate, average: s.average, expected: s.expected, submitted: s.submitted, on_time: s.on_time, released: s.released },
     assignments,
     weak_skills: weak,
     students,
@@ -258,6 +258,8 @@ export async function facultyList(ids: string[], demoOnly: boolean, now = new Da
           batches: f.batches,
           assignments: s.assignments,
           open_assignments: s.open_assignments,
+          expected: s.expected,
+          submitted: s.submitted,
           submission_rate: s.submission_rate,
           waiting: s.waiting,
           oldest_waiting_days: s.oldest_waiting_days,
@@ -282,19 +284,21 @@ export async function facultyReport(ids: string[], demoOnly: boolean, facultyId:
   });
 
   // Their assignments: once each (a two-batch assignment is one row), with every batch it went to.
-  const batchNames = new Map<string, Set<string>>();
-  const { rows: links } = await pool.query<{ assignment_id: string; name: string }>(
-    `select ac.assignment_id, c.name from public.assignment_cohorts ac join public.cohorts c on c.id = ac.cohort_id
+  const batchNames = new Map<string, Map<string, string>>();
+  const { rows: links } = await pool.query<{ assignment_id: string; cohort_id: string; name: string }>(
+    `select ac.assignment_id, c.id as cohort_id, c.name from public.assignment_cohorts ac join public.cohorts c on c.id = ac.cohort_id
       where ac.assignment_id = any($1::uuid[]) and c.id = any($2::uuid[]) order by c.name`,
     [[...new Set(mine.map((p) => p.assignment_id))], ids],
   );
-  for (const l of links) batchNames.set(l.assignment_id, (batchNames.get(l.assignment_id) ?? new Set()).add(l.name));
+  for (const l of links) batchNames.set(l.assignment_id, (batchNames.get(l.assignment_id) ?? new Map()).set(l.cohort_id, l.name));
   const assignments = perAssignment(mine, now).map((a) => ({
     id: a.assignment_id,
     title: a.title,
     deadline: a.deadline,
     closed: a.closed,
-    batches: [...(batchNames.get(a.assignment_id) ?? [])],
+    batches: [...(batchNames.get(a.assignment_id)?.values() ?? [])],
+    // Round 12 #15: the read-only assignment summary opens in a batch report (the first batch it went to).
+    batch_ids: [...(batchNames.get(a.assignment_id)?.keys() ?? [])],
     eligible: a.eligible,
     submitted: a.submitted,
     reviewed: a.reviewed,
@@ -327,6 +331,7 @@ export async function facultyReport(ids: string[], demoOnly: boolean, facultyId:
       open_assignments: s.open_assignments,
       submission_rate: s.submission_rate,
       expected: s.expected,
+      submitted: s.submitted,
       result_days: s.result_days,
       released: s.released,
       waiting: s.waiting,
@@ -339,7 +344,10 @@ export async function facultyReport(ids: string[], demoOnly: boolean, facultyId:
       changed_ai: s.changed_ai,
       changed_ai_base: s.changed_ai_base,
       concerns: concerns[0],
-      oldest_waiting: oldest ? { assignment_id: oldest.assignment_id, batch_id: oldest.sub_cohort_id ?? oldest.cohort_id, title: oldest.title, student: oldest.student_name, days: round1(waitingDays(oldest, now)) } : null,
+      // Round 12 #6: the student too, so the link opens that assignment's read-only summary with them highlighted.
+      oldest_waiting: oldest
+        ? { assignment_id: oldest.assignment_id, batch_id: oldest.sub_cohort_id ?? oldest.cohort_id, title: oldest.title, student: oldest.student_name, student_id: oldest.student_id, days: waitingDays(oldest, now) }
+        : null,
     },
   };
 }
@@ -378,8 +386,8 @@ export async function overview(ids: string[], demoOnly: boolean, now = new Date(
     .filter((list) => list.some((p) => !p.removed_at && !p.deactivated_at))
     .map((list) => {
       const h = studentHelp(list, now);
-      const home = list.find((p) => !p.removed_at) ?? list[0];
-      return { id: home.student_id, name: home.student_name, batch_id: home.cohort_id, batch: active.find((b) => b.id === home.cohort_id)?.name ?? '', reasons: h.reasons, needs_help: h.needs_help };
+      const where = issueBatch(list, now);
+      return { id: where.student_id, name: where.student_name, batch_id: where.cohort_id, batch: active.find((b) => b.id === where.cohort_id)?.name ?? '', reasons: h.reasons, needs_help: h.needs_help };
     })
     .filter((x) => x.needs_help)
     .sort((a, b) => b.reasons.length - a.reasons.length || a.name.localeCompare(b.name));
@@ -400,12 +408,51 @@ export async function overview(ids: string[], demoOnly: boolean, now = new Date(
   };
 }
 
+/**
+ * Round 12 #9: for a student in several batches, the batch the problem is in: the one with the most missed closed
+ * assignments and low (under 50%) recent released results; ties go to a batch they are still in. Their "home" batch
+ * was used before, so a student who missed work in IOI DS could link to IOI DA.
+ */
+export function issueBatch(list: WorkPair[], now: Date): WorkPair {
+  const help = studentHelp(list, now);
+  const recent = uniquePairs(list, now)
+    .filter((p) => p.status === 'released' && p.total_final !== null && p.total_marks > 0)
+    .sort((a, b) => (b.released_at ? new Date(b.released_at).getTime() : 0) - (a.released_at ? new Date(a.released_at).getTime() : 0))
+    .slice(0, 3);
+  const weight = new Map<string, number>();
+  const add = (c: string, n: number) => weight.set(c, (weight.get(c) ?? 0) + n);
+  for (const p of uniquePairs(list, now)) {
+    if (help.missed >= 2 && isClosed(p, now) && isEligible(p, now) && !p.submission_id) add(p.cohort_id, 1);
+  }
+  if (help.recent_average !== null && help.recent_average < 50) for (const p of recent) if (scorePct(p) < 50) add(p.sub_cohort_id ?? p.cohort_id, 1);
+  const current = new Set(list.filter((p) => !p.removed_at).map((p) => p.cohort_id));
+  const best = [...weight.entries()].sort((a, b) => b[1] - a[1] || Number(current.has(b[0])) - Number(current.has(a[0])))[0]?.[0];
+  return list.find((p) => p.cohort_id === best) ?? list.find((p) => !p.removed_at) ?? list[0];
+}
+
 /** Failed evaluations in scope (the "View" behind "2 evaluations failed"). */
 export async function failedList(ids: string[], now = new Date()) {
   const pairs = uniquePairs(await workPairs(ids), now).filter((p) => isFailedEvaluation(p.status, p.release_at));
   const names = new Map((await batchesIn(ids)).map((b) => [b.id, b.name]));
+  const authors = pairs.map((p) => p.created_by).filter((x): x is string => !!x);
+  const { rows: faculty } = await pool.query<{ id: string; name: string }>(`select id, name from public.profiles where id = any($1::uuid[]) and role = 'faculty'`, [[...new Set(authors)]]);
+  const facultyName = new Map(faculty.map((f) => [f.id, f.name]));
+  // Round 12 #3: ids for the read-only links (the assignment's summary in its batch report, and its faculty report).
   return pairs
-    .map((p) => ({ submission_id: p.submission_id, student: p.student_name, assignment: p.title, batch: names.get(p.sub_cohort_id ?? p.cohort_id) ?? '', submitted_at: p.submitted_at }))
+    .map((p) => {
+      const batchId = p.sub_cohort_id ?? p.cohort_id;
+      return {
+        submission_id: p.submission_id,
+        student: p.student_name,
+        student_id: p.student_id,
+        assignment: p.title,
+        assignment_id: p.assignment_id,
+        batch: names.get(batchId) ?? '',
+        batch_id: batchId,
+        faculty: p.created_by && facultyName.has(p.created_by) ? { id: p.created_by, name: facultyName.get(p.created_by)! } : null,
+        submitted_at: p.submitted_at,
+      };
+    })
     .sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at)));
 }
 
@@ -436,7 +483,7 @@ export async function studentProfile(studentId: string, visibleIds: string[], no
       state: p.submission_id ? reviewState(p.status, p.release_at) : isClosed(p, now) ? 'missed' : 'not_submitted',
       failed: isFailedEvaluation(p.status, p.release_at),
       late: !!p.is_late,
-      marks: p.status === 'released' && p.total_final !== null ? { total: p.total_final, max: p.total_marks, pct: round1(scorePct(p)) } : null,
+      marks: p.status === 'released' && p.total_final !== null ? { total: p.total_final, max: p.total_marks, pct: scorePct(p) } : null,
       date: p.submitted_at ?? p.deadline,
       deadline: p.deadline,
     }))

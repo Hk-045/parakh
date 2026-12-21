@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Archive, ArchiveRestore, BarChart3, ChevronLeft, Pencil, UserMinus, UserPlus } from 'lucide-react'
 import { api } from '@/lib/api'
-import { useApiMutation } from '@/lib/useApiMutation'
+import { useAdminMutation } from '@/lib/adminMutation'
 import { PROGRAM_LABEL, type AdminCohort, type Person } from '@/lib/types'
 import PageHeader from '@/components/PageHeader'
 import DataTable, { type Column } from '@/components/DataTable'
@@ -38,26 +38,41 @@ export default function AdminCohortDetail() {
 
   const q = useQuery({ queryKey: ['admin', 'cohort', id], queryFn: () => api<Detail>(`/admin/cohorts/${id}`) })
 
-  const remove = useApiMutation({
+  // Round 12 #1: the person leaves the list (and the count) at once; the lists refetch before the dialog closes.
+  const remove = useAdminMutation({
     fn: (p: Person) => api(`/admin/cohorts/${id}/members/${p.id}`, { method: 'DELETE' }),
-    success: 'Removed from batch',
-    invalidate: [['admin'], ['me']],
+    patch: (qc, p) =>
+      qc.setQueryData<Detail>(['admin', 'cohort', id], (d) => (d ? { ...d, faculty: d.faculty.filter((x) => x.id !== p.id), students: d.students.filter((x) => x.id !== p.id) } : d)),
+    alsoRefresh: [['me']],
+    success: (_r, p) => `${p.name} removed from the batch`,
   })
 
-  const archive = useApiMutation({
+  // Round 12 #10: say what happened ("Batch archived"), not "Saved".
+  const archive = useAdminMutation({
     fn: (restore: boolean) => api(`/admin/cohorts/${id}/${restore ? 'restore' : 'archive'}`, { method: 'POST' }),
-    success: 'Saved',
-    invalidate: [['admin'], ['me']],
+    patch: (qc, restore) =>
+      qc.setQueryData<Detail>(['admin', 'cohort', id], (d) => (d ? { ...d, cohort: { ...d.cohort, archived_at: restore ? null : new Date().toISOString() } } : d)),
+    alsoRefresh: [['me']],
+    success: (_r, restore) => (restore ? 'Batch restored' : 'Batch archived'),
   })
 
   const existingIds = useMemo(() => new Set([...(q.data?.faculty ?? []), ...(q.data?.students ?? [])].map((p) => p.id)), [q.data])
 
+  // Round 12 #10: an archived batch is read-only here (restore it first), like "Add people".
+  const archived = !!q.data?.cohort.archived_at
   const removeColumn: Column<Person> = {
     key: 'actions',
     header: '',
     align: 'right',
     cell: (p) => (
-      <Button variant="ghost" size="sm" aria-label={`Remove ${p.name}`} onClick={() => setRemoving(p)}>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={`Remove ${p.name}`}
+        disabled={archived || remove.isPending}
+        title={archived ? 'Restore the batch to change who is in it' : undefined}
+        onClick={() => setRemoving(p)}
+      >
         <UserMinus className="size-4" /> Remove
       </Button>
     ),
@@ -141,7 +156,7 @@ export default function AdminCohortDetail() {
             <h2 className="font-semibold">
               Faculty <span className="text-meta tabular-nums">({faculty.length})</span>
             </h2>
-            <Button variant="link" size="sm" onClick={() => setAdding('faculty')}>
+            <Button variant="link" size="sm" disabled={archived} title={archived ? 'Restore the batch to add faculty' : undefined} onClick={() => setAdding('faculty')}>
               Add faculty
             </Button>
           </div>
@@ -153,7 +168,11 @@ export default function AdminCohortDetail() {
               <EmptyState
                 title="No faculty yet"
                 description="Assign at least one faculty member so they can create assignments for this batch."
-                action={<Button onClick={() => setAdding('faculty')}>Add faculty</Button>}
+                action={
+                  <Button disabled={archived} onClick={() => setAdding('faculty')}>
+                    Add faculty
+                  </Button>
+                }
               />
             }
           />
@@ -173,7 +192,11 @@ export default function AdminCohortDetail() {
               <EmptyState
                 title="No students yet"
                 description="Add students so they see this batch's assignments."
-                action={<Button onClick={() => setAdding('student')}>Add students</Button>}
+                action={
+                  <Button disabled={archived} onClick={() => setAdding('student')}>
+                    Add students
+                  </Button>
+                }
               />
             }
           />

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { Loader2, Search } from 'lucide-react'
 import { api } from '@/lib/api'
-import { useApiMutation } from '@/lib/useApiMutation'
+import { useAdminMutation } from '@/lib/adminMutation'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -47,14 +47,14 @@ export default function AddPeopleDialog({ open, onOpenChange, cohortId, cohortNa
       .filter((u) => !q || `${u.name} ${u.email}`.toLowerCase().includes(q))
   }, [users.data, role, existingIds, query])
 
-  const add = useApiMutation({
+  const add = useAdminMutation({
     fn: () =>
       api<{ added: number }>(`/admin/cohorts/${cohortId}/members`, {
         method: 'POST',
         body: JSON.stringify({ role, user_ids: [...selected] }),
       }),
     success: (r) => `Added ${r.added} ${role === 'faculty' ? 'faculty' : r.added === 1 ? 'student' : 'students'}`,
-    invalidate: [['admin'], ['me']],
+    alsoRefresh: [['me']],
     onSuccess: () => onOpenChange(false),
   })
 
@@ -135,7 +135,7 @@ export default function AddPeopleDialog({ open, onOpenChange, cohortId, cohortNa
           <Button variant="outline" disabled={add.isPending} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button disabled={selected.size === 0 || add.isPending} onClick={() => add.mutate(undefined)}>
+          <Button disabled={selected.size === 0 || add.isPending} onClick={() => !add.isPending && add.mutate(undefined)}>
             {add.isPending && <Loader2 className="size-4 animate-spin" />}
             Add {selected.size > 0 ? selected.size : ''} {role === 'faculty' ? 'faculty' : selected.size === 1 ? 'student' : 'students'}
           </Button>

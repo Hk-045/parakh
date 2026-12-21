@@ -120,7 +120,7 @@ check('status: failed evaluation is counted on its own, and not when scheduled',
 {
   const rows = [released(8, { is_late: true, submitted_at: ago(9) }), released(6), pair()];
   const s = M.summarize(rows, NOW);
-  check('late submission: counts as submitted, not on time', s.submitted === 2 && s.on_time === 1 && s.submission_rate === 66.7 && s.on_time_rate === 33.3, `${s.submission_rate} / ${s.on_time_rate}`);
+  check('late submission: counts as submitted, not on time', s.submitted === 2 && s.on_time === 1 && Math.abs(s.submission_rate! - 200 / 3) < 1e-9 && Math.abs(s.on_time_rate! - 100 / 3) < 1e-9, `${s.submission_rate} / ${s.on_time_rate}`);
   check('average: released results only, as %', s.average === 70);
   const rt = M.summarize([released(8, { submitted_at: ago(10), released_at: ago(8) }), released(8, { submitted_at: ago(10), released_at: ago(6) }), released(8, { submitted_at: ago(10), released_at: ago(2) })], NOW);
   check('result time: median days from submission to first release', rt.result_days === 4, String(rt.result_days));
@@ -178,9 +178,67 @@ check('status: failed evaluation is counted on its own, and not when scheduled',
   check('batch line: needs attention says why first', M.batchLine({ status: 'needs_attention', reasons: ["only 61% submitted 'Customer churn prediction'"] }, { average: 80, on_time_rate: 80 }, null).text === "Needs attention: only 61% submitted 'Customer churn prediction'.");
   check('batch line: not enough data', /^Not enough data yet/.test(M.batchLine({ status: 'no_data', reasons: [] }, { average: null, on_time_rate: null }, null).text));
   const fl = M.facultyLine({ status: 'on_track', reasons: [] }, { assignments: 8, result_days: 2.2, waiting: 3, oldest_waiting_days: 4.2 }, 2);
-  check('faculty line', fl.text === 'Teaches 2 batches, gave 8 assignments. Results reach students in about 2 days. 3 reviews waiting, oldest 4 days.', fl.text);
-  const fa = M.facultyLine({ status: 'needs_attention', reasons: [] }, { assignments: 8, result_days: 2, waiting: 3, oldest_waiting_days: 6.4 }, 2);
-  check('faculty line: needs attention first', fa.text === 'Needs attention: 3 reviews waiting, oldest 6 days.', fa.text);
+  // Round 12 #15: the line names the problem; the numbers stay in the tiles.
+  check('faculty line: on track, no tile numbers repeated', fl.text === 'Teaches 2 batches. On track: no review has waited more than 5 days.', fl.text);
+  const fa = M.facultyLine({ status: 'needs_attention', reasons: [] }, { assignments: 8, result_days: 2, waiting: 3, oldest_waiting_days: 6.6 }, 2);
+  check('faculty line: overdue says the problem and the oldest wait', fa.text === 'Reviews are overdue. The oldest submission has been waiting 7 days.', fa.text);
+  const many = M.facultyLine({ status: 'needs_attention', reasons: [] }, { assignments: 8, result_days: 2, waiting: 23, oldest_waiting_days: 2 }, 2);
+  check('faculty line: 20+ waiting', many.text === '23 reviews are waiting.', many.text);
+  // Round 12 #14: a strong lowest skill is not called weak.
+  const strong = M.batchLine({ status: 'on_track', reasons: [] }, { average: 90, on_time_rate: 95 }, { category: 'viz', label: 'Visuals', average: 93.4, students_low: 0, criteria: 3 });
+  check('batch line: a 93% lowest skill is "Lowest-scoring", not weak', strong.text.endsWith('Lowest-scoring skill: Visuals (93% average).') && !/Weakest/.test(strong.text), strong.text);
+}
+
+// ---- Round 12 #5: rates from raw counts, rounded once on screen ----
+{
+  const rate = (sub: number, exp: number, late = 0) => {
+    const rows = [
+      ...Array.from({ length: sub - late }, () => released(8)),
+      ...Array.from({ length: late }, () => released(8, { is_late: true })),
+      ...Array.from({ length: exp - sub }, () => pair()),
+    ];
+    return M.summarize(rows, NOW);
+  };
+  const a = rate(26, 34);
+  check('26 of 34: exact rate leaves the server (76.47…, not 76.5)', a.submitted === 26 && a.expected === 34 && a.submission_rate === 2600 / 34 && Math.round(a.submission_rate!) === 76, String(a.submission_rate));
+  const b = rate(48, 53);
+  check('48 of 53: 90.57… → 91 once', Math.round(b.submission_rate!) === 91, String(b.submission_rate));
+  const c = rate(7, 10);
+  // The overall-rate rule alone (no single assignment); 7 of 10 on ONE assignment is also "30% missed" (its own rule).
+  check('exactly 70%: the rate rule is not triggered (not below 70)', c.submission_rate === 70 && M.batchHealth(c, []).status === 'on_track', String(c.submission_rate));
+  const c2 = rate(699, 1000);
+  check('69.9% is below 70% (compared unrounded)', M.batchHealth({ ...c2, average: 80 }, []).status === 'needs_attention');
+  const z = M.summarize([pair({ deadline: ago(-2) })], NOW);
+  check('zero expected: rate is null (never 0%)', z.expected === 0 && z.submission_rate === null && z.on_time_rate === null);
+  const l = rate(26, 34, 3);
+  check('late: submitted 26, on time 23 of 34', l.on_time === 23 && l.on_time_rate === 2300 / 34);
+  const sh = released(9, { student_id: 'shared', cohort_id: 'b1', sub_cohort_id: 'b1', submission_id: 'subS' });
+  const shared = M.summarize([sh, { ...sh, cohort_id: 'b2' }, pair()], NOW);
+  check('shared assignment (two batches): one student counts once → 1 of 2', shared.expected === 2 && shared.submitted === 1 && shared.submission_rate === 50);
+  const le = M.summarize([released(8), pair(), pair({ enrolled_at: ago(5) })], NOW);
+  check('late enrollment: a student who joined after the deadline is not expected → 1 of 2', le.expected === 2 && le.submission_rate === 50);
+}
+
+// ---- Round 12 #8 / #9: the help rule, and the batch the issue is in ----
+{
+  const id = 'r12';
+  const two = [released(4.9, { student_id: id, released_at: ago(1) }), released(4.9, { student_id: id, assignment_id: 'a2', released_at: ago(2) })];
+  const h = M.studentHelp(two, NOW);
+  check('help rule: 2 released results at 49% → needs help ("last 2")', h.needs_help && h.reasons[0] === 'average 49% in last 2', h.reasons.join('; '));
+  check('help rule text says "last 3; the last 2 if only 2 are released"', /the last 3; the last 2 if only 2 are released; one result alone never counts/.test(M.RULE_TEXT.student), M.RULE_TEXT.student);
+  const R = await import('../lib/reports.js');
+  const multi = [
+    released(8, { student_id: 'm', cohort_id: 'da', sub_cohort_id: 'da', assignment_id: 'x1' }),
+    pair({ student_id: 'm', cohort_id: 'ds', assignment_id: 'y1' }),
+    pair({ student_id: 'm', cohort_id: 'ds', assignment_id: 'y2', deadline: ago(4) }),
+  ];
+  check('multi-batch: the alert links to the batch with the missed work (DS), not the first batch (DA)', R.issueBatch(multi, NOW).cohort_id === 'ds', R.issueBatch(multi, NOW).cohort_id);
+  const lowIn = [
+    released(3, { student_id: 'm2', cohort_id: 'fsd', sub_cohort_id: 'fsd', assignment_id: 'f1', released_at: ago(1) }),
+    released(4, { student_id: 'm2', cohort_id: 'fsd', sub_cohort_id: 'fsd', assignment_id: 'f2', released_at: ago(2) }),
+    released(9, { student_id: 'm2', cohort_id: 'genai', sub_cohort_id: 'genai', assignment_id: 'g1', released_at: ago(3) }),
+  ];
+  check('multi-batch: low results link to the batch they were in', R.issueBatch(lowIn, NOW).cohort_id === 'fsd');
 }
 
 console.log(failures ? `\n${failures} check(s) failed.` : '\nAll report helper checks passed.');

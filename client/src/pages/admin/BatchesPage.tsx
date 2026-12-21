@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { GraduationCap } from 'lucide-react'
 import { api } from '@/lib/api'
 import type { BatchRow } from '@/lib/reports'
+import { ratePct } from '@/lib/rate'
 import PageHeader from '@/components/PageHeader'
 import EmptyState from '@/components/EmptyState'
 import DataTable, { type Column } from '@/components/DataTable'
@@ -47,7 +48,13 @@ export default function BatchesPage() {
         </span>
       ),
     },
-    { key: 'rate', header: 'Submitted', align: 'right', sortValue: (r) => r.submission_rate, cell: (r) => <RateBar value={r.submission_rate} status={r.status} /> },
+    {
+      key: 'rate',
+      header: 'Submitted',
+      align: 'right',
+      sortValue: (r) => r.submission_rate,
+      cell: (r) => <RateBar pct={ratePct(r.submitted, r.expected)} title={r.expected ? `${r.submitted} of ${r.expected} submitted` : undefined} />,
+    },
     { key: 'average', header: 'Average', align: 'right', hideOnMobile: true, sortValue: (r) => r.average, cell: (r) => <span className="tabular-nums">{r.average === null ? '–' : `${Math.round(r.average)}%`}</span> },
     { key: 'status', header: 'Status', sortValue: (r) => ORDER[r.status], cell: (r) => <HealthBadge status={r.status} reasons={r.reasons} /> },
   ]

@@ -13,12 +13,16 @@
  * Average score    released results only, as % of the assignment total.
  * Result time      median days from the latest submission to its FIRST release (a re-release does not move it).
  * Not enough data  no expected pair, or no released result: never shown as 0%, never "Needs attention" on its own.
+ *
+ * Round 12: rates, averages and day counts leave here unrounded (from the raw counts); the screen rounds once
+ * (client lib/rate.ts), and so do the sentences below (pctText). Rounding to 0.1 here first turned 26/34 = 76.47%
+ * into 76.5 and then "77%".
  */
 import { isFailedEvaluation, reviewState } from './status.js';
 
 const DAY_MS = 86_400_000;
-const round1 = (n: number) => Math.round(n * 10) / 10;
-const pctOf = (num: number, den: number) => (den > 0 ? (num / den) * 100 : null);
+// num * 100 / den (not num / den * 100): exact when the true value is whole, so 7 of 10 is 70, not 70.00000000000001.
+const pctOf = (num: number, den: number) => (den > 0 ? (num * 100) / den : null);
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 export function median(xs: number[]): number | null {
   if (!xs.length) return null;
@@ -40,7 +44,9 @@ export const RULES = {
 export const RULE_TEXT = {
   batch: `Needs attention when the submission rate is below ${RULES.batch.rate}%, the average is below ${RULES.batch.average}%, or ${RULES.batch.missedShare}% or more of the students did not submit a closed assignment.`,
   faculty: `Needs attention when a review has waited more than ${RULES.faculty.oldestDays} days, or ${RULES.faculty.waiting} or more reviews are waiting.`,
-  student: `Needs help after missing ${RULES.student.missed} or more closed assignments, or with an average below ${RULES.student.average}% over the last ${RULES.student.recent} released results.`,
+  // Round 12 #8: the rule as the code applies it: the last 3 released results, or the last 2 when only 2 are released
+  // (one result alone never counts). The wording changed, not the rule.
+  student: `Needs help after missing ${RULES.student.missed} or more closed assignments, or when the average of their most recent released results is below ${RULES.student.average}% (the last ${RULES.student.recent}; the last ${RULES.student.minResults} if only ${RULES.student.minResults} are released; one result alone never counts).`,
 };
 
 // ---- Rows ----------------------------------------------------------------------------------------------------
@@ -161,19 +167,19 @@ export function summarize(rows: WorkPair[], now: Date): Summary {
     submitted: submitted.length,
     on_time: onTime.length,
     missed: expected.length - submitted.length,
-    submission_rate: rate === null ? null : round1(rate),
-    on_time_rate: onTimeRate === null ? null : round1(onTimeRate),
+    submission_rate: rate,
+    on_time_rate: onTimeRate,
     released: released.length,
-    average: avg === null ? null : round1(avg),
+    average: avg,
     assignments: assignments.size,
     closed_assignments: [...assignments.values()].filter(Boolean).length,
     open_assignments: [...assignments.values()].filter((c) => !c).length,
     waiting: waiting.length,
     failed: subs.filter((p) => isFailedEvaluation(p.status, p.release_at)).length,
-    oldest_waiting_days: oldest === null ? null : round1(oldest),
+    oldest_waiting_days: oldest,
     reviewed: reviewed.length,
-    result_days: days === null ? null : round1(days),
-    changed_ai_pct: changed === null ? null : round1(changed),
+    result_days: days,
+    changed_ai_pct: changed,
     changed_ai: changedBase.filter((p) => p.ai_changed).length,
     changed_ai_base: changedBase.length,
   };
@@ -301,8 +307,8 @@ export function studentHelp(rows: WorkPair[], now: Date): StudentHelp {
     eligible: eligibleClosed.length,
     submitted: eligibleClosed.length - missed,
     released: released.length,
-    average: avg === null ? null : round1(avg),
-    recent_average: recent === null ? null : round1(recent),
+    average: avg,
+    recent_average: recent,
     last_submitted_at: subs.sort().at(-1) ?? null,
   };
 }
@@ -344,7 +350,7 @@ export function weakSkills(rows: SkillRow[], limit = 3): WeakSkill[] {
     .map(([category, c]) => ({
       category,
       label: c.label,
-      average: round1((c.marks / c.max) * 100),
+      average: (c.marks / c.max) * 100,
       students_low: [...c.students.values()].filter((s) => (s.m / s.x) * 100 < RULES.skill.lowPct).length,
       criteria: c.n,
     }))
@@ -365,7 +371,7 @@ export function strongestWeakest(rows: SkillRow[]): { strongest: WeakSkill | nul
     by.set(r.category, c);
   }
   const list = [...by.entries()]
-    .map(([category, c]) => ({ category, label: c.label, average: round1((c.m / c.x) * 100), students_low: 0, criteria: c.n }))
+    .map(([category, c]) => ({ category, label: c.label, average: (c.m / c.x) * 100, students_low: 0, criteria: c.n }))
     .sort((a, b) => a.average - b.average || a.label.localeCompare(b.label));
   if (list.length < 2) return { strongest: list[0] ?? null, weakest: null };
   return { strongest: list[list.length - 1], weakest: list[0] };
@@ -391,7 +397,9 @@ export function batchLine(h: Health, s: Pick<Summary, 'average' | 'on_time_rate'
   const parts = [`Doing well: ${pctText(s.average!)} average`];
   if (s.on_time_rate !== null) parts.push(`${pctText(s.on_time_rate)} of work submitted on time`);
   let text = `${parts.join(', ')}.`;
-  if (weakest) text += ` Weakest skill: ${weakest.label} — ${weakest.students_low} ${weakest.students_low === 1 ? 'student' : 'students'} scored below ${RULES.skill.lowPct}% here.`;
+  // Round 12 #14: a skill is "weak" only below 60%; a 93% skill is the lowest-scoring one, not a weak one.
+  if (weakest && weakest.average < RULES.skill.lowPct) text += ` Weakest skill: ${weakest.label} — ${weakest.students_low} ${weakest.students_low === 1 ? 'student' : 'students'} scored below ${RULES.skill.lowPct}% here.`;
+  else if (weakest) text += ` Lowest-scoring skill: ${weakest.label} (${pctText(weakest.average)} average).`;
   return { tone: 'neutral', text };
 }
 
@@ -402,14 +410,21 @@ export function daysText(d: number): string {
   return plural(r, 'day');
 }
 
+/**
+ * Round 12 #15: the faculty report's line names the problem, not the tile numbers again ("Reviews are overdue. The oldest
+ * submission has been waiting 7 days."). The page puts its action (View pending reviews) beside it.
+ */
 export function facultyLine(h: Health, s: Pick<Summary, 'assignments' | 'result_days' | 'waiting' | 'oldest_waiting_days'>, batches: number): Line {
-  const waiting = s.waiting
-    ? `${plural(s.waiting, 'review')} waiting${s.oldest_waiting_days !== null ? `, oldest ${daysText(s.oldest_waiting_days)}` : ''}.`
-    : 'No reviews waiting.';
-  if (h.status === 'needs_attention') return { tone: 'warning', text: `Needs attention: ${cap(waiting)}` };
-  if (s.assignments === 0) return { tone: 'neutral', text: `Teaches ${plural(batches, 'batch', 'batches')}. Not enough data yet — no assignments given.` };
-  const parts = [`Teaches ${plural(batches, 'batch', 'batches')}, gave ${plural(s.assignments, 'assignment')}.`];
-  if (s.result_days !== null) parts.push(`Results reach students in about ${daysText(s.result_days)}.`);
-  parts.push(waiting);
-  return { tone: 'neutral', text: parts.join(' ') };
+  const teaches = `Teaches ${plural(batches, 'batch', 'batches')}.`;
+  if (h.status === 'needs_attention') {
+    const parts: string[] = [];
+    if (s.oldest_waiting_days !== null && s.oldest_waiting_days > RULES.faculty.oldestDays) parts.push(`Reviews are overdue. The oldest submission has been waiting ${daysText(s.oldest_waiting_days)}.`);
+    if (s.waiting >= RULES.faculty.waiting) parts.push(`${plural(s.waiting, 'review')} ${s.waiting === 1 ? 'is' : 'are'} waiting.`);
+    return { tone: 'warning', text: parts.join(' ') || 'Reviews need attention.' };
+  }
+  if (s.assignments === 0) return { tone: 'neutral', text: `${teaches} Not enough data yet — no assignments given.` };
+  return {
+    tone: 'neutral',
+    text: s.waiting ? `${teaches} On track: no review has waited more than ${RULES.faculty.oldestDays} days.` : `${teaches} On track: no reviews waiting.`,
+  };
 }

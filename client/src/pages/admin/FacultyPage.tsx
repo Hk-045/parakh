@@ -3,12 +3,14 @@ import { useQuery } from '@tanstack/react-query'
 import { UserRound } from 'lucide-react'
 import { api } from '@/lib/api'
 import type { FacultyRow } from '@/lib/reports'
+import { ratePct } from '@/lib/rate'
 import PageHeader from '@/components/PageHeader'
 import EmptyState from '@/components/EmptyState'
 import DataTable, { type Column } from '@/components/DataTable'
 import { TableSkeleton } from '@/components/LoadingSkeleton'
 import { DomainFilter, HealthBadge, RateBar, SectionTitle } from '@/components/ReportBits'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 
 const ORDER = { needs_attention: 0, on_track: 1, no_data: 2 } as const
 
@@ -17,8 +19,16 @@ export default function FacultyPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const domain = params.get('domain') ?? 'All'
+  // Round 12 #7: the Overview's "Waiting for review" tile opens this list with ?waiting=1 (only faculty with reviews waiting, most first).
+  const waitingOnly = params.get('waiting') === '1'
   const q = useQuery({ queryKey: ['admin', 'reports', 'faculty'], queryFn: () => api<{ rule: string; items: FacultyRow[] }>('/admin/reports/faculty') })
-  const rows = (q.data?.items ?? []).filter((f) => domain === 'All' || f.domains.includes(domain))
+  const rows = (q.data?.items ?? []).filter((f) => (domain === 'All' || f.domains.includes(domain)) && (!waitingOnly || f.waiting > 0))
+  const setParam = (key: string, value: string | null) => {
+    const next = new URLSearchParams(params)
+    if (value === null) next.delete(key)
+    else next.set(key, value)
+    setParams(next, { replace: true })
+  }
 
   const columns: Column<FacultyRow>[] = [
     {
@@ -52,7 +62,14 @@ export default function FacultyPage() {
         </span>
       ),
     },
-    { key: 'rate', header: 'Submitted', align: 'right', hideOnMobile: true, sortValue: (r) => r.submission_rate, cell: (r) => <RateBar value={r.submission_rate} status={r.status} /> },
+    {
+      key: 'rate',
+      header: 'Submitted',
+      align: 'right',
+      hideOnMobile: true,
+      sortValue: (r) => r.submission_rate,
+      cell: (r) => <RateBar pct={ratePct(r.submitted, r.expected)} title={r.expected ? `${r.submitted} of ${r.expected} submitted` : undefined} />,
+    },
     { key: 'waiting', header: 'Waiting for review', align: 'right', sortValue: (r) => r.waiting, cell: (r) => <span className="tabular-nums">{r.waiting}</span> },
     { key: 'status', header: 'Status', sortValue: (r) => ORDER[r.status], cell: (r) => <HealthBadge status={r.status} reasons={r.reasons} /> },
   ]
@@ -73,17 +90,16 @@ export default function FacultyPage() {
           searchText={(r) => r.name}
           searchPlaceholder="Search faculty"
           toolbar={
-            <DomainFilter
-              value={domain}
-              onChange={(v) => {
-                const next = new URLSearchParams(params)
-                if (v === 'All') next.delete('domain')
-                else next.set('domain', v)
-                setParams(next, { replace: true })
-              }}
-            />
+            <>
+              <DomainFilter value={domain} onChange={(v) => setParam('domain', v === 'All' ? null : v)} />
+              <label className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 text-sm">
+                <Checkbox className="border-muted-foreground/60" checked={waitingOnly} onCheckedChange={(c) => setParam('waiting', c ? '1' : null)} />
+                Reviews waiting only
+              </label>
+            </>
           }
-          initialSort={{ key: 'status', dir: 'asc' }}
+          key={waitingOnly ? 'waiting' : 'all'}
+          initialSort={waitingOnly ? { key: 'waiting', dir: 'desc' } : { key: 'status', dir: 'asc' }}
           onRowClick={(r) => navigate(`/admin/faculty/${r.id}`)}
           empty={q.data.items.length ? undefined : <EmptyState icon={UserRound} title="No faculty yet" description="Add faculty in People, then assign them to batches." />}
         />

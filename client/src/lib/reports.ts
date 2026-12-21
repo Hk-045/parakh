@@ -22,8 +22,12 @@ export interface AdminOverview {
 export interface FailedItem {
   submission_id: string
   student: string
+  student_id: string
   assignment: string
+  assignment_id: string
   batch: string
+  batch_id: string
+  faculty: Person | null
   submitted_at: string | null
 }
 
@@ -36,6 +40,7 @@ export interface BatchRow {
   closed_assignments: number
   open_assignments: number
   expected: number
+  submitted: number
   submission_rate: number | null
   average: number | null
   released: number
@@ -51,7 +56,7 @@ export interface BatchReport {
   status: Health
   rule: string
   student_rule: string
-  tiles: { students: number; submission_rate: number | null; on_time_rate: number | null; average: number | null; expected: number; released: number }
+  tiles: { students: number; submission_rate: number | null; on_time_rate: number | null; average: number | null; expected: number; submitted: number; on_time: number; released: number }
   assignments: {
     assignment_id: string
     title: string
@@ -75,6 +80,8 @@ export interface FacultyRow {
   batches: { id: string; name: string; domain: string }[]
   assignments: number
   open_assignments: number
+  expected: number
+  submitted: number
   submission_rate: number | null
   waiting: number
   oldest_waiting_days: number | null
@@ -87,15 +94,15 @@ export interface FacultyReport {
   line: Line
   status: Health
   rule: string
-  tiles: { assignments: number; open_assignments: number; submission_rate: number | null; expected: number; result_days: number | null; released: number; waiting: number; oldest_waiting_days: number | null }
+  tiles: { assignments: number; open_assignments: number; submission_rate: number | null; expected: number; submitted: number; result_days: number | null; released: number; waiting: number; oldest_waiting_days: number | null }
   batches: { id: string; name: string; domain: string; students: number; assignments: number; submission_rate: number | null; average: number | null }[]
-  assignments: { id: string; title: string; deadline: string | null; closed: boolean; batches: string[]; eligible: number; submitted: number; reviewed: number; released: number; waiting: number }[]
+  assignments: { id: string; title: string; deadline: string | null; closed: boolean; batches: string[]; batch_ids: string[]; eligible: number; submitted: number; reviewed: number; released: number; waiting: number }[]
   habits: {
     changed_ai_pct: number | null
     changed_ai: number
     changed_ai_base: number
     concerns: { raised: number; resolved: number; open: number }
-    oldest_waiting: { assignment_id: string; batch_id: string; title: string; student: string; days: number } | null
+    oldest_waiting: { assignment_id: string; batch_id: string; title: string; student: string; student_id: string; days: number } | null
   }
 }
 
@@ -103,7 +110,20 @@ export const DOMAIN_FILTERS = ['All', 'DA', 'DS', 'FSD', 'GenAI'] as const
 
 /** "Not enough data yet" instead of a number we do not have (never 0%). */
 export const NO_DATA = 'Not enough data yet'
+/** An unrounded server percentage, rounded once for display (lib/rate.ts). */
 export const pct = (n: number | null) => (n === null ? null : `${Math.round(n)}%`)
+
+/**
+ * Round 12 #6/#16: where a read-only summary or profile was opened from, so its Back link returns there.
+ * Passed as router state (kept on refresh by the browser history entry).
+ */
+export interface FromState {
+  from?: { to: string; label: string }
+}
+
+/** Read-only assignment summary inside a batch report, with one student highlighted. */
+export const assignmentSummaryUrl = (batchId: string, assignmentId: string, studentId?: string) =>
+  `/admin/batches/${batchId}?assignment=${assignmentId}${studentId ? `&student=${studentId}` : ''}`
 
 export function daysText(d: number | null): string | null {
   if (d === null) return null

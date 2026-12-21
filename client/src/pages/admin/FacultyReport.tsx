@@ -1,13 +1,13 @@
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { daysText, pct, type FacultyReport as Data } from '@/lib/reports'
+import { assignmentSummaryUrl, daysText, pct, type FacultyReport as Data, type FromState } from '@/lib/reports'
 import { formatIst } from '@/lib/deadline'
 import PageHeader from '@/components/PageHeader'
 import EmptyState from '@/components/EmptyState'
 import DataTable, { type Column } from '@/components/DataTable'
 import { PageSkeleton } from '@/components/LoadingSkeleton'
-import { SummaryLine, Tile, Tiles } from '@/components/ReportBits'
+import { LINK, SummaryLine, Tile, Tiles } from '@/components/ReportBits'
 import { Button } from '@/components/ui/button'
 
 type BatchRow = Data['batches'][number]
@@ -22,7 +22,7 @@ export default function FacultyReport() {
     <>
       <PageHeader title={d?.faculty.name ?? 'Faculty report'} subtitle={d ? `Faculty${d.faculty.domains.length ? ` · ${d.faculty.domains.join(', ')}` : ''}` : undefined} />
       <p className="-mt-2 mb-4 text-sm">
-        <Link to="/admin/faculty" className="text-link">
+        <Link to="/admin/faculty" className={LINK}>
           ← All faculty
         </Link>
       </p>
@@ -116,7 +116,12 @@ function Body({ d }: { d: Data }) {
             {h.oldest_waiting ? (
               <>
                 Oldest waiting review: {h.oldest_waiting.student} ·{' '}
-                <Link to={`/admin/batches/${h.oldest_waiting.batch_id}`} className="text-link">
+                {/* Round 12 #6: the assignment's read-only summary with this student highlighted (never the grading workspace). */}
+                <Link
+                  to={assignmentSummaryUrl(h.oldest_waiting.batch_id, h.oldest_waiting.assignment_id, h.oldest_waiting.student_id)}
+                  state={{ from: { to: `/admin/faculty/${d.faculty.id}`, label: `${d.faculty.name}'s report` } } satisfies FromState}
+                  className={LINK}
+                >
                   {h.oldest_waiting.title}
                 </Link>{' '}
                 · waiting {daysText(h.oldest_waiting.days)?.toLowerCase()}

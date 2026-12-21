@@ -1,10 +1,11 @@
 import { createContext, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { NavLink, useLocation, useNavigate } from 'react-router'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 import { Check, LogOut, Menu } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
 import PersonaChangedBanner from '@/components/PersonaChangedBanner'
 import { NAV } from '@/lib/nav'
+import { homePathFor } from '@/lib/demo'
 import PersonaSwitcher from '@/components/PersonaSwitcher'
 import NotificationBell from '@/components/NotificationBell'
 import { api } from '@/lib/api'
@@ -18,13 +19,21 @@ const roleLabel = { admin: 'Admin · Academic head', faculty: 'Faculty', student
 /** The header element PageHeader portals its title and actions into. */
 export const HeaderSlotContext = createContext<HTMLElement | null>(null)
 
-function Logo({ compact }: { compact?: boolean }) {
+/** Round 13: the logo is a link to the signed-in role's home (same mapping as the login redirect). */
+function Logo({ compact, to, onNavigate }: { compact?: boolean; to: string; onNavigate?: () => void }) {
   return (
-    <div className={cn('flex items-center gap-2.5 pb-5', compact ? 'justify-center' : 'px-2')}>
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-[7px] bg-sidebar-logo">
-        <Check className="size-4 text-white" strokeWidth={2.5} />
-      </span>
-      {!compact && <span className="text-base font-semibold text-white">Parakh</span>}
+    <div className={cn('flex pb-5', compact ? 'justify-center' : 'px-2')}>
+      <Link
+        to={to}
+        onClick={onNavigate}
+        aria-label="Parakh home"
+        className="flex cursor-pointer items-center gap-2.5 rounded-lg no-underline focus-visible:outline-white"
+      >
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-[7px] bg-sidebar-logo">
+          <Check className="size-4 text-white" strokeWidth={2.5} />
+        </span>
+        {!compact && <span className="text-base font-semibold text-white">Parakh</span>}
+      </Link>
     </div>
   )
 }
@@ -50,7 +59,7 @@ function SidebarContent({ compact, onNavigate }: { compact?: boolean; onNavigate
 
   return (
     <div className={cn('flex h-full flex-col bg-sidebar py-5', compact ? 'px-2' : 'px-3.5')}>
-      <Logo compact={compact} />
+      <Logo compact={compact} to={homePathFor(profile.role)} onNavigate={onNavigate} />
       <nav aria-label="Main" className="flex flex-1 flex-col gap-1">
         {NAV[profile.role].map(({ to, label, icon: Icon, end, count: staticCount }) => {
           const count = counts[to] ?? staticCount

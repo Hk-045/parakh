@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { Navigate, useNavigate } from 'react-router'
+import { useState, type FormEvent, type MouseEvent } from 'react'
+import { Link, Navigate, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ArrowRight, Check, FileSearch, Loader2, ShieldCheck, UserCheck } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
@@ -132,6 +132,12 @@ export default function Landing() {
     run('form', () => signIn(email.trim(), password))
   }
 
+  function onLogo(e: MouseEvent) {
+    if (window.location.pathname !== '/') return
+    e.preventDefault()
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   const cur = PANELS[role]
   const roleLabel = ORDER.find(([r]) => r === role)![1].toLowerCase()
 
@@ -140,10 +146,13 @@ export default function Landing() {
       <header className="border-b bg-card">
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary">
-              <Check className="size-[18px] text-white" strokeWidth={2.5} />
-            </span>
-            <span className="text-lg font-semibold tracking-tight">Parakh</span>
+            {/* Round 13: on / the logo scrolls smoothly to the top; from any other page it goes to /. */}
+            <Link to="/" onClick={onLogo} aria-label="Parakh home" className="flex cursor-pointer items-center gap-2.5 rounded-lg text-foreground no-underline">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary">
+                <Check className="size-[18px] text-white" strokeWidth={2.5} />
+              </span>
+              <span className="text-lg font-semibold tracking-tight">Parakh</span>
+            </Link>
             <span className="text-meta hidden border-l pl-3 sm:inline">Assignment evaluation for Skills and IOI</span>
           </div>
           <Button variant="outline" size="lg" onClick={() => setSignInOpen(true)}>
@@ -314,6 +323,7 @@ export default function Landing() {
               {busy === 'form' && <Loader2 className="size-4 animate-spin" />}
               Sign in
             </Button>
+            <p className="text-meta text-center">No account? Your admin adds you. To look around, close this and pick a demo role.</p>
           </form>
         </DialogContent>
       </Dialog>

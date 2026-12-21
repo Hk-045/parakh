@@ -12,6 +12,7 @@ import CheckBadge, { VerifyChip, type VerifyKind } from '@/components/CheckBadge
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { detailRepeatsLabel } from '@/lib/checkText'
 import { cn } from '@/lib/utils'
 
 export interface Detail {
@@ -775,8 +776,15 @@ export function StaticChecks({ report }: { report: StaticReport }) {
                 <li key={c.id} data-check={c.label.toLowerCase()} className="flex items-start gap-2 border-t px-3 py-2 first:border-t-0">
                   <VerifyChip kind={STATIC_MARK[c.status].kind} label={STATIC_MARK[c.status].label} className="mt-0.5 shrink-0" />
                   <div className="min-w-0 text-sm">
-                    <span className="font-medium">{c.label}</span>
-                    <p className="text-meta break-words">{c.detail}</p>
+                    {/* Round 13.2: a description that starts with the label is shown alone (no label twice). */}
+                    {detailRepeatsLabel(c.label, c.detail) ? (
+                      <p className="break-words">{c.detail}</p>
+                    ) : (
+                      <>
+                        <span className="font-medium">{c.label}</span>
+                        <p className="text-meta break-words">{c.detail}</p>
+                      </>
+                    )}
                     {c.refs.length > 0 && (
                       <div className="mt-1 flex flex-wrap gap-1">
                         {/* Round 13 #9a: one chip per place ("cell 10", not "cell 10 cell 10 cell 10"). */}

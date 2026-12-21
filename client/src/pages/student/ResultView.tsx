@@ -15,6 +15,7 @@ import { MiniTable, evidenceLabel, fmt } from '../faculty/SubmissionPanel'
 import { formatIst, formatIstDate } from '@/lib/deadline'
 import { feedbackPoints, lostMarks, matchImprovements } from '@/lib/lostMarks'
 import { forStudent, reviewClosedText, studentCheckLabel } from '@/lib/studentWords'
+import { detailRepeatsLabel } from '@/lib/checkText'
 import { scorePct } from '@/lib/studentStatus'
 import { checksSummary, levelText } from '@/lib/resultWords'
 
@@ -575,7 +576,14 @@ function ChecksList({ title, note, checks, deadline, kpi, back, onBack }: { titl
             >
               <VerifyChip kind={m.kind} label={m.label} className="mt-0.5 shrink-0" />
               <span className="min-w-0">
-                <span className="font-medium">{studentCheckLabel(c.label, c.status)}</span> <span className="break-words text-muted-foreground">{forStudent(c.detail)}</span>
+                {/* Round 13.2: a description that starts with the label is shown alone (no label twice). */}
+                {detailRepeatsLabel(studentCheckLabel(c.label, c.status), forStudent(c.detail)) ? (
+                  <span className="break-words">{forStudent(c.detail)}</span>
+                ) : (
+                  <>
+                    <span className="font-medium">{studentCheckLabel(c.label, c.status)}</span> <span className="break-words text-muted-foreground">{forStudent(c.detail)}</span>
+                  </>
+                )}
               </span>
             </li>
           )

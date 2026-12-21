@@ -91,7 +91,9 @@ function SqlQuestion({ assignmentId, label, prompt, value: initial, onChange, di
         placeholder="SELECT …"
         spellCheck={false}
         disabled={disabled}
-        className="font-mono text-[13px]"
+        // Round 13.2: the base textarea sizes to its content with a 64px floor, so `rows` alone did nothing. Lines are
+        // 20px (leading-5): start at 6 lines and grow with the text up to 14, then scroll. 1.125rem = padding + border.
+        className="font-mono text-[13px] leading-5 min-h-[calc(6*1.25rem+1.125rem)] max-h-[calc(14*1.25rem+1.125rem)] overflow-y-auto"
       />
       <span id={`sql-keys-${label}`} className="sr-only">Tab indents. Press Escape, then Tab, to move on. Control+Enter runs the query on the sample data.</span>
       <div className="flex flex-wrap items-center gap-2">

@@ -18,6 +18,7 @@
     "test:import-summary": "tsx src/lib/people.test.ts",
     "test:student-status": "tsx src/lib/studentStatus.test.ts",
     "test:result-words": "tsx src/lib/resultWords.test.ts",
+    "test:check-text": "tsx src/lib/checkText.test.ts",
     "test:sql-draft": "tsx src/lib/sqlDraft.test.ts"
   },
   "dependencies": {

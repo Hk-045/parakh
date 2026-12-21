@@ -69,6 +69,15 @@ test('#1 SQL drafts belong to one student: refresh, persona switch, back/forward
   await expect(page.getByTestId('sql-keys-hint')).toHaveCount(1)
   await expect(page.getByText(/Tab indents ·/)).toHaveCount(1)
   await expect(box(page, 'Q1')).toHaveAttribute('rows', '6')
+  // Round 13.2: the rendered height really is ~6 lines (20px each), not the 64px textarea floor; it grows to 14, then scrolls.
+  const h = async () => (await box(page, 'Q1').boundingBox())!.height
+  expect(await h(), 'starts at about 6 lines').toBeGreaterThanOrEqual(6 * 20 + 16)
+  await box(page, 'Q1').fill(Array.from({ length: 10 }, (_, i) => `-- line ${i + 1}`).join('\n'))
+  const ten = await h()
+  expect(ten, 'grows with the text').toBeGreaterThan(6 * 20 + 18 + 40)
+  await box(page, 'Q1').fill(Array.from({ length: 30 }, (_, i) => `-- line ${i + 1}`).join('\n'))
+  expect(await h(), 'stops at 14 lines').toBeLessThanOrEqual(14 * 20 + 20)
+  await box(page, 'Q1').fill('')
   await expect(box(page, 'Q1')).toHaveAccessibleDescription(/Escape, then Tab/)
   for (const [i, q] of (fx.open_questions as string[]).entries()) await box(page, q).fill(aAnswers[i])
   await page.waitForTimeout(1500)

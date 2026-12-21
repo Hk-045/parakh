@@ -8,7 +8,6 @@ import { api, ApiError } from '@/lib/api'
 import { problemField, showField } from '@/lib/draftField'
 import { useAuth } from '@/auth/AuthProvider'
 import {
-  formatDeadline,
   formatBytes,
   rubricTotal,
   UPLOAD_MIME,
@@ -425,7 +424,7 @@ export default function AssignmentEditorPage() {
         : null
 
   const subtitle = readOnly
-    ? `Published · deadline ${formatDeadline(a.deadline)}${a.mine ? '' : ' · created by a colleague'}`
+    ? `Published · deadline ${a.deadline ? formatIst(a.deadline) : '–'}${a.deadline && Date.parse(a.deadline) < Date.now() ? ' (closed)' : ''}${a.mine ? '' : ' · created by a colleague'}`
     : `Draft · ${doc.origin?.source === 'template' ? 'from a template' : doc.origin?.source === 'upload' ? 'from an uploaded document' : 'AI draft'}`
 
   return (

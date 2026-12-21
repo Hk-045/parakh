@@ -114,11 +114,11 @@ export default function SubmissionsCard({
       key: "name",
       header: "Student",
       sortValue: (r) => r.name,
-      className: "min-w-[180px]",
+      className: "min-w-[140px]",
       cell: (r) => (
-        <div className="min-w-0">
+        <div className="min-w-0 max-w-[140px]">
           <div className="font-medium">{r.name}</div>
-          <div className="text-meta truncate">{r.email}</div>
+          <div className="text-meta truncate" title={r.email}>{r.email}</div>
         </div>
       ),
     },
@@ -126,7 +126,9 @@ export default function SubmissionsCard({
       key: "cohort",
       header: "Batch",
       sortValue: (r) => r.cohort_name,
-      cell: (r) => <span className="text-muted-foreground">{r.cohort_name}</span>,
+      className: "w-[150px] min-w-[150px]",
+      // Two lines at most; the full name on hover (never shortened in the text itself).
+      cell: (r) => <span className="line-clamp-2 text-[13px] text-muted-foreground [text-wrap:balance]" title={r.cohort_name}>{r.cohort_name}</span>,
       hideOnMobile: true,
     },
     {
@@ -172,7 +174,7 @@ export default function SubmissionsCard({
       key: "attention",
       header: "Needs attention",
       sortValue: (r) => attentionReason(r) ?? "",
-      className: "min-w-[180px] max-w-[280px]",
+      className: "min-w-[96px] max-w-[130px]",
       cell: (r) => {
         const why = attentionReason(r);
         return why ? <span className="text-[13px] text-status-warning-fg" data-testid="attention-reason">{why}</span> : <span className="text-muted-foreground">–</span>;
@@ -185,12 +187,14 @@ export default function SubmissionsCard({
       hideOnMobile: true,
       cell: (r) =>
         r.submitted_at ? (
-          <div className="tabular-nums whitespace-nowrap">
-            {formatWhen(r.submitted_at)}
-            <div className="text-meta">
-              #{r.receipt_code}
-              {r.attempts > 1 ? ` · ${r.attempts} attempts` : ""}
-            </div>
+          // Date and time on two lines so the action column fits at 1280; the receipt code stays one hover away.
+          <div className="whitespace-nowrap text-[13px] tabular-nums" title={`Receipt #${r.receipt_code}`}>
+            {formatWhen(r.submitted_at)
+              .split(", ")
+              .map((part, i) => (
+                <div key={i} className={i ? "text-meta" : undefined}>{part}</div>
+              ))}
+            {r.attempts > 1 && <div className="text-meta">{r.attempts} attempts</div>}
           </div>
         ) : (
           <span className="text-muted-foreground">–</span>
@@ -200,6 +204,8 @@ export default function SubmissionsCard({
       key: "action",
       header: "",
       align: "right",
+      // Sticky so the row action stays in view even when a narrow screen scrolls the table sideways.
+      className: "sticky right-0 bg-card",
       cell: (r) =>
         !r.submission_id ? null : (
           <Button

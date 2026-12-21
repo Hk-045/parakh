@@ -451,7 +451,7 @@ function QueuePanel({
                   'flex w-full flex-col gap-1.5 border-t border-l-[3px] border-l-transparent px-4 py-3 text-left first:border-t-0 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
                   // Round 6 §3: flagged work stands out in the list (amber rule) until it is the one open.
                   !active && r.bucket === 'closer_look' && 'border-l-warning-icon/70',
-                  active && 'border-l-primary bg-[#EEF5F0]',
+                  active && 'border-l-primary bg-status-success-bg shadow-[inset_0_0_0_1px_rgba(22,61,48,0.15)]',
                 )}
               >
                 <span className="flex items-baseline justify-between gap-2">
@@ -886,7 +886,7 @@ function SubmissionReview({
         {timeline && <TimelineDetails id={id} detail={detail.data} />}
         <EvidenceViewer viewer={data!.viewer} detail={detail.data} focus={focus} />
       </section>
-      <aside aria-label="AI draft and marks" className="w-full shrink-0 border-t bg-card px-5 lg:h-full lg:w-[380px] lg:overflow-y-auto lg:border-t-0 lg:border-l">
+      <aside aria-label="AI draft and marks" className="w-full shrink-0 border-t bg-card px-5 lg:h-full lg:w-[380px] lg:overflow-y-auto lg:border-t-0 lg:border-l xl:w-[400px] 2xl:w-[440px]">
         <MarkingPanel
           data={data!}
           detail={detail.data}

@@ -214,13 +214,15 @@ export default function MarkingPanel({
   const reviewReason = ai
     ? needsReviewReason({ flags: ai.flags, injection: safety?.injection[0] ?? null, secrets: safety?.secrets ?? null, confidence: ai.confidence, reasons: ai.confidence_reasons })
     : null
-  const disagree = (ai?.flags ?? []).filter((f) => f.type === 'ai_code_disagree')
+  const disagree = (ai?.flags ?? []).filter((f) => f.type === 'ai_code_disagree' && !(reviewReason && sameText(f.detail, reviewReason)))
   const offTopic = ai?.relevance === 'off_topic'
   // Round 7: a requirement asking for a formula or function is "Partly" when code found no formulas in the workbook
   // (the server sets this for new results; this keeps results stored before the rule consistent).
   const reqStatus = (q: { requirement: string; status: 'found' | 'missing' | 'partly' }) =>
     q.status === 'found' && detail?.excel_check?.formula_count === 0 && ASKS_FOR_FORMULA.test(q.requirement) ? 'partly' : q.status
-  const otherFlags = (ai?.flags ?? []).filter((f) => !['ai_code_disagree', 'prompt_injection', 'off_topic'].includes(f.type))
+  // Round 12B #19: a flag whose whole detail is the "Needs your review" line is not said again in a banner.
+  const saidAbove = (f: { detail: string }) => !!reviewReason && sameText(f.detail, reviewReason)
+  const otherFlags = (ai?.flags ?? []).filter((f) => !['ai_code_disagree', 'prompt_injection', 'off_topic'].includes(f.type) && !saidAbove(f))
   const manual = !ai
   const editingReleased = !!edit?.on && data.submission.status === 'released'
   const locked = !data.reviewable && !editingReleased
@@ -277,20 +279,18 @@ export default function MarkingPanel({
           <span className="text-right tabular-nums">
             <span className="text-[26px] leading-none font-semibold">{fmt(t.after)}</span>
             <span className="text-base text-muted-foreground"> / {fmt(data.max_total)}</span>
-            {ai && (
-              <span className="text-[13px] text-muted-foreground">
-                {' · '}
-                {editedAny ? `AI ${fmt(aiAfter)}` : `${ai.confidence[0].toUpperCase()}${ai.confidence.slice(1)} confidence`}
-              </span>
-            )}
+            {ai && editedAny && <span className="text-[13px] text-muted-foreground"> · AI {fmt(aiAfter)}</span>}
           </span>
         </div>
       )}
       {ai && (
-        // At most two badges: confidence and the most important flag. How it was checked is plain text with an ⓘ.
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        // Round 12B #19: one chip per warning, each once: the confidence, then every distinct flag. How it was checked
+        // is plain text with an ⓘ.
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="warning-chips">
           <ConfidenceBadge confidence={ai.confidence} reasons={ai.confidence_reasons} />
-          {topFlag(ai.flags) && <StatusBadge label={`Flagged: ${flagReason(topFlag(ai.flags)!)}`} tone="warning" />}
+          {flagChips(ai.flags).map((label) => (
+            <StatusBadge key={label} label={label} tone="warning" />
+          ))}
           <MethodNote verified={ai.badge === 'verified'} />
         </div>
       )}
@@ -298,7 +298,17 @@ export default function MarkingPanel({
         // Round 11 #3: the reason in one line, from the draft's own flags and checks.
         <p className="-mt-2 flex items-start gap-1.5 text-[13px] font-medium text-foreground">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning-icon" aria-hidden />
-          <span>Needs your review: {reviewReason}.</span>
+          <span>
+            Needs your review: {reviewReason}.
+            {reasonPlace(reviewReason) && (
+              <>
+                {' '}
+                <button type="button" className="font-semibold whitespace-nowrap text-link underline-offset-2 hover:underline" onClick={() => onEvidence(reasonPlace(reviewReason)!.evidence)}>
+                  View {reasonPlace(reviewReason)!.label} →
+                </button>
+              </>
+            )}
+          </span>
         </p>
       )}
       {/* What code checked, as a fact of its own: "4 of 5 answers correct" is not the AI's confidence. */}
@@ -315,8 +325,9 @@ export default function MarkingPanel({
         <div role="alert" className={FLAG_BANNER}>
           <span className="flex items-center gap-1.5 font-semibold">
             <TriangleAlert className="size-4 shrink-0 text-warning-icon" aria-hidden />
-            Possible prompt injection: {safety.injection[0].at}
-            {safety.injection.length > 1 && ` and ${safety.injection.length - 1} more`}
+            {/* Round 12B #19: the reason line above already names the place; here, what it says. */}
+            {reviewReason?.startsWith('Possible hidden instruction') ? 'What the hidden instruction says' : `Possible prompt injection: ${safety.injection[0].at}`}
+            {safety.injection.length > 1 && ` (and ${safety.injection.length - 1} more)`}
           </span>
           <span className="font-mono text-xs break-words">{safety.injection[0].snippet}</span>
           <span>The AI was told to ignore it. No marks were changed: check the work and decide.</span>
@@ -420,6 +431,7 @@ export default function MarkingPanel({
             onValue={(v) => setMarking((m) => ({ ...m, marks: { ...m.marks, [r.id]: v } }))}
             onNote={(v) => setMarking((m) => ({ ...m, notes: { ...m.notes, [r.id]: v } }))}
             onEvidence={onEvidence}
+            draftConfidence={ai?.confidence}
           />
         ))}
       </ol>
@@ -448,7 +460,7 @@ export default function MarkingPanel({
                     key={j}
                     type="button"
                     onClick={() => onEvidence(e)}
-                    className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="max-w-full rounded bg-muted px-1.5 py-0.5 text-left font-mono text-[11px] break-all text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
                     {evidenceLabel(e)}
                   </button>
@@ -605,6 +617,7 @@ function CriterionRow({
   onValue,
   onNote,
   onEvidence,
+  draftConfidence,
 }: {
   r: RubricRow
   ai: AiCriterion | undefined
@@ -614,6 +627,7 @@ function CriterionRow({
   onValue: (v: string) => void
   onNote: (v: string) => void
   onEvidence: (e: Evidence) => void
+  draftConfidence?: 'high' | 'medium' | 'low'
 }) {
   const v = parse(value)
   const bad = value.trim() !== '' && (v === null || Number.isNaN(v) || v < 0 || v > r.max_marks)
@@ -660,7 +674,8 @@ function CriterionRow({
       {bad && <span className="text-[12px] text-status-error-fg">Use a number from 0 to {fmt(r.max_marks)} (steps of 0.5).</span>}
       <div className="flex flex-wrap items-center gap-1.5">
         {edited && <StatusBadge label={`Edited · AI ${fmt(ai!.marks)} → you ${fmt(shown!)}`} tone="ai" className="h-5 text-[11px] tabular-nums" />}
-        {ai && ai.confidence !== 'high' && <StatusBadge status={`${ai.confidence}_confidence`} className="h-5 text-[11px]" />}
+        {/* Round 12B #19: only when this skill is less sure than the draft as a whole (the chip at the top says the rest). */}
+        {ai && ai.confidence !== 'high' && ai.confidence !== draftConfidence && <StatusBadge status={`${ai.confidence}_confidence`} className="h-5 text-[11px]" />}
       </div>
       {ai ? <ReasonBlock ai={ai} max={r.max_marks} /> : <p className="text-meta">{r.description}</p>}
       {ai && ai.evidence.length > 0 && (
@@ -671,7 +686,7 @@ function CriterionRow({
               type="button"
               title={e.quote ?? 'Open this in the work'}
               onClick={() => onEvidence(e)}
-              className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="max-w-full rounded bg-muted px-1.5 py-0.5 text-left font-mono text-[11px] break-all text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               {evidenceLabel(e)}
             </button>
@@ -893,16 +908,34 @@ function ConfidenceBadge({ confidence, reasons }: { confidence: 'high' | 'medium
   )
 }
 
-/** The one flag worth a badge: hidden instruction first, then off-topic, disagreement, then any other. */
-const FLAG_ORDER = ['prompt_injection', 'off_topic', 'different_dataset', 'ai_code_disagree', 'ungrounded_claim', 'hardcoded_output', 'unreadable', 'external_links', 'dialect']
-function topFlag(flags: { type: string; detail: string }[]): { type: string; detail: string } | undefined {
-  const real = flags.filter((f) => f.type !== 'partial_match' || flags.length === 1)
-  return [...real].sort((a, b) => rank(a.type) - rank(b.type))[0]
-  function rank(t: string) {
-    const i = FLAG_ORDER.indexOf(t)
-    return i === -1 ? FLAG_ORDER.length : i
-  }
+/** Same words, ignoring case, spaces and the final full stop. */
+const sameText = (a: string, b: string) => {
+  const n = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim()
+  return n(a) === n(b)
 }
+
+/** One chip per distinct flag, most important first ("Hidden instruction", "Partial match", "AI and code disagree"). */
+function flagChips(flags: { type: string; detail: string }[]): string[] {
+  const sorted = [...flags].sort((a, b) => rankOf(a.type) - rankOf(b.type))
+  const labels = sorted.map((f) => flagReason(f)).map((l) => (l === 'AI and code disagree' ? l : l.charAt(0).toUpperCase() + l.slice(1)))
+  return [...new Set(labels)]
+}
+const rankOf = (t: string) => {
+  const i = FLAG_ORDER.indexOf(t)
+  return i === -1 ? FLAG_ORDER.length : i
+}
+
+/** "View Q4 →" / "View README.md, line 3 →": the place a review reason names, when it names one. */
+function reasonPlace(reason: string): { label: string; evidence: Evidence } | null {
+  const file = reason.match(/\bin ([\w./-]+\.\w+), line (\d+)/)
+  if (file) return { label: `${file[1]}, line ${file[2]}`, evidence: { file: file[1], line_start: Number(file[2]) } }
+  const q = reason.match(/\b(Q\d+)\b/)
+  if (q) return { label: q[1], evidence: { question: q[1] } }
+  return null
+}
+
+/** Flag order for the chips: hidden instruction first, then off-topic, disagreement, then any other. */
+const FLAG_ORDER = ['prompt_injection', 'off_topic', 'different_dataset', 'ai_code_disagree', 'ungrounded_claim', 'hardcoded_output', 'unreadable', 'external_links', 'dialect']
 
 /** "Checked by running" / "Read by AI" as plain text with an ⓘ, not another badge. */
 function MethodNote({ verified }: { verified: boolean }) {

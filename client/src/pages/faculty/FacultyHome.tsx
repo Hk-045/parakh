@@ -103,7 +103,7 @@ function NextActions({ rows }: { rows: AssignmentListItem[] }) {
               <span className="text-[13px] font-medium text-muted-foreground">To review</span>
               <span className="text-[26px] leading-8 font-semibold tabular-nums">{total}</span>
               <span className="text-meta">
-                {plural(total, 'submission')} across {plural(waiting.length, 'assignment')}
+                {total === 1 ? 'submission' : 'submissions'} across {plural(waiting.length, 'assignment')}
               </span>
             </div>
             <Button asChild size="lg" className="h-auto min-h-11 max-w-full px-6 py-2 text-[15px] whitespace-normal">
@@ -255,8 +255,10 @@ function Batches({ cohorts }: { cohorts: CohortSummary[] }) {
               </span>
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta">
                 <StatusBadge label={c.domain} tone="neutral" />
-                <span>{c.program === 'ioi' ? 'IOI' : 'Skills'}</span>
-                {c.start_date && <span className="whitespace-nowrap">· Started {formatDate(c.start_date)}</span>}
+                <span>
+                  {c.program === 'ioi' ? 'IOI' : 'Skills'}
+                  {c.start_date && <span className="whitespace-nowrap"> · Started {formatDate(c.start_date)}</span>}
+                </span>
               </span>
               {c.faculty_names && <span className="text-meta">Faculty: {c.faculty_names}</span>}
               {q.isPending ? (

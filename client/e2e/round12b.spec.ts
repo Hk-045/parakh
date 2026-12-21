@@ -291,7 +291,8 @@ test('#12 Today: next actions first, counts from the queue buckets, start with t
   await page.goto('/faculty')
   // Queue 7 (3 ready + 4 closer) · shared 1 ready (Aarav) · open 1 ready (Aarav) · early 1 closer (Bela, medium).
   const start = page.getByTestId('start-reviewing')
-  await expect(start).toContainText('10 submissions across 4 assignments', { timeout: 20_000 })
+  await expect(start).toContainText('submissions across 4 assignments', { timeout: 20_000 })
+  await expect(start.getByText('10', { exact: true })).toBeVisible()
   await expect(start.getByRole('link', { name: `Start with ${fx.queue_title} · 7` })).toBeVisible()
   await expect(page.getByText('Ready to release', { exact: true }).locator('..')).toContainText('5')
   await expect(page.getByText('Needs a closer look', { exact: true }).locator('..')).toContainText('5')

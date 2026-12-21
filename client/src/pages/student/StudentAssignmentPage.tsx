@@ -611,6 +611,10 @@ function SubmitPanel({
             </div>
           )}
           {type === 'code' && (
+            // Round 13 #8: static guidance only (no scanner at upload); masking still happens before the AI reads it.
+            <p className="text-meta" data-testid="code-secrets-hint">Remove API keys, passwords and private configuration files before submitting.</p>
+          )}
+          {type === 'code' && (
             <div className="space-y-1.5">
               <Label htmlFor="pasted">
                 Or paste your code <span className="font-normal text-muted-foreground">(optional)</span>

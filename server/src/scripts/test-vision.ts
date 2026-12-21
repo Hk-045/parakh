@@ -121,9 +121,9 @@ async function unitChecks() {
   const someWrong = pp(ai([{ page: 2, visual: 'Revenue by region' }], 3), { crossChecked: 5, allMatch: false });
   check('vision with a cross-check mismatch → medium', someWrong.confidence === 'medium' && /not every KPI matches/.test(someWrong.confidence_reasons.join()), someWrong.confidence_reasons.join('; '));
   const badPage = pp(ai([{ page: 3, visual: 'Map' }]), { crossChecked: 5, allMatch: true });
-  check('evidence on a page that does not exist is removed → that criterion low', badPage.criteria.every((c) => c.evidence.length === 0 && c.confidence === 'low') && /page 3 does not exist/.test(badPage.criteria[0].notes.join()), badPage.criteria[0].notes.join());
+  check('evidence on a page that does not exist is removed → that criterion low', badPage.criteria.every((c) => c.evidence.length === 0 && c.confidence === 'low') && !/does not exist/.test(badPage.criteria[0].notes.join()) /* Round 6: that bookkeeping goes to the server log, not to faculty */, badPage.criteria[0].notes.join());
   const noPage = pp(ai([{ visual: 'Revenue chart' }]), { crossChecked: 5, allMatch: true });
-  check('a visual without its page is removed', noPage.criteria[0].evidence.length === 0 && /needs its page/.test(noPage.criteria[0].notes.join()));
+  check('a visual without its page is removed', noPage.criteria[0].evidence.length === 0 && noPage.criteria[0].confidence === 'low' && !/needs its page/.test(noPage.criteria[0].notes.join()));
   const disagree = pp(ai(), { crossChecked: 5, allMatch: false }, { 'kpi:Total revenue 2024': 'the dashboard shows ₹86,26,150, expected 11585000' });
   check('full marks citing the KPI card that differs → "AI and code check disagree", low', disagree.flags.some((f) => f.type === 'ai_code_disagree' && /86,26,150/.test(f.detail)) && disagree.confidence === 'low', JSON.stringify(disagree.flags).slice(0, 160));
   // Round 4: "AI and code disagree" only on correctness criteria, on every engine: Chart choice / Layout cite the wrong KPI card → no flag.
@@ -346,7 +346,7 @@ async function apiChecks(mistakes: { submissionId: string; assignmentId: string 
 
   // Template extras: the dataset to download (sample answers are not served in the product).
   const a = JSON.parse(seen[3].text);
-  check('student: dataset offered, no sample answers in the API', /^sales_data_[a-z0-9_]+\.xlsx$/.test(a.dataset) && !('sample_kinds' in a) && !('samples_available' in a), a.dataset);
+  check('student: dataset offered, no sample answers in the API', a.dataset === 'sales_data.xlsx' /* Round 13 #11b: the name the instructions use */ && !('sample_kinds' in a) && !('samples_available' in a), a.dataset);
 }
 
 async function main() {

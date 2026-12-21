@@ -18,6 +18,7 @@ import { runStaticChecks, staticEventLine, staticFacts, type StaticReport } from
 import { safetyFacts, type SafetyReport } from '../../safety/index.js';
 import { formatIst } from '../../lib/time.js';
 import { sampleFacts } from './samples.js';
+import { applicableStaticReport, taskText } from '../static/applicable.js';
 
 /**
  * The evaluation job (CLAUDE.md §9): one AI call per submission, then code checks on the answer.
@@ -317,10 +318,12 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     }
   }
   // Repos, code and notebooks: static checks (code reads the work, never runs it).
-  let staticCheck: StaticReport | null = s.checks?.static ?? null;
+  // Round 13 #9a: modelling checks only when the task or the notebook is about a model (also for a stored report).
+  const task = taskText({ problem_statement: a.problem_statement, grader_notes: a.grader_notes, rubric: rubricRows });
+  let staticCheck: StaticReport | null = s.checks?.static ? applicableStaticReport(s.checks.static as StaticReport, task) : null;
   if (['github', 'code', 'notebook'].includes(s.type) && !staticCheck) {
     try {
-      staticCheck = runStaticChecks(s.type, s.bundle, a.domain);
+      staticCheck = runStaticChecks(s.type, s.bundle, a.domain, task);
       if (staticCheck) {
         await event(s.id, 'static_started', s.type === 'notebook' ? 'Reading your notebook (nothing is run)' : 'Reading your code (nothing is run)');
         await pool.query(`update public.evidence_bundles set checks = coalesce(checks, '{}'::jsonb) || jsonb_build_object('static', $2::jsonb) where submission_id = $1`, [s.id, JSON.stringify(staticCheck)]);
@@ -483,6 +486,12 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     // Round 5 P1-6: GenAI sample answers; the source PDF is not part of the submission, so nobody checks them against it.
     samplesUnchecked: s.type === 'github' && ((s.sample_outputs ?? []) as unknown[]).length > 0 && !files.some((f) => /\.pdf$/i.test(f.name ?? '')),
     sampleFacts: sampleFacts(s.sample_outputs),
+    // Round 13 #9c: notebook charts saved as a few pixels (read from the PNG header at ingestion).
+    blankCharts: (() => {
+      const cells = s.type === 'notebook' ? ((s.bundle?.cells ?? []) as { index: number; blank_images?: { width: number; height: number }[] }[]).filter((c) => c.blank_images?.length) : [];
+      return cells.length ? cells.map((c) => `cell ${c.index}: ${c.blank_images!.map((b) => `${b.width}×${b.height} px`).join(', ')}`).join('; ') : undefined;
+    })(),
+    samplesWithPdf: s.type === 'github' && ((s.sample_outputs ?? []) as unknown[]).length > 0 && files.some((f) => /\.pdf$/i.test(f.name ?? '')),
     runtimeErrors: !!(s.bundle?.errors?.length || sqlCheck?.results.some((r) => r.status === 'error' || r.status === 'dialect_error')),
     staticMissing: staticCheck ? staticCheck.checks.filter((c) => c.missing).map((c) => ({ id: c.id, label: c.label, detail: c.detail, topics: c.topics, refs: c.refs, check: c.label })) : undefined,
     vision: isVision ? { crossChecked: cross?.total ?? 0, allMatch: !!cross && cross.total > 0 && cross.matched === cross.total, matched: cross?.matched ?? 0 } : undefined,

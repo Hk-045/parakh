@@ -21,6 +21,8 @@ function check(label: string, ok: boolean, detail = '') {
 const created: string[] = [];
 const one = async (sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows[0];
 const SECRET = 'SECRET-ANSWER-777';
+/** Random UUIDs can contain "4970" (a79358449701): ids are not values, so they are left out of the leak search. */
+const noIds = (t: string) => t.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>');
 
 function units() {
   const r = (status: string, confidence: string | null, flags: unknown[] = [], has_ai = true) => ({ status, confidence, flags, has_ai });
@@ -198,7 +200,7 @@ async function api() {
     const r = pv.json?.result ?? {};
     const aiOnly = JSON.stringify({ ...r, note_to_student: null, improvements: (r.improvements ?? []).filter((t: string) => t !== `Filter 2024 to get ${SECRET}`) });
     check('preview as student before the deadline: no expected value in any AI text (reasons, evidence, feedback, checks)',
-      pv.status === 200 && !aiOnly.includes(SECRET) && !/4,?970/.test(aiOnly) && !!r.answers_hidden_until && pv.json.unmarked?.length === rubric.length, aiOnly.slice(0, 200));
+      pv.status === 200 && !aiOnly.includes(SECRET) && !/4,?970/.test(noIds(aiOnly)) && !!r.answers_hidden_until && pv.json.unmarked?.length === rubric.length, aiOnly.slice(0, 200));
     check('preview before the deadline: the faculty note and their own point are shown word for word',
       r.note_to_student === `Q2 should be ${SECRET}.` && (r.improvements ?? []).includes(`Filter 2024 to get ${SECRET}`), JSON.stringify([r.note_to_student, r.improvements]));
     const w = (pv.json?.protected_warnings ?? []) as { where: string; values: string[] }[];
@@ -236,7 +238,7 @@ async function api() {
   const ev1 = await call(st1, 'GET', `/submissions/${ids.harish}/events`);
   const all = r1.text + ev1.text;
   check('before the deadline: no expected value anywhere in the student JSON (result + events)',
-    !all.includes(SECRET) && !/4970|4,970/.test(all) && res.criteria[0].evidence[0].quote.includes('after the deadline'), all.match(/.{40}(?:4970|4,970|SECRET).{20}/)?.[0] ?? '');
+    !all.includes(SECRET) && !/4970|4,970/.test(noIds(all)) && res.criteria[0].evidence[0].quote.includes('after the deadline'), all.match(/.{40}(?:4970|4,970|SECRET).{20}/)?.[0] ?? '');
   check('redaction reads cleanly: no "₹the expected value", no doubled phrase',
     !/₹\s?the expected|the expected value|\ba the\b|\bthe the\b|\(shown after the deadline\)/.test(all), res.criteria[0].evidence[0].quote);
   check('cohort average hidden with fewer than 5 released results', res?.cohort_average === null);

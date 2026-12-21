@@ -26,6 +26,8 @@ const POLARITY: Record<string, { pass: string; problem: string; neutral: string 
   'secrets': { pass: 'No secrets found', problem: 'Possible secret found — value hidden', neutral: 'Secrets check' },
   'hardcoded output': { pass: 'Answers read from the tables', problem: 'Answer entered manually', neutral: 'Hardcoded output check' },
   'missing files': { pass: 'No files missing', problem: 'Files missing', neutral: 'Required files check' },
+  // Round 13 #9c
+  'chart images': { pass: 'Chart images saved', problem: 'Chart image missing or blank', neutral: 'Chart image check' },
 };
 
 /** A "pass" whose detail only says nothing was found to look at: not a pass. */

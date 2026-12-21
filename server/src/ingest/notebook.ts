@@ -10,6 +10,8 @@ export interface NotebookEvidence {
     source: string;
     outputs: { kind: string; text: string; truncated: boolean }[];
     images: number;
+    /** Round 13 #9c: saved images smaller than 50×50 px (blank or broken charts) */
+    blank_images?: { width: number; height: number }[];
     error: { ename: string; evalue: string } | null;
   }[];
   code_cells: number;
@@ -22,6 +24,17 @@ export interface NotebookEvidence {
 }
 
 const MAX_OUTPUT_CHARS = 2000;
+/** Round 13 #9c: a saved chart smaller than this (either side, in px) is treated as missing or blank. */
+export const BLANK_IMAGE_PX = 50;
+
+/** Width and height of a base64 PNG from its IHDR header (no image library), or null if it is not a PNG. */
+export function pngSize(b64: unknown): { width: number; height: number } | null {
+  const text = Array.isArray(b64) ? b64.join('') : typeof b64 === 'string' ? b64 : '';
+  if (!text) return null;
+  const head = Buffer.from(text.replace(/\s+/g, '').slice(0, 64), 'base64');
+  if (head.length < 24 || head.readUInt32BE(0) !== 0x89504e47 || head.toString('ascii', 12, 16) !== 'IHDR') return null;
+  return { width: head.readUInt32BE(16), height: head.readUInt32BE(20) };
+}
 const MAX_CELL_BYTES = 20 * 1024;
 const join = (v: unknown) => (Array.isArray(v) ? v.join('') : typeof v === 'string' ? v : '');
 // Strip ANSI colour codes from tracebacks.
@@ -86,6 +99,8 @@ export function ingestNotebook(buf: Buffer): NotebookEvidence {
         }
         const data = o.data ?? {};
         for (const k of Object.keys(data)) if (k.startsWith('image/')) cell.images++;
+        const size = pngSize(data['image/png']);
+        if (size && (size.width < BLANK_IMAGE_PX || size.height < BLANK_IMAGE_PX)) (cell.blank_images ??= []).push(size);
         const text = o.output_type === 'stream' ? join(o.text) : join(data['text/plain']);
         if (text) {
           cell.outputs.push({ kind: o.output_type ?? 'output', text: text.slice(0, MAX_OUTPUT_CHARS), truncated: text.length > MAX_OUTPUT_CHARS });

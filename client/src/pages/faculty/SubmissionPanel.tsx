@@ -779,7 +779,8 @@ export function StaticChecks({ report }: { report: StaticReport }) {
                     <p className="text-meta break-words">{c.detail}</p>
                     {c.refs.length > 0 && (
                       <div className="mt-1 flex flex-wrap gap-1">
-                        {c.refs.slice(0, 6).map((r, i) => (
+                        {/* Round 13 #9a: one chip per place ("cell 10", not "cell 10 cell 10 cell 10"). */}
+                        {[...new Map(c.refs.map((r) => [refLabel(r), r])).values()].slice(0, 6).map((r, i) => (
                           <span key={i} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
                             {refLabel(r)}
                           </span>

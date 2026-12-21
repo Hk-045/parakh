@@ -9,7 +9,7 @@ import { getVisibleCohortIds } from '../middleware/roles.js';
 import { notify } from '../lib/notify.js';
 import { env } from '../env.js';
 import { formatIst } from '../lib/time.js';
-import { cohortAverage, protectSource, rubricLevels, studentResultView } from './student.js';
+import { assignmentTask, cohortAverage, protectSource, rubricLevels, studentResultView } from './student.js';
 import { answerSecrets, facultyTextWarnings } from '../lib/answer-guard.js';
 import { isSampleCriterion, presentUncheckedSamples, samplesWereUnchecked } from '../engines/evaluate/samples.js';
 import { allChecks, presentEvidenceChecks } from '../lib/checkLabels.js';
@@ -278,7 +278,7 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
           version: r.review_version,
           // Round 12D #5: samples without their PDF read the same in every stored result (words only).
           ai_result: shownResult(samplesWereUnchecked(r.ai_result) ? presentUncheckedSamples(r.ai_result, s.sample_outputs, isSampleCriterion) : r.ai_result, r.checks),
-          final_result: shownResult(r.final_result && samplesWereUnchecked(r.ai_result) ? presentUncheckedSamples(r.final_result, s.sample_outputs, isSampleCriterion) : r.final_result, r.checks),
+          final_result: shownResult(r.final_result && samplesWereUnchecked(r.ai_result) ? presentUncheckedSamples(r.final_result, s.sample_outputs, isSampleCriterion, r.ai_result) : r.final_result, r.checks),
           reviewed_at: r.reviewed_at,
           reviewed_by_name: r.reviewed_by_name,
           released_at: r.released_at,
@@ -781,6 +781,7 @@ reviewRouter.post('/faculty/review/:id/preview', async (req, res) => {
     // Round 12D #15: the same rubric levels as the student's page (preview == result).
     rubric: await rubricLevels(s.assignment_id),
     samples: s.sample_outputs,
+    task: await assignmentTask(s.assignment_id),
   });
   res.json({
     receipt: { id: s.id, deadline: s.deadline, sql_answers: s.sql_answers ?? null, type: s.type, title: s.assignment_title },

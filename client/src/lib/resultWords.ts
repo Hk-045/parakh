@@ -30,9 +30,11 @@ export function checksSummary(r: Pick<StudentResult, 'sql' | 'checks' | 'checks_
   const how =
     r.checks_title === 'Dashboard numbers checked'
       ? `${n(list.length, 'number', 'numbers')} checked against the dataset`
-      : r.checks_title === 'Code checks (nothing was run)'
-        ? `${n(list.length, 'check', 'checks')} read from your code (nothing was run)`
-        : `${n(list.length, 'check', 'checks')} read from your file`
+      : r.checks_title === 'Checks on your notebook'
+        ? `${n(list.length, 'check', 'checks')} on your notebook (it was not rerun)`
+        : r.checks_title === 'Checks based on your submitted code' || r.checks_title === 'Code checks (nothing was run)'
+          ? `${n(list.length, 'check', 'checks')} read from your code (nothing was run)`
+          : `${n(list.length, 'check', 'checks')} read from your file`
   return {
     what: how,
     parts: [

@@ -3,11 +3,11 @@ import { checkNotebook, checkRepo, unnumber, type StaticReport } from './checks.
 export * from './checks.js';
 
 /** Static checks for a repo, code upload or notebook bundle; null for other types or an empty bundle. */
-export function runStaticChecks(type: string, bundle: any, domain: string): StaticReport | null {
+export function runStaticChecks(type: string, bundle: any, domain: string, task?: string): StaticReport | null {
   if (!bundle) return null;
   if (type === 'notebook') {
     if (!bundle.cells?.length) return null;
-    return checkNotebook({ cells: bundle.cells, not_run: bundle.not_run ?? [], errors: bundle.errors ?? [], metrics: bundle.metrics ?? [] });
+    return checkNotebook({ cells: bundle.cells, not_run: bundle.not_run ?? [], errors: bundle.errors ?? [], metrics: bundle.metrics ?? [] }, task);
   }
   if (type === 'github' || type === 'code') {
     const files = ((bundle.files ?? []) as { path: string; numbered: string }[]).map((f) => ({ path: f.path, lines: unnumber(f.numbered ?? '') }));

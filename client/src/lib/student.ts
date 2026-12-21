@@ -193,6 +193,8 @@ export interface StudentResult {
   sql: { total: number; matched: number; expected_visible: boolean; results: StudentSqlResult[] } | null
   checks: ResultCheck[] | null
   checks_title: string | null
+  /** Round 13 #9b: what the engine did ("We inspected your code and saved outputs. Parakh did not rerun the notebook.") */
+  checks_note?: string | null
   off_topic?: boolean
   off_topic_note?: string | null
   answers_hidden_until?: string | null

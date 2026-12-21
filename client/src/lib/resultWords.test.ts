@@ -19,7 +19,7 @@ const sql = { checks: null, checks_title: null, sql: { total: 5, matched: 3, res
 check('sql: run by code, matched, attention, not answered', line(checksSummary(sql as never)) === '5 queries run by code · 3 matched · 1 needs attention · 1 not answered', String(line(checksSummary(sql as never))))
 const kpi = { sql: null, checks_title: 'Dashboard numbers checked', checks: [{ label: 'a', detail: '', status: 'pass' }] }
 check('dashboard: checked against the dataset (singular)', line(checksSummary(kpi as never)) === '1 number checked against the dataset · 1 passed', String(line(checksSummary(kpi as never))))
-const stat = { sql: null, checks_title: 'Code checks (nothing was run)', checks: [{ label: 'a', detail: '', status: 'pass' }, { label: 'b', detail: '', status: 'warn' }] }
+const stat = { sql: null, checks_title: 'Checks based on your submitted code', checks: [{ label: 'a', detail: '', status: 'pass' }, { label: 'b', detail: '', status: 'warn' }] }
 check('code checks: read, nothing run', line(checksSummary(stat as never)) === '2 checks read from your code (nothing was run) · 1 passed · 1 needs attention', String(line(checksSummary(stat as never))))
 check('no checks → no line', checksSummary({ sql: null, checks: [], checks_title: null } as never) === null)
 

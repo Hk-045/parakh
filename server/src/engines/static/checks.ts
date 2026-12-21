@@ -1,3 +1,4 @@
+import { ML_CHECK_IDS, modellingCode, modellingTask } from './applicable.js';
 /**
  * Static checks (CLAUDE.md §8, domain-aware repo checks): code READS the submission, it never runs it.
  * Every finding is a heuristic with a file:line or cell reference. The AI gets them as facts it may
@@ -779,11 +780,11 @@ export function checkRepo(input: {
 
 /** Notebooks (DS). */
 export function checkNotebook(nb: {
-  cells: { index: number; type: string; execution_count: number | null; source: string; outputs: unknown[] }[];
+  cells: { index: number; type: string; execution_count: number | null; source: string; outputs: unknown[]; blank_images?: { width: number; height: number }[] }[];
   not_run: number[];
   errors: { cell: number; ename: string; evalue: string }[];
   metrics: { cell: number; text: string }[];
-}): StaticReport {
+}, task?: string): StaticReport {
   const cells: DsCell[] = nb.cells
     .filter((c) => c.type === 'code' || c.type === 'markdown')
     .map((c) => ({
@@ -794,7 +795,25 @@ export function checkNotebook(nb: {
       has_outputs: c.outputs.length > 0,
     }));
   const r = dsChecks(cells, nb);
-  return { ...summarise('notebook', ['ds'], r.checks, [], r.flags, nb.metrics), project: 'notebook', project_reason: 'a Jupyter notebook' };
+  // Round 13 #9a: modelling checks only for modelling work (the task asks for it, or the notebook trains a model).
+  // Callers without the task (older tests) keep every check, as before.
+  const modelling = task === undefined || modellingTask(task) || modellingCode(cells.filter((c) => c.type === 'code').flatMap((c) => c.lines));
+  const checks = modelling ? r.checks : r.checks.filter((c) => !ML_CHECK_IDS.has(c.id)).map((c) => (c.id === 'eda' ? { ...c, status: 'info' as const, missing: false } : c));
+  // Round 13 #9c: a saved chart of a few pixels is not a chart (code reads the image size; nothing is drawn).
+  const blank = nb.cells.filter((c) => c.blank_images?.length);
+  if (blank.length) {
+    checks.push({
+      id: 'blank_chart',
+      group: 'ds',
+      label: 'Chart images',
+      status: 'warn',
+      detail: `Chart image missing or blank: ${blank.map((c) => `cell ${c.index} saved a ${c.blank_images!.map((b) => `${b.width}×${b.height} px`).join(', ')} image`).join('; ')}`,
+      refs: blank.map((c) => ({ cell: c.index })),
+      missing: true,
+      topics: ['chart', 'plot', 'visual', 'graph', 'figure'],
+    });
+  }
+  return { ...summarise('notebook', ['ds'], checks, [], r.flags, nb.metrics), project: 'notebook', project_reason: 'a Jupyter notebook' };
 }
 
 /** Pipeline line (faculty only before release): "Routes ✓ 6 (server/src/routes/todos.js:8-36)…" */

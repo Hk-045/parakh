@@ -3,6 +3,8 @@ import { hideTest } from '../lib/testData.js';
 import { answerSecrets, guardDeep, hideAnswers, type ProtectSource } from '../lib/answer-guard.js';
 import { hedgeSampleClaims, isSampleCriterion, presentUncheckedSamples, samplesWereUnchecked } from '../engines/evaluate/samples.js';
 import { allChecks, presentCheck, presentEvidenceChecks } from '../lib/checkLabels.js';
+import { applicableStaticReport, taskText } from '../engines/static/applicable.js';
+import { studentRubricText } from '../lib/studentText.js';
 import { judgesResults, methodOnly } from '../engines/evaluate/postprocess.js';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -190,12 +192,13 @@ studentRouter.get('/student/assignments/:id', async (req, res) => {
     server_time: new Date().toISOString(),
     cohorts: cohorts.rows,
     questions: sql ? questions.rows : (a.type_config?.questions ?? []),
-    rubric: rubric.rows,
+    // Round 13 #11a: no grader labels ("Output only:") in what students read.
+    rubric: rubric.rows.map((r: { description: string | null }) => ({ ...r, description: studentRubricText(r.description) })),
     tables: sql && a.sql_schema ? describeTables(a.sql_schema) : [],
     question_file: file ? { name: file.name, mime: file.mime } : null,
     accepts: withLimits(a.submission_type === 'github' && a.domain === 'GenAI' ? GENAI_SCREENSHOTS : TYPE_FILES[a.submission_type]),
     // Round 5 P1-8: the file name carries the assignment (two assignments' sales_data.xlsx are told apart), with its size.
-    dataset: datasetFor(a) ? downloadName(datasetFor(a)!.name, a.title) : null,
+    dataset: datasetFor(a) ? downloadName(datasetFor(a)!.name, a.title, `${a.problem_statement ?? ''}\n${a.type_config?.type_notes ?? ''}`) : null,
     dataset_info: datasetFor(a) ? await datasetInfo(datasetFor(a)!) : null,
     submissions: history.rows,
   });
@@ -229,7 +232,11 @@ function datasetFor(a: StudentAssignment): { name: string; path?: string } | und
 }
 
 /** "sales_data.xlsx" + "Quarterly sales dashboard" → "sales_data_quarterly_sales_dashboard.xlsx" */
-export function downloadName(name: string, title: string): string {
+export function downloadName(name: string, title: string, instructions = ''): string {
+  // Round 13 #11b: when the task names the file ("read employees.csv"), students get exactly that name, so their
+  // read_csv("employees.csv") works. Otherwise the assignment's slug tells two files of the same name apart.
+  const named = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (instructions && new RegExp(`(^|[^\\w.-])${named}(?![\\w-])`, 'i').test(instructions)) return name;
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40).replace(/_+$/, '');
   const m = name.match(/^(.*?)(\.[a-z0-9]+)$/i);
   return slug ? `${m ? m[1] : name}_${slug}${m ? m[2] : ''}` : name;
@@ -271,7 +278,7 @@ studentRouter.get('/student/assignments/:id/dataset', async (req, res) => {
     throw new HttpError(502, "Couldn't get the dataset. Try again.");
   }
   res.setHeader('Content-Type', datasetMime(file.name));
-  res.setHeader('Content-Disposition', `attachment; filename="${downloadName(file.name, a.title)}"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${downloadName(file.name, a.title, `${a.problem_statement ?? ''}\n${a.type_config?.type_notes ?? ''}`)}"`);
   res.send(buf);
 });
 
@@ -551,14 +558,24 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
   if (!e?.final_result) return null;
   const open = !e.concerns_close_at || Date.now() <= new Date(e.concerns_close_at).getTime();
   // The cohort average, this result's concerns and the reply hint don't depend on each other: one wait, not three.
-  const [avg, concerns, replyHintText, protect, rubric] = await Promise.all([
+  const [avg, concerns, replyHintText, protect, rubric, task] = await Promise.all([
     cohortAverage(assignmentId, cohortId),
     concernsForResult(e.id),
     open ? replyHint(e.released_by, e.released_by_name) : Promise.resolve(null),
     Date.now() > new Date(deadline).getTime() ? Promise.resolve(undefined) : protectSource(assignmentId, ownSql),
     rubricLevels(assignmentId),
+    assignmentTask(assignmentId),
   ]);
-  return studentResultView({ e, deadline, type, avg, concerns, replyHintText, open, protect, samples, rubric });
+  return studentResultView({ e, deadline, type, avg, concerns, replyHintText, open, protect, samples, rubric, task });
+}
+
+/** Round 13 #9a: the assignment's own words (task, grader notes, rubric), to know which notebook checks apply. */
+export async function assignmentTask(assignmentId: string): Promise<string> {
+  const [{ rows: [a] }, { rows: rubric }] = await Promise.all([
+    pool.query(`select problem_statement, coalesce(nullif(grader_notes, ''), draft->>'grader_notes', '') as grader_notes from public.assignments where id = $1`, [assignmentId]),
+    pool.query(`select name, description from public.rubric_criteria where assignment_id = $1`, [assignmentId]),
+  ]);
+  return taskText({ problem_statement: a?.problem_statement, grader_notes: a?.grader_notes, rubric });
 }
 
 export type RubricLevels = { id: string; name: string; description: string | null; category?: string | null; levels: unknown }[];
@@ -630,6 +647,8 @@ export function studentResultView(o: {
   samples?: unknown;
   /** Round 12D #15: the rubric's levels, for "How this was scored" */
   rubric?: RubricLevels;
+  /** Round 13 #9a: the assignment's words; without it every stored check is shown, as before */
+  task?: string;
 }) {
   const { e, deadline, type, avg, concerns, replyHintText, open } = o;
   const ai = e.ai_result ?? {};
@@ -637,12 +656,13 @@ export function studentResultView(o: {
   const unchecked = samplesWereUnchecked(ai);
   const f = unchecked
     ? (() => {
-        const shown = presentUncheckedSamples(e.final_result, o.samples, isSampleCriterion);
+        const shown = presentUncheckedSamples(e.final_result, o.samples, isSampleCriterion, ai);
         return { ...shown, strengths: ((e.final_result.strengths ?? []) as string[]).map((t) => (aiOwn(ai.strengths, t) ? hedgeSampleClaims(t) : t)) };
       })()
     : e.final_result;
   const afterDeadline = Date.now() > new Date(deadline).getTime();
-  const checks = e.checks ?? {};
+  // Round 13 #9a: only the checks that apply (no modelling checks on a non-modelling notebook), one chip per place.
+  const checks = o.task !== undefined && e.checks?.static ? { ...e.checks, static: applicableStaticReport(e.checks.static, o.task) } : (e.checks ?? {});
   // Before the deadline, the words never quote an expected value or spell out the SQL fix (audit P0-3a).
   const secrets = afterDeadline ? null : answerSecrets(checks, ai.cross_check, o.protect ?? {});
   const guard = (t: string) => (secrets ? hideAnswers(t, secrets, type === 'sql') : t);
@@ -675,7 +695,7 @@ export function studentResultView(o: {
         .map((c) => presentCheck({ label: c.label, status: c.status, detail: c.detail }))
     : null;
   const stat: Check[] | null = checks.static
-    ? (checks.static.checks as any[]).filter((c) => c.status !== 'na' && c.status !== 'info').map((c) => presentCheck({ label: c.label, status: c.status, detail: c.detail }))
+    ? (checks.static.checks as any[]).filter((c) => c.status !== 'na' && c.status !== 'info').map((c) => notebookWords(presentCheck({ id: c.id, label: c.label, status: c.status, detail: c.detail })))
     : null;
   const cross = ai.cross_check
     ? (ai.cross_check.results as any[]).filter((r) => r.status !== 'not_run').map((r) => ({
@@ -720,8 +740,8 @@ export function studentResultView(o: {
       name: c.name,
       marks: c.marks,
       max_marks: c.max_marks,
-      reason: guard(c.reason),
-      lost_because: c.lost_because || null,
+      reason: studentRubricText(guard(c.reason)),
+      lost_because: studentRubricText(c.lost_because || null),
       evidence: presentEvidenceChecks(c.evidence ?? [], allChecks(checks)),
       adjusted: !!c.edited,
       faculty_note: c.concern_note || c.faculty_note || null,
@@ -753,7 +773,15 @@ export function studentResultView(o: {
     cohort_average: avg.n >= COHORT_AVERAGE_MIN && avg.avg !== null ? Math.round(avg.avg * 10) / 10 : null,
     sql,
     checks: excel ?? cross ?? stat,
-    checks_title: excel ? 'Checked with code' : cross ? 'Dashboard numbers checked' : stat ? 'Code checks (nothing was run)' : null,
+    // Round 13 #9b: say what the engine did, and only that.
+    checks_title: excel ? 'Checked with code' : cross ? 'Dashboard numbers checked' : stat ? (type === 'notebook' ? NOTEBOOK_CHECKS_TITLE : CODE_CHECKS_TITLE) : null,
+    checks_note: excel
+      ? 'We read the formulas and the values saved in your workbook. Parakh did not recalculate it.'
+      : stat
+        ? type === 'notebook'
+          ? 'We inspected your code and saved outputs. Parakh did not rerun the notebook.'
+          : 'We inspected the submitted files without running the application.'
+        : null,
     // Security findings (values masked at ingestion). Prompt-injection details stay with faculty.
     // Round 5 P2-16: off-topic work leads with "Doesn't match the assignment" (before any praise).
     off_topic: (f.relevance ?? ai.relevance) === 'off_topic',
@@ -765,13 +793,32 @@ export function studentResultView(o: {
   return secrets ? guardDeep(result, secrets, type === 'sql', STUDENT_OWN) : result;
 }
 
+export const NOTEBOOK_CHECKS_TITLE = 'Checks on your notebook';
+export const CODE_CHECKS_TITLE = 'Checks based on your submitted code';
+
+/**
+ * Round 13 #9b: the notebook's run-state checks in words that match what was done (the saved file was read; nothing
+ * was rerun). "Notebook run · every code cell has run" right under "nothing was run" read as a contradiction.
+ */
+export function notebookWords<T extends { id?: string; label: string; status: string; detail?: string }>(c: T): Omit<T, 'id'> {
+  const { id, ...rest } = c;
+  if (id === 'not_run') {
+    const label = 'Saved execution records';
+    if (c.status === 'pass') return { ...rest, label, detail: 'Saved execution records found for all code cells.' };
+    if (c.status === 'fail') return { ...rest, label, detail: 'No saved outputs found. Run all cells and save the notebook.' };
+    return { ...rest, label };
+  }
+  if (id === 'order' && (c.status === 'warn' || c.status === 'fail')) return { ...rest, detail: `Cells were run out of order. Some results may be outdated. ${c.detail ?? ''}`.trim() };
+  return rest;
+}
+
 type Level = { label: string; marks: number; description: string };
 function levelsOf(rubric: RubricLevels | undefined, id: string, guard: (t: string) => string): Level[] {
   const raw = rubric?.find((r) => r.id === id)?.levels;
   if (!Array.isArray(raw)) return [];
   return (raw as { label?: unknown; marks?: unknown; description?: unknown }[])
     .filter((l) => l && typeof l.label === 'string' && Number.isFinite(Number(l.marks)))
-    .map((l) => ({ label: String(l.label), marks: Number(l.marks), description: guard(String(l.description ?? '')) }));
+    .map((l) => ({ label: String(l.label), marks: Number(l.marks), description: studentRubricText(guard(String(l.description ?? ''))) }));
 }
 
 const aiOwn = (list: unknown, t: string) => Array.isArray(list) && list.includes(t);

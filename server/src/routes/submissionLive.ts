@@ -5,6 +5,8 @@ import { pool } from '../lib/db.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { bundleFacts } from '../ingest/facts.js';
 import { presentCheck } from '../lib/checkLabels.js';
+import { applicableStaticReport } from '../engines/static/applicable.js';
+import { assignmentTask } from './student.js';
 import { SUBMISSION_BUCKET, signedUrl } from '../lib/storage.js';
 
 /**
@@ -42,6 +44,18 @@ export const studentSafe = (msg: string) => (INTERNAL.test(msg) ? 'Something wen
 export const QUEUED_FOR_STUDENT = 'Your work is queued for evaluation.';
 const forStudent = (e: { stage: string; message: string }) => (e.stage === 'eval_paused' ? QUEUED_FOR_STUDENT : studentSafe(e.message));
 
+/** Round 13 #9a: labels of stored static checks that do not apply to this task, and the count that does. */
+async function notApplicableLabels(submissionId: string, rows: { stage: string }[]): Promise<{ labels: string[]; total: number } | null> {
+  if (!rows.some((e) => e.stage === 'static_detail' || e.stage === 'static_done')) return null;
+  const { rows: g } = await pool.query(`select b.checks->'static' as st, s.assignment_id from public.submissions s left join public.evidence_bundles b on b.submission_id = s.id where s.id = $1`, [submissionId]);
+  const st = g[0]?.st as { checks?: { label: string }[] } | null;
+  if (!st?.checks?.length) return null;
+  const shown = applicableStaticReport(st, await assignmentTask(g[0].assignment_id)) as { checks: { label: string }[]; total: number };
+  const kept = new Set(shown.checks.map((c) => c.label));
+  const labels = st.checks.map((c) => c.label).filter((l) => !kept.has(l));
+  return labels.length ? { labels, total: shown.total } : null;
+}
+
 /** New events since `after` (an event id), plus the current status so the page knows when to stop polling. */
 submissionLiveRouter.get('/submissions/:id/events', requireAuth, async (req, res) => {
   const s = await loadAccessible(req, String(req.params.id));
@@ -53,6 +67,16 @@ submissionLiveRouter.get('/submissions/:id/events', requireAuth, async (req, res
     [s.id, afterRaw],
   );
   const student = req.user!.role === 'student';
+  // Round 13 #9a: stored lines of checks that do not apply (modelling checks on a non-modelling notebook) are not
+  // shown, for faculty or students; the audit rows stay as they are.
+  const dropped = await notApplicableLabels(s.id, rows);
+  if (dropped) {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const e = rows[i];
+      if (e.stage === 'static_detail' && dropped.labels.some((l) => e.message.startsWith(`${l} `) || e.message.startsWith(`${l}:`))) rows.splice(i, 1);
+      else if (e.stage === 'static_done') e.message = e.message.replace(/· \d+ (?:check|checks)/, `· ${dropped.total} ${dropped.total === 1 ? 'check' : 'checks'}`);
+    }
+  }
   // Per-question check results (Q1 ✓ / Q4 ×) stay with faculty until release: resubmitting is
   // allowed, and the ticks would let a student guess the expected answer.
   // After release: still no prompt-injection details (security findings are on the result page), and KPI
@@ -119,6 +143,7 @@ submissionLiveRouter.get('/faculty/submissions/:id', requireAuth, requireRole('f
   );
   const r = rows[0];
   const { bundle, bundle_type, size_bytes, ms, file_paths, checks, ...rest } = r;
+  const task = checks?.static ? await assignmentTask(r.assignment_id) : '';
   res.json({
     ...rest,
     files: ((file_paths ?? []) as { name: string; size: number; mime: string }[]).map((f, index) => ({ index, name: f.name, size: f.size, mime: f.mime })),
@@ -135,7 +160,8 @@ submissionLiveRouter.get('/faculty/submissions/:id', requireAuth, requireRole('f
     sql_check: checks?.sql ?? null,
     // Round 12D #6: each check's name agrees with its result ("No .env file committed", not ".env committed ✓").
     excel_check: checks?.excel ? { ...checks.excel, checks: (checks.excel.checks ?? []).map(presentCheck) } : null,
-    static_check: checks?.static ? { ...checks.static, checks: (checks.static.checks ?? []).map(presentCheck) } : null,
+    // Round 13 #9a: only the checks that apply to this task (no modelling checks on a non-modelling notebook).
+    static_check: checks?.static ? (() => { const st = applicableStaticReport(checks.static, task); return { ...st, checks: (st.checks ?? []).map(presentCheck) }; })() : null,
     // Safety stage: possible prompt injection (file:line + snippet) and secrets (masked values only).
     safety_check: checks?.safety ?? null,
     // Notebooks: the cell list for the faculty panel (first lines only; cells flagged by static checks are highlighted there).

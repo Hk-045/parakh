@@ -24,7 +24,28 @@ export function samplesUncheckedLine(count?: number, cited?: boolean): string {
 export const SAMPLES_UNCHECKED_REASON = 'the source PDF was not included, so the sample answers could not be checked';
 
 /** Sentences about the student's samples (the only ones that get softened). */
-const ABOUT_SAMPLES = /\b(samples?|examples?|refus(?:al|es|ed)|answers?|citations?|cited|cites?|out-of-document|in-document|guardrails?|grounded)\b/i;
+const ABOUT_SAMPLES = /\b(samples?|examples?|refus(?:al|es|ed)|answers?|citations?|cited|cites?|out-of-document|in-document|guardrails?|grounded|screenshots?|outputs?|pairs?)\b/i;
+/** Round 13 #5: a plural subject before a base-form claim verb ("All three samples show …", "they prove …"). */
+const PLURAL_CLAIM = /\b(samples|examples|answers|screenshots|outputs|pairs|citations|they|these|those|both|all three|all of them)\b([^.!?]*?)\b(?<!\bto\s)(?<!meant to\s)(show|prove|demonstrate|confirm|verify)\b/gi;
+
+/**
+ * Round 13 #5: Parakh never runs a student's app, so no sentence about the samples may say the app was seen working or
+ * was verified at runtime, with or without the PDF (a match with the PDF shows the answers fit the source, not that the
+ * app ran). "the app working correctly" → "the app working"; "verified working" → "reported working".
+ */
+export function hedgeRuntimeClaims(text: string): string {
+  if (!text) return text;
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => {
+      if (!ABOUT_SAMPLES.test(s)) return s;
+      return s
+        .replace(PLURAL_CLAIM, (_m, subj: string, mid: string) => `${subj}${mid}are meant to show`)
+        .replace(/\b(?:verified|confirmed|proven)\s+(?:to\s+be\s+)?(working|to work|at runtime|end[- ]to[- ]end)\b/gi, (_m, what: string) => (/runtime/i.test(what) ? 'not run by Parakh' : 'reported working'))
+        .replace(/\b(working|works|work|runs|run|running)\s+(correctly|properly|as intended|end[- ]to[- ]end|reliably)\b/gi, '$1');
+    })
+    .join(' ');
+}
 
 /**
  * Softens claims a sample cannot prove without its source: "which shows the guardrail working" → "which is meant to
@@ -33,13 +54,14 @@ const ABOUT_SAMPLES = /\b(samples?|examples?|refus(?:al|es|ed)|answers?|citation
  */
 export function hedgeSampleClaims(text: string): string {
   if (!text) return text;
-  return text
+  return hedgeRuntimeClaims(text)
     .split(/(?<=[.!?])\s+/)
     .map((s) => {
       if (!ABOUT_SAMPLES.test(s)) return s;
       return s
-        .replace(/\b(shows|demonstrates|proves|confirms|verifies)\b/gi, (m) => `is meant to ${m.toLowerCase().replace(/s$/, '').replace(/ie$/, 'y')}`)
+        .replace(/\b(?<!meant to\s)(shows|demonstrates|proves|confirms|verifies)\b/gi, (m) => `is meant to ${m.toLowerCase().replace(/s$/, '').replace(/ie$/, 'y')}`)
         .replace(/\bis meant to verify\b/g, 'is meant to show')
+        .replace(/\bare meant to verify\b/g, 'are meant to show')
         .replace(/\b(working|works)\s+(correctly|properly|as intended)\b/gi, '$1')
         // "a correct out-of-document refusal" → "an out-of-document refusal" (the article follows the next word).
         .replace(/\b(a|an)\s+(?:grounded|accurate|correct|verified|faithful),?\s+(\w)/gi, (_m, art: string, next: string) => {
@@ -51,6 +73,46 @@ export function hedgeSampleClaims(text: string): string {
     })
     .join(' ');
 }
+
+/**
+ * Round 13 #5: every text field of a result says the same thing about the samples (a fix to one label must not leave
+ * the claim in another): reasons, headlines (lost_because), strengths, improvements and the relevance note. Marks,
+ * levels, evidence and confidence are untouched. `unchecked`: no PDF → full softening; else only runtime claims.
+ */
+export function hedgeResultText<T extends Record<string, any>>(r: T, unchecked: boolean, ai?: Record<string, any>): T {
+  if (!r) return r;
+  const hedge = unchecked ? hedgeSampleClaims : hedgeRuntimeClaims;
+  // With `ai` (a faculty-approved result): only the AI's own words change; what the faculty wrote stays as written.
+  const aiTexts = ai ? new Set<string>(collectStrings(ai)) : null;
+  const h = (t: string) => (aiTexts && !aiTexts.has(t) ? t : hedge(t));
+  const list = (x: unknown) => (Array.isArray(x) ? (x as string[]).map((t) => (typeof t === 'string' ? h(t) : t)) : x);
+  return {
+    ...r,
+    ...(Array.isArray(r.criteria)
+      ? {
+          criteria: (r.criteria as any[]).map((c) => ({
+            ...c,
+            ...(typeof c.reason === 'string' ? { reason: h(c.reason) } : {}),
+            ...(typeof c.lost_because === 'string' ? { lost_because: h(c.lost_because) } : {}),
+            ...(typeof c.ai_reason === 'string' ? { ai_reason: h(c.ai_reason) } : {}),
+          })),
+        }
+      : {}),
+    ...(Array.isArray(r.strengths) ? { strengths: list(r.strengths) } : {}),
+    ...(Array.isArray(r.improvements) ? { improvements: list(r.improvements) } : {}),
+    ...(typeof r.relevance_note === 'string' ? { relevance_note: h(r.relevance_note) } : {}),
+  };
+}
+
+function collectStrings(x: unknown, out: string[] = []): string[] {
+  if (typeof x === 'string') out.push(x);
+  else if (Array.isArray(x)) for (const v of x) collectStrings(v, out);
+  else if (x && typeof x === 'object') for (const v of Object.values(x)) collectStrings(v, out);
+  return out;
+}
+
+/** Round 13 #5: with the PDF attached, what was and was not checked (the AI read both; nobody ran the app). */
+export const SAMPLES_WITH_PDF_LINE = 'The sample answers were compared with the supplied PDF by the AI. Parakh did not run the app.';
 
 /** A reason / note from a result stored before this round, in today's words. */
 export function upgradeUncheckedText(text: string, count?: number, cited?: boolean): string {
@@ -78,7 +140,7 @@ export function sampleFacts(samples: unknown): { count: number; cited: boolean }
  * reason leads with what is known, claims are softened, notes and confidence reasons use the same sentence.
  * Marks, levels and confidence are untouched.
  */
-export function presentUncheckedSamples<T extends Record<string, any>>(r: T, samples: unknown, isSampleCriterion: (c: any) => boolean): T {
+export function presentUncheckedSamples<T extends Record<string, any>>(r: T, samples: unknown, isSampleCriterion: (c: any) => boolean, ai?: Record<string, any>): T {
   if (!r) return r;
   const { count, cited } = sampleFacts(samples);
   const line = samplesUncheckedLine(count || undefined, cited);
@@ -94,12 +156,12 @@ export function presentUncheckedSamples<T extends Record<string, any>>(r: T, sam
       ...(Array.isArray(c.notes) ? { notes: (c.notes as string[]).map((n) => (OLD_NOTE.test(n) ? SAMPLES_UNCHECKED_REASON : n)) } : {}),
     };
   });
-  return {
+  return hedgeResultText({
     ...r,
     criteria,
     ...(Array.isArray(r.strengths) ? { strengths: (r.strengths as string[]).map(hedgeSampleClaims) } : {}),
     ...(Array.isArray(r.confidence_reasons) ? { confidence_reasons: (r.confidence_reasons as string[]).map((x) => (OLD_NOTE.test(x) ? SAMPLES_UNCHECKED_REASON : x)) } : {}),
-  };
+  }, true, ai);
 }
 
 /** Round 5 P1-6: the rubric criteria that rest on the student's sample question/answer pairs. */

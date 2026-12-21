@@ -331,7 +331,7 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
             </div>
           </details>
         ) : (
-          <ChecksList title={r.checks_title ?? 'Checked with code'} checks={r.checks} deadline={s.deadline} kpi={false} back={back} onBack={goBack} />
+          <ChecksList title={r.checks_title ?? 'Checked with code'} note={r.checks_note} checks={r.checks} deadline={s.deadline} kpi={false} back={back} onBack={goBack} />
         ))}
 
       {r.security.length > 0 && (
@@ -555,11 +555,13 @@ function noDeadlineLine(text: string): string {
     .trim()
 }
 
-function ChecksList({ title, checks, deadline, kpi, back, onBack }: { title: string; checks: { label: string; status: string; detail: string }[]; deadline: string; kpi: boolean; back?: Back | null; onBack?: () => void }) {
+function ChecksList({ title, note, checks, deadline, kpi, back, onBack }: { title: string; note?: string | null; checks: { label: string; status: string; detail: string }[]; deadline: string; kpi: boolean; back?: Back | null; onBack?: () => void }) {
   const nav = useContext(EvidenceNav)
   return (
     <section className="flex flex-col gap-2 rounded-xl border bg-card px-5 py-4 sm:px-6" aria-label={title}>
       {title && <h2 className="text-[15px] font-semibold">{title}</h2>}
+      {/* Round 13 #9b: what was done to the work, and only that. */}
+      {note && <p className="text-meta -mt-1">{note}</p>}
       {back && onBack && <BackLink back={back} onBack={onBack} />}
       <ul className="flex flex-col">
         {checks.map((c, i) => {

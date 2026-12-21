@@ -2,7 +2,7 @@ import { ungroundedSqlClaims, type SqlAnswerFacts } from '../sql/facts.js';
 import type { AiEvaluation, Confidence, Evidence, FinalCriterion, Flag, StoredResult } from './schema.js';
 import { labelOverlap } from '../vision/crosscheck.js';
 import { categoryFor, type Category } from '../../lib/categories.js';
-import { SAMPLE_CRITERION, SAMPLES_UNCHECKED_REASON, hedgeSampleClaims, samplesUncheckedLine } from './samples.js';
+import { SAMPLE_CRITERION, SAMPLES_UNCHECKED_REASON, SAMPLES_WITH_PDF_LINE, hedgeResultText, hedgeSampleClaims, samplesUncheckedLine } from './samples.js';
 
 /**
  * Code checks on the AI's answer (CLAUDE.md §9): the AI is never trusted with arithmetic, limits,
@@ -59,6 +59,10 @@ export interface PostprocessInput {
   samplesUnchecked?: boolean;
   /** Round 12D #5: how many samples, and whether they cite pages (for the plain sentence) */
   sampleFacts?: { count: number; cited: boolean };
+  /** Round 13 #9c: saved chart images that are blank or a few pixels (notebooks): the detail line, or undefined */
+  blankCharts?: string;
+  /** Round 13 #5: GenAI samples came with the PDF the student tested with (the AI compared them; nobody ran the app) */
+  samplesWithPdf?: boolean;
   /** The work itself shows an error (a notebook traceback, a SQL query that failed): a claim that a name is invalid may be backed by it. */
   runtimeErrors?: boolean;
   /**
@@ -545,6 +549,9 @@ export function withLevel(reason: string, level: string | undefined, levels?: { 
   return `${level}: ${rest}`;
 }
 
+/** Round 13 #9c: rubric rows about charts / plots / visuals. */
+const CHART_CRITERION = /\b(charts?|plots?|graphs?|figures?|visuali[sz]\w*|bar chart|histogram)\b/i;
+
 export function postprocess(input: PostprocessInput): StoredResult {
   const { ai, rubric, index } = input;
   // Deployment optional: the AI may suggest it in improvements, but it is never a flag.
@@ -564,6 +571,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
   const cappedNames: string[] = [];
   const unreadableCapped: string[] = [];
   const samplesCapped: string[] = [];
+  const blankChartRows: string[] = [];
 
   const unreadable = ai.flags.some((f) => f.type === 'unreadable');
   // Nothing confirmed: a dashboard with value checks where the cross-check matched none of them.
@@ -665,9 +673,13 @@ export function postprocess(input: PostprocessInput): StoredResult {
     const capWhy = capped ? notes.find((n) => n.startsWith('capped by code'))?.split(': ').slice(1).join(': ') : '';
     const body0 = capped ? `${got.reason} Marks capped at ${marks} of ${r.max_marks}: ${capWhy}.` : got.reason;
     // Round 12D #5: without the PDF, no claim that the samples were checked or show the app working.
-    const body = input.samplesUnchecked && SAMPLE_CRITERION.test(`${r.name} ${r.description ?? ''}`) && !/could not be checked because the source PDF/i.test(body0)
+    const sampleRow = SAMPLE_CRITERION.test(`${r.name} ${r.description ?? ''}`);
+    const body = input.samplesUnchecked && sampleRow && !/could not be checked because the source PDF/i.test(body0)
       ? `${hedgeSampleClaims(body0)} ${samplesUncheckedLine(input.sampleFacts?.count, input.sampleFacts?.cited)}`
-      : body0;
+      : // Round 13 #5: with the PDF, say what the comparison was (AI-read) and that the app itself was not run.
+        input.samplesWithPdf && sampleRow && !body0.includes(SAMPLES_WITH_PDF_LINE)
+        ? `${body0} ${SAMPLES_WITH_PDF_LINE}`
+        : body0;
     const level = levelFor(marks, r.levels);
     const reason = withLevel(body, level, r.levels);
     // The headline of a deduction (audit P1-9): the AI's own "lost because", or the code cap that took the marks.
@@ -676,6 +688,12 @@ export function postprocess(input: PostprocessInput): StoredResult {
       confidence = lower(confidence, 'medium');
       notes.push(SAMPLES_UNCHECKED);
       samplesCapped.push(r.name);
+    }
+    // Round 13 #9c: a chart skill whose saved image is blank is never high confidence (a closer look); marks unchanged.
+    if (input.blankCharts && CHART_CRITERION.test(`${r.name} ${r.description ?? ''}`)) {
+      confidence = lower(confidence, 'medium');
+      notes.push(`a saved chart image is missing or blank (${input.blankCharts}): check this skill`.slice(0, 300));
+      blankChartRows.push(r.name);
     }
     const lostBecause = marks >= r.max_marks ? '' : (capped && capWhy ? `Marks capped by code: ${capWhy}.` : headlineFor(got.lost_because ?? '', got.reason));
     return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason, lost_because: lostBecause, evidence: kept, confidence, notes, ...(level ? { level } : {}), ...(capped ? { ai_marks: beforeCap } : {}) };
@@ -805,6 +823,10 @@ export function postprocess(input: PostprocessInput): StoredResult {
     confidence = 'medium';
     confidenceReasons.push('cells ran out of order, so the saved outputs may not come from the code as written');
   }
+  if (blankChartRows.length && confidence === 'high') {
+    confidence = 'medium';
+    confidenceReasons.push(`a saved chart image is missing or blank, so ${blankChartRows.map((n) => `"${n}"`).join(', ')} needs a closer look`);
+  }
   if (samplesCapped.length && confidence === 'high') {
     confidence = 'medium';
     confidenceReasons.push(SAMPLES_UNCHECKED_REASON);
@@ -819,7 +841,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
     confidenceReasons.push(`${lowCriteria} ${lowCriteria === 1 ? 'criterion has' : 'criteria have'} low confidence`);
   }
 
-  return {
+  const out: StoredResult = {
     relevant: !offTopic,
     relevance: ai.relevance,
     relevance_note: ai.relevance_note,
@@ -842,6 +864,10 @@ export function postprocess(input: PostprocessInput): StoredResult {
     auto_release_ok: confidence === 'high' && flags.length === 0,
     ai_total_reported: ai.total,
   };
+  // Round 13 #5: GenAI samples: every field says the same (no PDF → nothing claims they were checked or show the app
+  // working; with the PDF → still no claim that the app was run). Words only: marks and confidence stay as above.
+  if (input.samplesUnchecked || input.samplesWithPdf) return hedgeResultText(out, !!input.samplesUnchecked);
+  return out;
 }
 
 /**

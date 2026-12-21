@@ -12,6 +12,8 @@ import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { getVisibleCohortIds } from '../middleware/roles.js';
+import { isEligible, perAssignment, uniquePairs } from '../lib/metrics.js';
+import { workPairs } from '../lib/reports.js';
 import { DOMAINS, SUBMISSION_TYPES, answerLeaks, draftDocSchema, draftProblems, rubricTotal, schemaProblems, sqlCheckRows, type DraftDoc } from '../assignments/draft.js';
 import { TEMPLATES, findTemplate } from '../assignments/templates.js';
 import { convertDocument, generateDraft } from '../assignments/generate.js';
@@ -284,6 +286,18 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
       order by (a.status = 'draft') desc, a.deadline asc nulls last, a.updated_at desc`,
     [req.user!.id, cohortIds],
   );
+  // Round 12B #2: "x of y submitted" counts eligible students only, in my batches, each student once: the same
+  // rule (lib/metrics isEligible, uniquePairs) as the admin reports and batch progress. A student who joined after
+  // the deadline is not expected; a submission from another faculty's batch is not counted here.
+  const counts = new Map(perAssignment(await workPairs(cohortIds), new Date()).map((c) => [c.assignment_id, c]));
+  for (const r of rows) {
+    if (r.status !== 'published') continue;
+    const c = counts.get(r.id);
+    r.students = c?.eligible ?? 0;
+    r.submitted = c?.submitted ?? 0;
+    r.reviewed = c?.reviewed ?? 0;
+    r.released = c?.released ?? 0;
+  }
   res.json(rows);
 });
 
@@ -399,7 +413,7 @@ facultyRouter.get('/faculty/assignments/:id/submissions', async (req, res) => {
   const { rows } = await pool.query(
     `select distinct on (p.id) p.id as student_id, p.name, p.email, c.id as cohort_id, c.name as cohort_name,
             s.id as submission_id, s.receipt_code, s.submitted_at, s.is_late, s.late_penalty_pct::float as late_penalty_pct,
-            s.status, s.type, s.manual_review_reason,
+            s.status, s.type, s.manual_review_reason, s.cohort_id as sub_cohort_id,
             (select count(*) from public.submissions h where h.assignment_id = $1 and h.student_id = p.id)::int as attempts,
             (select json_build_object('size_bytes', b.size_bytes, 'ms', b.ms) from public.evidence_bundles b where b.submission_id = s.id) as evidence
        from public.cohort_students cs
@@ -410,8 +424,34 @@ facultyRouter.get('/faculty/assignments/:id/submissions', async (req, res) => {
       order by p.id, c.name`,
     [a.id, cohorts],
   );
-  rows.sort((x, y) => (x.submitted_at ? 0 : 1) - (y.submitted_at ? 0 : 1) || String(y.submitted_at ?? '').localeCompare(String(x.submitted_at ?? '')) || x.name.localeCompare(y.name));
-  res.json({ deadline: a.deadline, students: rows });
+  // Round 12B #2: eligibility from the shared rule. A student who joined after the deadline is "Not assigned",
+  // never "Missing", and is left out of the counts; a multi-batch student is one row, in the batch of their work
+  // (or the batch that made them eligible).
+  const now = new Date();
+  const pairs = uniquePairs((await workPairs(cohorts)).filter((p) => p.assignment_id === a.id), now);
+  const byStudent = new Map(pairs.map((p) => [p.student_id, p]));
+  const names = new Map(
+    (await pool.query(`select id, name from public.cohorts where id = any($1)`, [cohorts])).rows.map((c) => [c.id as string, c.name as string]),
+  );
+  const students = rows.flatMap((r) => {
+    const p = byStudent.get(r.student_id);
+    const eligible = !!p && isEligible(p, now);
+    const cohortId = (r.submission_id ? r.sub_cohort_id : null) ?? (eligible ? p!.cohort_id : r.cohort_id);
+    const row = { ...r, cohort_id: cohortId, cohort_name: names.get(cohortId) ?? r.cohort_name, eligible, not_assigned_reason: null as string | null };
+    delete (row as { sub_cohort_id?: unknown }).sub_cohort_id;
+    if (r.submission_id || eligible) return [row];
+    // Not eligible and nothing submitted: shown only while they are in the batch now (a late joiner).
+    if (!p || p.removed_at || p.deactivated_at) return [];
+    return [{ ...row, not_assigned_reason: 'Joined the batch after the deadline' }];
+  });
+  students.sort(
+    (x, y) =>
+      Number(!x.eligible && !x.submission_id) - Number(!y.eligible && !y.submission_id) ||
+      (x.submitted_at ? 0 : 1) - (y.submitted_at ? 0 : 1) ||
+      String(y.submitted_at ?? '').localeCompare(String(x.submitted_at ?? '')) ||
+      x.name.localeCompare(y.name),
+  );
+  res.json({ deadline: a.deadline, students });
 });
 
 /** Autosave. Lenient: the draft may be mid-edit; publish runs the strict checks. */

@@ -91,7 +91,7 @@ test('Release: edited mark reaches the student, 409 shows a toast, no leave prom
 
     // The released result opens read-only: "Released … · Edit marks".
     await page.goto(`/faculty/review/${fx.assignment}?s=${fx.submission}`)
-    await expect(page.getByText(/^Released /).first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(/^Released \d/).first()).toBeVisible({ timeout: 30_000 })
     await expect(mark).toBeDisabled()
     await page.getByRole('button', { name: 'Edit marks' }).click()
     await expect(mark).toBeEnabled()

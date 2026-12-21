@@ -5,6 +5,7 @@ import { ExternalLink } from 'lucide-react'
 import { api } from '@/lib/api'
 import { TYPE_LABEL, formatBytes, type SubmissionType } from '@/lib/assignments'
 import { formatWhen } from '@/lib/student'
+import { formatIst } from '@/lib/deadline'
 import { clock, useSubmissionEvents } from '@/lib/pipeline'
 import StatusBadge from '@/components/StatusBadge'
 import CheckBadge, { VerifyChip, type VerifyKind } from '@/components/CheckBadge'
@@ -120,6 +121,13 @@ export interface Evaluation {
   cost_usd: number | null
   seconds: number | null
   ingestion_report: { cut_ratio?: number } | null
+  /** Round 12B #5 (released only, else null) */
+  total_final?: number | null
+  released_at?: string | null
+  rereleased_at?: string | null
+  released_by_name?: string | null
+  max_total?: number | null
+  final_penalty?: number | null
 }
 
 export const FLAG_LABEL: Record<string, string> = {
@@ -230,6 +238,40 @@ export const fmt = (n: number) => String(Math.round(n * 100) / 100)
  * Light side panel on the assignment page: who, status, total, confidence and the way into the review workspace.
  * The full AI draft, feedback, checks and events live only in the workspace (events under "Timeline").
  */
+/**
+ * Round 12B #5: a released result leads with the marks the student has (after any late penalty, the latest after a
+ * re-release or a concern), then who released it and when. The AI draft is a second line, only when there was one:
+ * missing AI data is never shown as 0.
+ */
+function ReleasedSummary({ ev }: { ev: Evaluation }) {
+  const ai = ev.ai_result
+  const max = Number(ev.max_total ?? ai?.max_total ?? 0)
+  const aiTotal = ai ? (ai.penalty_applied ? ai.total_after_penalty : ai.total) : null
+  const final = Number(ev.total_final)
+  return (
+    <div className="flex flex-col gap-1.5 rounded-xl border p-4" data-testid="released-summary">
+      <span className="text-[13px] font-semibold text-muted-foreground">Released result</span>
+      <span>
+        <span className="text-[26px] font-semibold tabular-nums">{fmt(final)}</span>
+        {max > 0 && <span className="text-muted-foreground tabular-nums"> / {fmt(max)}</span>}
+      </span>
+      {!!ev.final_penalty && <span className="text-meta tabular-nums">After a {fmt(Number(ev.final_penalty))}-mark late penalty</span>}
+      {aiTotal !== null && aiTotal !== undefined && (
+        <span className="text-meta tabular-nums" data-testid="ai-suggested">
+          AI suggested {fmt(aiTotal)}
+          {max > 0 ? ` / ${fmt(max)}` : ''}
+          {Math.abs(aiTotal - final) > 1e-6 ? ' · faculty adjusted' : ''}
+        </span>
+      )}
+      <span className="text-meta">
+        Released {formatIst(ev.released_at!)}
+        {ev.released_by_name ? ` by ${ev.released_by_name}` : ''}
+        {ev.rereleased_at ? ` · updated ${formatIst(ev.rereleased_at)}` : ''}
+      </span>
+    </div>
+  )
+}
+
 export default function SubmissionPanel({ submissionId, assignmentId, onClose }: { submissionId: string | null; assignmentId: string; onClose: () => void }) {
   return (
     <Sheet open={!!submissionId} onOpenChange={(o) => !o && onClose()}>
@@ -278,7 +320,9 @@ function PanelBody({ id, assignmentId }: { id: string; assignmentId: string }) {
               {d.is_late ? <StatusBadge status="late" label={`Late · −${d.late_penalty_pct}%`} /> : <StatusBadge status="on_time" />}
               <StatusBadge label={TYPE_LABEL[d.type]} tone="neutral" />
             </div>
-            {ai ? (
+            {status === 'released' && d.evaluation?.released_at && d.evaluation.total_final !== null && d.evaluation.total_final !== undefined ? (
+              <ReleasedSummary ev={d.evaluation} />
+            ) : ai ? (
               <div className="flex flex-col gap-2 rounded-xl border p-4">
                 <span className="text-[13px] font-semibold text-muted-foreground">AI draft</span>
                 <span>

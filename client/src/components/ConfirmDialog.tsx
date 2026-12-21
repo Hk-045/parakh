@@ -25,9 +25,11 @@ interface Props {
   secondary?: { label: string; onConfirm: () => Promise<unknown> }
   /** Cancel is the default (focused) choice, for confirms where the safe answer is "no". */
   cancelFirst?: boolean
+  /** Round 12B: the cancel button's words when "Cancel" would be unclear (e.g. "Keep editing"). Default "Cancel". */
+  cancelLabel?: string
 }
 
-export default function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, destructive, onConfirm, busyText, secondary, cancelFirst }: Props) {
+export default function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, destructive, onConfirm, busyText, secondary, cancelFirst, cancelLabel = 'Cancel' }: Props) {
   const [busy, setBusy] = useState<'main' | 'secondary' | null>(null)
 
   async function confirm(which: 'main' | 'secondary' = 'main') {
@@ -57,7 +59,7 @@ export default function ConfirmDialog({ open, onOpenChange, title, description, 
         )}
         <DialogFooter>
           <Button variant={cancelFirst ? 'outline' : 'ghost'} autoFocus={cancelFirst} disabled={!!busy} onClick={() => onOpenChange(false)}>
-            Cancel
+            {cancelLabel}
           </Button>
           {secondary && (
             <Button variant="outline" disabled={!!busy} onClick={() => confirm('secondary')}>

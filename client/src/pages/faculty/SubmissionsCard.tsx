@@ -21,6 +21,9 @@ interface Row {
   status: string | null;
   manual_review_reason: string | null;
   attempts: number;
+  /** Round 12B #2: was in the batch for this assignment (shared rule); false = joined after the deadline */
+  eligible?: boolean;
+  not_assigned_reason?: string | null;
 }
 
 const IN_PROGRESS = ["submitted", "processing"];
@@ -57,7 +60,9 @@ export default function SubmissionsCard({
     );
   }
   const rows = q.data.students;
-  const submitted = rows.filter((r) => r.submission_id).length;
+  // Counts: eligible students only (a late joiner is "Not assigned", not missing), each student once.
+  const expected = rows.filter((r) => r.eligible !== false);
+  const submitted = expected.filter((r) => r.submission_id).length;
   const past = Date.now() > new Date(q.data.deadline).getTime();
   const manual = rows.filter((r) => r.status === "needs_manual_review").length;
 
@@ -89,6 +94,8 @@ export default function SubmissionsCard({
           <div className="flex flex-wrap gap-1.5">
             {r.status ? (
               <StatusBadge status={r.status} />
+            ) : r.eligible === false ? (
+              <StatusBadge status="neutral" label="Not assigned" title={r.not_assigned_reason ?? "Wasn't in the batch for this assignment"} />
             ) : (
               <StatusBadge
                 status={past ? "missing" : "neutral"}
@@ -135,7 +142,7 @@ export default function SubmissionsCard({
           <span>
             Submissions{" "}
             <span className="text-meta font-normal tabular-nums">
-              {submitted} / {rows.length} submitted
+              {submitted} / {expected.length} submitted
               {manual ? ` · ${manual} need manual review` : ""}
             </span>
           </span>

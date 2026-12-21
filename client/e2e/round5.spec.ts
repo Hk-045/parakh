@@ -100,7 +100,7 @@ test('Re-release: faculty line keeps "Released" and adds "Updated"; the student 
     await expect(page.getByText(/Result released to /).first()).toBeVisible({ timeout: 15_000 })
 
     await page.goto(`/faculty/review/${fx.assignment}?s=${fx.submission}`)
-    await expect(page.getByText(/^Released /).first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(/^Released \d/).first()).toBeVisible({ timeout: 30_000 })
     // Round 7 #4: a deep link to a released submission opens with a filter that shows it (not an empty queue).
     await expect(page.getByLabel('Status')).toHaveValue('reviewed')
     await expect(page.getByText('No submissions match these filters.')).toHaveCount(0)

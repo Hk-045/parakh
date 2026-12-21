@@ -526,24 +526,56 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
   );
   const e = rows[0];
   if (!e?.final_result) return null;
-  const f = e.final_result;
-  const ai = e.ai_result ?? {};
-  const afterDeadline = Date.now() > new Date(deadline).getTime();
-
   const open = !e.concerns_close_at || Date.now() <= new Date(e.concerns_close_at).getTime();
   // The cohort average, this result's concerns and the reply hint don't depend on each other: one wait, not three.
-  const [avgQ, concerns, replyHintText] = await Promise.all([
-    pool.query(
-      `select count(*)::int as n, avg(e.total_final)::float as avg
-         from public.submissions s join public.evaluations e on e.submission_id = s.id
-        where s.assignment_id = $1 and s.is_latest and s.cohort_id is not distinct from $2 and e.released_at is not null`,
-      [assignmentId, cohortId],
-    ),
+  const [avg, concerns, replyHintText] = await Promise.all([
+    cohortAverage(assignmentId, cohortId),
     concernsForResult(e.id),
     open ? replyHint(e.released_by, e.released_by_name) : Promise.resolve(null),
   ]);
-  const avg = avgQ.rows[0];
+  return studentResultView({ e, deadline, type, avg, concerns, replyHintText, open });
+}
 
+/** Released results in the student's batch for this assignment (the page shows the average from 5 up). */
+export async function cohortAverage(assignmentId: string, cohortId: string | null): Promise<{ n: number; avg: number | null }> {
+  const { rows } = await pool.query(
+    `select count(*)::int as n, avg(e.total_final)::float as avg
+       from public.submissions s join public.evaluations e on e.submission_id = s.id
+      where s.assignment_id = $1 and s.is_latest and s.cohort_id is not distinct from $2 and e.released_at is not null`,
+    [assignmentId, cohortId],
+  );
+  return rows[0];
+}
+
+/**
+ * The result page's data from one evaluation row. Round 12B #4: the faculty's "Preview as student" calls this
+ * same function with the marks on their screen (nothing saved), so the preview cannot drift from the real page,
+ * and it goes through the same answer guard.
+ */
+export function studentResultView(o: {
+  e: {
+    final_result: any;
+    ai_result: any;
+    badge: string | null;
+    released_at: string | null;
+    released_by_name: string | null;
+    rereleased_at: string | null;
+    reviewed_at: string | null;
+    concerns_close_at: string | null;
+    total_final: number | null;
+    checks: any;
+  };
+  deadline: string;
+  type: string;
+  avg: { n: number; avg: number | null };
+  concerns: Awaited<ReturnType<typeof concernsForResult>>;
+  replyHintText: string | null;
+  open: boolean;
+}) {
+  const { e, deadline, type, avg, concerns, replyHintText, open } = o;
+  const f = e.final_result;
+  const ai = e.ai_result ?? {};
+  const afterDeadline = Date.now() > new Date(deadline).getTime();
   const checks = e.checks ?? {};
   // Before the deadline, the words never quote an expected value or spell out the SQL fix (audit P0-3a).
   const secrets = afterDeadline ? null : answerSecrets(checks, ai.cross_check);
@@ -643,7 +675,7 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
     improvements: ((f.improvements ?? []) as string[]).map(guard),
     note_to_student: f.note_to_student || null,
     answers_hidden_until: afterDeadline ? null : deadline,
-    cohort_average: avg.n >= COHORT_AVERAGE_MIN ? Math.round(avg.avg * 10) / 10 : null,
+    cohort_average: avg.n >= COHORT_AVERAGE_MIN && avg.avg !== null ? Math.round(avg.avg * 10) / 10 : null,
     sql,
     checks: excel ?? cross ?? stat,
     checks_title: excel ? 'Checked with code' : cross ? 'Dashboard numbers checked' : stat ? 'Code checks (nothing was run)' : null,

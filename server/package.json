@@ -21,6 +21,7 @@
     "test:release": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-release.ts",
     "test:concerns": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-concerns.ts",
     "test:reports": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-reports.ts",
+    "test:round12b": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-round12b.ts",
     "test:people": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-people.ts",
     "test:admin": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-admin.ts",
     "test:assignments": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-assignments.ts",

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { createContext, useContext, useState } from 'react'
 import { reasonHeadline } from '@/lib/sentence'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -26,13 +26,24 @@ const initials = (name: string) =>
     .join('')
     .toUpperCase()
 
+/** Round 12B #4: true inside the faculty's "Preview as student": student-only actions show, disabled. */
+const PreviewMode = createContext(false)
+
 /** Released result (design/Result): score, Done well / Improve next, marks by criterion, code checks, faculty note. */
-export default function ResultView({ s, r }: { s: Receipt; r: StudentResult }) {
+export default function ResultView({ s, r, preview = false }: { s: Pick<Receipt, 'id' | 'deadline' | 'sql_answers'>; r: StudentResult; preview?: boolean }) {
+  return (
+    <PreviewMode.Provider value={preview}>
+      <ResultBody s={s} r={r} preview={preview} />
+    </PreviewMode.Provider>
+  )
+}
+
+function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 'sql_answers'>; r: StudentResult; preview: boolean }) {
   const late = r.penalty_pct > 0
   const by = r.released_by_name
   const [form, setForm] = useState<string | null>(null) // criterion id, or 'overall'
   const latest = (cid: string | null) => [...r.concerns].reverse().find((c) => c.criterion_id === cid)
-  const canRaise = (cid: string | null) => r.concerns_open && !r.concerns.some((c) => c.criterion_id === cid && c.status !== 'resolved')
+  const canRaise = (cid: string | null) => preview || (r.concerns_open && !r.concerns.some((c) => c.criterion_id === cid && c.status !== 'resolved'))
   const hiddenUntil = r.answers_hidden_until && Date.now() < Date.parse(r.answers_hidden_until) ? r.answers_hidden_until : null
   const crossKpi = r.checks_title === 'Dashboard numbers checked'
   // Round 6 §4: the top answers three questions from data already here: the score, the biggest gap (the
@@ -402,6 +413,7 @@ function ChecksList({ title, checks, deadline, kpi }: { title: string; checks: {
 
 /** Under a criterion: the review request's status and reply, or the "Ask for review" button. */
 function ConcernSlot({ concern, canRaise, open, onOpen, overall }: { concern?: StudentConcern; canRaise: boolean; open: boolean; onOpen: () => void; overall?: boolean }) {
+  const preview = useContext(PreviewMode)
   return (
     <div className="flex flex-col gap-1.5">
       {concern && concern.status !== 'resolved' && (
@@ -425,8 +437,10 @@ function ConcernSlot({ concern, canRaise, open, onOpen, overall }: { concern?: S
           type="button"
           aria-expanded={open}
           onClick={onOpen}
+          disabled={preview}
+          title={preview ? 'The student can use this after release. Disabled in the preview.' : undefined}
           className={cn(
-            'self-start rounded-lg px-3 py-1.5 text-[13px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+            'self-start rounded-lg px-3 py-1.5 text-[13px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60',
             open ? 'border border-foreground font-semibold' : 'font-medium text-[#475249] hover:bg-muted',
           )}
         >

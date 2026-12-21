@@ -100,7 +100,11 @@ submissionLiveRouter.get('/faculty/submissions/:id', requireAuth, requireRole('f
                                       'badge', e.badge, 'flags', e.flags, 'ingestion_report', e.ingestion_report, 'model', e.model,
                                       'input_tokens', e.input_tokens, 'output_tokens', e.output_tokens, 'cache_read_tokens', e.cache_read_tokens,
                                       'cache_write_tokens', e.cache_write_tokens, 'cost_usd', e.cost_usd, 'seconds', e.seconds,
-                                      'fallback_used', e.fallback_used, 'created_at', e.created_at, 'updated_at', e.updated_at)
+                                      'fallback_used', e.fallback_used, 'created_at', e.created_at, 'updated_at', e.updated_at,
+                                      -- Round 12B #5: the released result leads the drawer (final marks, who and when).
+                                      'total_final', e.total_final, 'released_at', e.released_at, 'rereleased_at', e.rereleased_at,
+                                      'max_total', e.final_result->'max_total', 'final_penalty', e.final_result->'penalty_applied',
+                                      'released_by_name', (select rp.name from public.profiles rp where rp.id = e.released_by))
                from public.evaluations e where e.submission_id = s.id) as evaluation
        from public.submissions s
        join public.profiles p on p.id = s.student_id

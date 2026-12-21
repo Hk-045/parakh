@@ -191,7 +191,8 @@ async function api() {
   const prev = await call(fa, 'GET', `/faculty/review/assignments/${a.id}/release?mode=high_confidence`);
   // Round 3 P1-5: "Preview as student" goes through the same answer guard as the student API.
   const pv = await call(fa, 'POST', `/faculty/review/${ids.low}/preview`, { version: 0, criteria: rubric.map((c) => ({ criterion_id: c.id, marks: null, note: '' })), note_to_student: `Q2 should be ${SECRET}.`, strengths: [], improvements: [`Filter 2024 to get ${SECRET}`] });
-  check('preview as student before the deadline: no expected value anywhere (reasons, notes, feedback)', pv.status === 200 && !pv.text.includes(SECRET) && !/4,?970/.test(pv.text) && !!pv.json.answers_hidden_until && pv.json.criteria.every((c: any) => c.marks === null), pv.text.slice(0, 200));
+  // Round 12B #4: the preview is the student's own result object ({ receipt, result, unmarked }); unmarked skills are listed.
+  check('preview as student before the deadline: no expected value anywhere (reasons, notes, feedback)', pv.status === 200 && !pv.text.includes(SECRET) && !/4,?970/.test(pv.text) && !!pv.json.result?.answers_hidden_until && pv.json.unmarked?.length === rubric.length, pv.text.slice(0, 200));
   check('bulk preview: 1 high-confidence result; flagged, low and medium are skipped', prev.json?.count === 1 && prev.json.ids[0] === ids.harish && prev.json.skipped.flagged === 1 && prev.json.skipped.low === 1 && prev.json.skipped.medium === 2, JSON.stringify(prev.json?.skipped));
   const sneaky = await call(fa, 'POST', `/faculty/review/assignments/${a.id}/release`, { mode: 'high_confidence', ids: [ids.harish, ids.flagged, ids.low, ids.medium] });
   check('bulk release: only the eligible one goes, even if the browser sends more ids', sneaky.json?.released === 1, JSON.stringify(sneaky.json));

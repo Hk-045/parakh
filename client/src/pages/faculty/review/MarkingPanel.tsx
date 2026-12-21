@@ -14,6 +14,9 @@ import { cn } from '@/lib/utils'
 import ManualReviewTools, { OriginalWorkLinks } from './ManualReviewTools'
 import { FLAG_LABEL, evidenceLabel, flagReason, fmt, needsReviewReason, type Detail, type Evidence } from '../SubmissionPanel'
 import { formatIst, istTime, sameIstDay } from '@/lib/deadline'
+import type { StudentResult } from '@/lib/student'
+import ResultView from '@/pages/student/ResultView'
+import { AFTER_RELEASE, releaseMeans } from '@/lib/releasePolicy'
 
 /** Round 6 §3: every flag banner (injection, secrets, off-topic, AI vs code, other flags, manual review) in one style. */
 const ASKS_FOR_FORMULA = /\b(?:formula|function|sumifs?|countifs?|averageifs?|[vx]lookup|index|match|sumproduct|pivot)/i
@@ -63,6 +66,7 @@ export interface ReviewData {
     cohort_name: string | null
     assignment_title: string
     deadline: string
+    concern_window_days?: number | null
   }
   rubric: RubricRow[]
   max_total: number
@@ -220,23 +224,58 @@ export default function MarkingPanel({
     })
   const aiRaw = Math.round((ai?.criteria ?? []).reduce((n, c) => n + c.marks, 0) * 100) / 100
   const aiAfter = Math.round((aiRaw - Math.round(aiRaw * t.pct) / 100) * 100) / 100
+  // Round 12B #5: a released result leads with the released marks; the AI draft is the second line, only when there was one.
+  const released = data.submission.status === 'released' && !!data.review.released_at && !editingReleased
+  const hasAiMarks = !!ai && (ai.criteria ?? []).length > 0
+  // Round 12B #7: who and what the actions below apply to, always in view.
+  const footerWho = (
+    <p className="flex items-baseline justify-between gap-2 text-[13px]" data-testid="footer-student">
+      <span className="min-w-0 truncate font-semibold">{data.submission.student_name}</span>
+      <span className="shrink-0 text-muted-foreground tabular-nums">
+        {t.missing > 0 ? 'not all marked' : `${fmt(t.after)}/${fmt(data.max_total)}${t.pct > 0 ? ' final' : ''}`}
+      </span>
+    </p>
+  )
 
   return (
     <div className="flex min-h-full flex-col gap-4">
       {/* Sticky score: what the student would get now, and how it compares with the AI draft. */}
-      <div className="sticky top-0 z-10 -mx-5 flex items-baseline justify-between gap-2 border-b bg-card px-5 py-3">
-        <span className="text-[13px] font-semibold text-muted-foreground">{manual || editedAny ? 'Your marks' : 'AI draft'}</span>
-        <span className="text-right tabular-nums">
-          <span className="text-[26px] leading-none font-semibold">{fmt(t.after)}</span>
-          <span className="text-base text-muted-foreground"> / {fmt(data.max_total)}</span>
-          {ai && (
-            <span className="text-[13px] text-muted-foreground">
-              {' · '}
-              {editedAny ? `AI ${fmt(aiAfter)}` : `${ai.confidence[0].toUpperCase()}${ai.confidence.slice(1)} confidence`}
+      {released ? (
+        <div className="sticky top-0 z-10 -mx-5 flex flex-col gap-0.5 border-b bg-card px-5 py-3" data-testid="released-score">
+          <span className="flex items-baseline justify-between gap-2">
+            <span className="text-[13px] font-semibold text-muted-foreground">Released result</span>
+            <span className="text-right tabular-nums">
+              <span className="text-[26px] leading-none font-semibold">{fmt(t.after)}</span>
+              <span className="text-base text-muted-foreground"> / {fmt(data.max_total)}</span>
+            </span>
+          </span>
+          {t.pct > 0 && (
+            <span className="text-meta text-right tabular-nums">
+              {fmt(t.total)} minus {fmt(t.penalty)} late penalty ({t.pct}%)
             </span>
           )}
-        </span>
-      </div>
+          {hasAiMarks && (
+            <span className="text-meta text-right tabular-nums" data-testid="ai-suggested">
+              AI suggested {fmt(aiAfter)} / {fmt(data.max_total)}
+              {editedAny ? ' · faculty adjusted' : ' · kept as suggested'}
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="sticky top-0 z-10 -mx-5 flex items-baseline justify-between gap-2 border-b bg-card px-5 py-3">
+          <span className="text-[13px] font-semibold text-muted-foreground">{manual || editedAny ? 'Your marks' : 'AI draft'}</span>
+          <span className="text-right tabular-nums">
+            <span className="text-[26px] leading-none font-semibold">{fmt(t.after)}</span>
+            <span className="text-base text-muted-foreground"> / {fmt(data.max_total)}</span>
+            {ai && (
+              <span className="text-[13px] text-muted-foreground">
+                {' · '}
+                {editedAny ? `AI ${fmt(aiAfter)}` : `${ai.confidence[0].toUpperCase()}${ai.confidence.slice(1)} confidence`}
+              </span>
+            )}
+          </span>
+        </div>
+      )}
       {ai && (
         // At most two badges: confidence and the most important flag. How it was checked is plain text with an ⓘ.
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -254,7 +293,7 @@ export default function MarkingPanel({
       )}
       {/* What code checked, as a fact of its own: "4 of 5 answers correct" is not the AI's confidence. */}
       {codeFact(detail) && <p className="text-meta tabular-nums">{codeFact(detail)}</p>}
-      {t.pct > 0 && (
+      {t.pct > 0 && !released && (
         <p className="rounded-lg bg-status-warning-bg px-3 py-2 text-[13px] text-status-warning-fg tabular-nums">
           Late: {fmt(t.total)} minus {fmt(t.penalty)} late penalty ({t.pct}%) = {fmt(t.after)}. Computed by code; the student sees it with the result.
         </p>
@@ -440,6 +479,7 @@ export default function MarkingPanel({
 
       {editingReleased ? (
         <div className="sticky bottom-0 z-10 -mx-5 mt-auto flex flex-col gap-2 border-t bg-card px-5 pt-3 pb-4">
+          {footerWho}
           {t.missing > 0 && <p className="text-meta">Give marks for {t.missing} more {t.missing === 1 ? 'skill' : 'skills'} to save.</p>}
           <div className="flex gap-2">
             <Button className="flex-1" disabled={saving || t.missing > 0 || !edit!.saved || hasDraft} onClick={edit!.onRerelease} title="Send the saved changes to the student">
@@ -482,6 +522,13 @@ export default function MarkingPanel({
                   </button>
                 </>
               )}
+              {data.review.concerns_close_at && (
+                <span className="w-full text-meta">
+                  {Date.now() < Date.parse(data.review.concerns_close_at)
+                    ? `The student can ask for a review until ${formatIst(data.review.concerns_close_at)}. ${AFTER_RELEASE}`
+                    : `The review window closed ${formatIst(data.review.concerns_close_at)}. ${AFTER_RELEASE}`}
+                </span>
+              )}
             </>
           ) : data.submission.status === 'released'
               ? 'This result is released.'
@@ -501,6 +548,7 @@ export default function MarkingPanel({
               </button>
             </p>
           )}
+          {footerWho}
           {t.missing > 0 && <p className="text-meta">Give marks for {t.missing} more {t.missing === 1 ? 'skill' : 'skills'} to save or release.</p>}
           <div className="flex gap-2">
             <Button className="flex-1" disabled={saving || t.missing > 0} onClick={() => onRelease(true)} title="Release and open the next one (R)">
@@ -524,7 +572,7 @@ export default function MarkingPanel({
             </DropdownMenu>
           </div>
           <div className="flex items-center justify-between gap-2 text-meta">
-            <span aria-live="polite">{saveState || 'Release shows the marks to the student and starts the concern window.'}</span>
+            <span aria-live="polite">{saveState || releaseMeans(data.submission.concern_window_days)}</span>
             {hasDraft && (
               <button type="button" className="shrink-0 text-primary hover:underline" onClick={onDiscard}>
                 Discard changes
@@ -698,28 +746,23 @@ function FeedbackEditor({ label, items, aiItems, disabled, onChange }: { label: 
   )
 }
 
-/** What the student will see after release, from the marks and text on this page (nothing is saved by opening it). */
-interface PreviewView {
-  total_after_penalty: number
-  max_total: number
-  penalty_applied: number
-  answers_hidden_until: string | null
-  criteria: { criterion_id: string; name: string; marks: number | null; max_marks: number; reason: string; adjusted: boolean; faculty_note: string | null }[]
-  strengths: string[]
-  improvements: string[]
-  note_to_student: string | null
-  off_topic?: boolean
+/**
+ * Round 12B #4: "Preview as student" is the student's own result page (ResultView), built by the server with the
+ * student route's own builder from the marks and text on this page: "Where you lost marks", the biggest gap,
+ * evidence and code checks included, through the same answer guard. Nothing is saved; "Ask for review" is shown
+ * disabled.
+ */
+interface PreviewResponse {
+  receipt: { id: string; deadline: string; sql_answers: { label: string; query: string }[] | null }
+  result: StudentResult
+  unmarked: string[]
 }
 
-/**
- * Round 3 P1-5: the preview is built by the server through the same answer guard as the student API, so before
- * the deadline it shows exactly what the student would see (no expected values).
- */
 function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking }) {
   const [open, setOpen] = useState(false)
-  const t = totals(data, marking)
   const body = {
     version: data.review.version,
+    submission_id: data.submission.id,
     criteria: data.rubric.map((r) => {
       const v = marking.marks[r.id]?.trim()
       return { criterion_id: r.id, marks: v && !Number.isNaN(Number(v)) ? Number(v) : null, note: marking.notes[r.id] ?? '' }
@@ -730,7 +773,7 @@ function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking 
   }
   const view = useQuery({
     queryKey: ['review', 'preview', data.submission.id, JSON.stringify(body)],
-    queryFn: () => api<PreviewView>(`/faculty/review/${data.submission.id}/preview`, { method: 'POST', body: JSON.stringify(body) }),
+    queryFn: () => api<PreviewResponse>(`/faculty/review/${data.submission.id}/preview`, { method: 'POST', body: JSON.stringify(body) }),
     enabled: open,
     staleTime: 60_000,
   })
@@ -741,60 +784,36 @@ function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking 
         <Eye /> Preview as student
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] w-[calc(100vw-2rem)] overflow-x-hidden overflow-y-auto [overflow-wrap:anywhere] sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              <span className="tabular-nums">{fmt(v ? v.total_after_penalty : t.after)} / {fmt(data.max_total)}</span> · {data.submission.assignment_title}
-            </DialogTitle>
+        <DialogContent
+          className="flex max-h-[min(90vh,calc(100dvh-2rem))] w-[calc(100vw-2rem)] flex-col gap-0 p-0 sm:max-w-3xl"
+          // Focus the dialog itself, not its first button: a badge's tooltip would open on focus and take the first Escape.
+          onOpenAutoFocus={(e) => {
+            e.preventDefault()
+            ;(e.currentTarget as HTMLElement | null)?.focus()
+          }}
+        >
+          <DialogHeader className="border-b px-6 pt-5 pb-3">
+            <DialogTitle>Preview as student · {data.submission.assignment_title}</DialogTitle>
             <DialogDescription>
-              Preview of the result page after release, exactly as the student would see it. Nothing is saved by opening it.
-              {v?.answers_hidden_until && ` Expected values stay hidden until the deadline (${formatIst(v.answers_hidden_until)}).`}
+              What {data.submission.student_name} will see after release, from the marks on this page. Nothing is saved, and the student's buttons are off.
             </DialogDescription>
           </DialogHeader>
-          {view.isError ? (
-            <p className="text-meta">Couldn't build the preview. {view.error.message}</p>
-          ) : !v ? (
-            <p className="text-meta">Loading the preview…</p>
-          ) : (
-            <>
-              {v.off_topic && (
-                <p className="rounded-lg bg-status-warning-bg px-3 py-2 text-[13px] font-semibold text-status-warning-fg">Doesn't match the assignment</p>
-              )}
-              {t.missing > 0 && <p className="text-meta">{t.missing} skills have no marks yet.</p>}
-              {v.penalty_applied > 0 && <p className="text-meta">Late penalty: −{fmt(v.penalty_applied)} marks.</p>}
-              {v.strengths.length > 0 && (
-                <section className="text-[13px]">
-                  <p className="font-semibold">Done well</p>
-                  <ul className="list-disc pl-5">{v.strengths.map((x, i) => <li key={i}>{x}</li>)}</ul>
-                </section>
-              )}
-              {v.improvements.length > 0 && (
-                <section className="text-[13px]">
-                  <p className="font-semibold">Improve next</p>
-                  <ul className="list-disc pl-5">{v.improvements.map((x, i) => <li key={i}>{x}</li>)}</ul>
-                </section>
-              )}
-              <ol className="flex flex-col divide-y text-[13px]">
-                {v.criteria.map((c) => (
-                  <li key={c.criterion_id} className="flex flex-col gap-0.5 py-2">
-                    <span className="flex justify-between gap-2 font-medium">
-                      <span className="min-w-0">{c.name}</span>
-                      <span className="shrink-0 tabular-nums">{c.marks !== null ? `${fmt(c.marks)} / ${fmt(c.max_marks)}` : '—'}</span>
-                    </span>
-                    {c.adjusted && <span className="text-meta">Adjusted by your faculty</span>}
-                    {c.adjusted && c.faculty_note && <span>{c.faculty_note}</span>}
-                    {c.reason && <span className="text-muted-foreground">{c.reason}</span>}
-                  </li>
-                ))}
-              </ol>
-              {v.note_to_student && (
-                <section className="rounded-lg bg-muted px-3 py-2 text-[13px]">
-                  <p className="font-semibold">Note from your faculty</p>
-                  <p className="whitespace-pre-wrap">{v.note_to_student}</p>
-                </section>
-              )}
-            </>
-          )}
+          <div className="min-h-0 overflow-x-hidden overflow-y-auto bg-background px-4 py-4 [overflow-wrap:anywhere] sm:px-6" data-testid="student-preview">
+            {view.isError ? (
+              <p className="text-meta">Couldn't build the preview. {view.error.message}</p>
+            ) : !v ? (
+              <p className="text-meta">Loading the preview…</p>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {v.unmarked.length > 0 && (
+                  <p className="rounded-lg bg-status-warning-bg px-3 py-2 text-[13px] text-status-warning-fg">
+                    No marks yet for {v.unmarked.join(', ')}: shown as 0 here.
+                  </p>
+                )}
+                <ResultView s={v.receipt} r={v.result} preview />
+              </div>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </>

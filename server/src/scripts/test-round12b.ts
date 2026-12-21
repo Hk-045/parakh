@@ -115,7 +115,13 @@ async function main() {
       strengths: [],
       improvements: [`Filter 2024 to get ${SECRET}`],
     });
-    check('#4 preview before the deadline: no expected value anywhere (reasons, notes, feedback, SQL rows)', pv.status === 200 && !pv.text.includes(SECRET) && !!pv.json?.result?.answers_hidden_until, pv.text.slice(0, 300));
+    // Round 12D #4 (since then): the faculty's own words are shown as written, with a warning; everything else
+    // (AI reasons, AI feedback, SQL rows) in what the student would see must still hide the expected value. The
+    // faculty-only warning beside it names the value on purpose.
+    const ownWords = [`Q2 should be ${SECRET}`, `The answer was ${SECRET}.`, `Filter 2024 to get ${SECRET}`];
+    const notFaculty = ownWords.reduce((t, w) => t.split(JSON.stringify(w).slice(1, -1)).join(''), JSON.stringify(pv.json?.result ?? null));
+    check('#4 preview before the deadline: no expected value outside the faculty\'s own words (reasons, AI feedback, SQL rows)', pv.status === 200 && !notFaculty.includes(SECRET) && !!pv.json?.result?.answers_hidden_until, notFaculty.slice(Math.max(0, notFaculty.indexOf(SECRET) - 200), notFaculty.indexOf(SECRET) + 60));
+    check('#4 the faculty is warned that their own words name a protected value (Round 12D #4)', Array.isArray(pv.json?.protected_warnings) && pv.json.protected_warnings.length > 0, pv.json?.protected_warnings);
     check('#4 preview has the student page shape (criteria, sql, badge, lost-marks inputs) and lists unmarked skills', Array.isArray(pv.json?.result?.criteria) && !!pv.json?.result?.sql && !!pv.json?.result?.badge_label && pv.json?.unmarked?.length === 1 && pv.json?.result?.concerns_open === false, pv.json?.unmarked);
     const unchanged = (await pool.query(`select e.final_result, e.review_version, s.status from public.evaluations e join public.submissions s on s.id = e.submission_id where s.id = $1`, [fx.early_sub])).rows[0];
     check('#4 preview saves nothing (no review, no status change)', unchanged.final_result === null && unchanged.review_version === 0 && unchanged.status === 'ai_draft_ready');

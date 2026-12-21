@@ -1,3 +1,4 @@
+import { hasSqlDraft } from './sqlDraft'
 import { formatIst, relativeDeadline } from './deadline'
 import { studentStatus } from './studentStatus'
 import type { Tone } from '@/components/StatusBadge'
@@ -294,14 +295,12 @@ export function rowState(a: StudentListItem, now: number, draft = false): {
   return { label: draft ? 'Draft saved' : 'Not started', tone: 'neutral', action }
 }
 
-/** SQL answers typed but not submitted live on this device (StudentAssignmentPage autosave). */
-export function hasLocalDraft(assignmentId: string): boolean {
-  try {
-    const saved = JSON.parse(localStorage.getItem(`parakh:sql-answers:${assignmentId}`) ?? '[]')
-    return Array.isArray(saved) && saved.some((x) => typeof x === 'string' && x.trim() !== '')
-  } catch {
-    return false
-  }
+/**
+ * SQL answers typed but not submitted live on this device (StudentAssignmentPage autosave). Round 13 #1: only the
+ * signed-in student's own draft counts; old unscoped drafts are never shown as anyone's.
+ */
+export function hasLocalDraft(studentId: string | undefined, assignmentId: string): boolean {
+  return hasSqlDraft(studentId, assignmentId)
 }
 
 /** Penalty if submitted now (same rule as the server: X% per started day). */

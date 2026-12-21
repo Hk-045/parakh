@@ -133,7 +133,7 @@ test('#1 unsaved edits + a filter that hides them asks first; the edits are kept
   await page.getByLabel('Status', { exact: true }).selectOption('todo')
   await queueRows(page).filter({ hasText: fx.names.diya }).getByRole('button').click()
   await expectOneStudent(page, 'diya')
-  await expect(page.getByText(/Unsaved changes restored/)).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText(/Draft restored \(saved .*\)\. Review not completed yet\./)).toBeVisible({ timeout: 15_000 })
   await expect(marksBox(page)).toHaveValue(String(max - 0.5))
   await page.getByRole('button', { name: 'Discard changes' }).click()
   // Back to the AI draft (its first skill is max − 1).

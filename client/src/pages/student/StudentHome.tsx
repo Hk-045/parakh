@@ -362,7 +362,8 @@ function Chip({
 }
 
 function Row({ a, now }: { a: StudentListItem; now: number }) {
-  const state = rowState(a, now, !a.latest && !a.closed && hasLocalDraft(a.id));
+  const studentId = useAuth().me?.profile.id;
+  const state = rowState(a, now, !a.latest && !a.closed && hasLocalDraft(studentId, a.id));
   const due = dueLabel(a.deadline, now);
   const isNew =
     !a.latest && now - new Date(a.published_at).getTime() < NEW_MS && !a.closed;

@@ -61,6 +61,17 @@ export async function batchesIn(ids: string[]): Promise<BatchInfo[]> {
   return rows;
 }
 
+/**
+ * Round 13 #2: admin totals (Overview tiles, its attention list, Faculty reports) count only batches that are not
+ * archived, as the archive dialog promises ("archived batches leave lists and reports"). An assignment shared with an
+ * active and an archived batch still counts once, through the active one. Students' own history keeps everything.
+ */
+export async function activeBatchIds(ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const { rows } = await pool.query<{ id: string }>(`select id from public.cohorts where id = any($1::uuid[]) and archived_at is null`, [ids]);
+  return rows.map((r) => r.id);
+}
+
 /** Every (assignment given to a batch) × (student ever enrolled there), with the latest submission and its evaluation. */
 export async function workPairs(cohortIds: string[]): Promise<WorkPair[]> {
   if (!cohortIds.length) return [];
@@ -275,7 +286,8 @@ function facultySummary(f: FacultyInfo, pairs: WorkPair[], requests: (RequestRow
   return { s, health: facultyHealth(s, { overdue, requests: waitingRequests }), mine, overdue, requests: waitingRequests };
 }
 
-export async function facultyList(ids: string[], demoOnly: boolean, now = new Date()) {
+export async function facultyList(allIds: string[], demoOnly: boolean, now = new Date()) {
+  const ids = await activeBatchIds(allIds);
   const [faculty, pairs, requests] = await Promise.all([facultyIn(ids, demoOnly), workPairs(ids), requestRows(ids)]);
   return {
     rule: RULE_TEXT.faculty,
@@ -302,7 +314,8 @@ export async function facultyList(ids: string[], demoOnly: boolean, now = new Da
   };
 }
 
-export async function facultyReport(ids: string[], demoOnly: boolean, facultyId: string, now = new Date()) {
+export async function facultyReport(allIds: string[], demoOnly: boolean, facultyId: string, now = new Date()) {
+  const ids = await activeBatchIds(allIds);
   const [[f], pairs, requests] = await Promise.all([facultyIn(ids, demoOnly, facultyId), workPairs(ids), requestRows(ids)]);
   if (!f) return null;
   const { s, health, mine, overdue, requests: waitingRequests } = facultySummary(f, pairs, requests, now);
@@ -388,12 +401,14 @@ export async function facultyReport(ids: string[], demoOnly: boolean, facultyId:
 
 // ---- Overview --------------------------------------------------------------------------------------------------------
 
-export async function overview(ids: string[], demoOnly: boolean, now = new Date()) {
+export async function overview(allIds: string[], demoOnly: boolean, now = new Date()) {
+  // Round 13 #2: one scope for every number here: batches that are not archived (see activeBatchIds).
+  const ids = await activeBatchIds(allIds);
   const [batches, pairs, faculty, requests] = await Promise.all([batchesIn(ids), workPairs(ids), facultyIn(ids, demoOnly), requestRows(ids)]);
   const active = batches.filter((b) => !b.archived_at);
   const activeIds = new Set(active.map((b) => b.id));
   const activePairs = pairs.filter((p) => activeIds.has(p.cohort_id));
-  const s = summarize(pairs, now);
+  const s = summarize(activePairs, now);
 
   const { rows: studentCount } = await pool.query<{ n: number }>(
     `select count(distinct cs.student_id)::int as n from public.cohort_students cs join public.profiles p on p.id = cs.student_id

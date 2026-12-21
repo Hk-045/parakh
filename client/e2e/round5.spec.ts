@@ -110,7 +110,7 @@ test('Re-release: faculty line keeps "Released" and adds "Updated"; the student 
     await page.getByRole('button', { name: 'Edit marks' }).click()
     await mark.fill(String(fx.first_max))
     await page.getByRole('button', { name: 'Save changes' }).click()
-    await expect(page.getByText('Changes saved. Re-release to show them to the student.').first()).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText("Changes saved. Re-release to update the student's result.").first()).toBeVisible({ timeout: 15_000 })
     await page.getByRole('button', { name: 'Re-release' }).click()
     await expect(page.getByText(/Updated result released to /).first()).toBeVisible({ timeout: 15_000 })
     await page.goto(`/faculty/review/${fx.assignment}?s=${fx.submission}`)

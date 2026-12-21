@@ -98,7 +98,7 @@ test('Release: edited mark reaches the student, 409 shows a toast, no leave prom
     await mark.fill(String(fx.first_max - 0.5))
     await expect(page.getByRole('button', { name: 'Re-release' })).toBeDisabled() // save first
     await page.getByRole('button', { name: 'Save changes' }).click()
-    await expect(page.getByText('Changes saved. Re-release to show them to the student.').first()).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText("Changes saved. Re-release to update the student's result.").first()).toBeVisible({ timeout: 15_000 })
     expect((await result()).result?.criteria[0].marks, 'the student keeps the released mark until Re-release').toBe(fx.first_max)
     await page.getByRole('button', { name: 'Re-release' }).click()
     await expect(page.getByText(/Updated result released to /).first()).toBeVisible({ timeout: 15_000 })

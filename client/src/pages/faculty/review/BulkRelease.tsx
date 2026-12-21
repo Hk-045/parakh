@@ -67,16 +67,9 @@ export default function BulkRelease({
   const [frozen, setFrozen] = useState<BulkPreview | null>(null)
   const p = plan.data
   if (!p) return null
-  const behind = needsYouText(p)
-  if (p.count === 0 && hideWhenNothingWaits) {
-    if (!behind.count) return null
-    // Something waits but nothing can go out in bulk: say why instead of a dead button.
-    return (
-      <Button size={size} variant="outline" disabled title={`Nothing is ready to release. ${behind.count} need${behind.count === 1 ? 's' : ''} individual review (${behind.text}).`}>
-        <Send className="size-4" /> Release 0 results
-      </Button>
-    )
-  }
+  // Round 13 #4: nothing ready to release → no button (a disabled "Release 0 results" read as stale); the queue
+  // itself says what still needs individual review.
+  if (p.count === 0 && hideWhenNothingWaits) return null
 
   async function run(when: 'now' | 'after_deadline') {
     if (!frozen) return
@@ -89,7 +82,8 @@ export default function BulkRelease({
       const done = when === 'after_deadline' && deadline ? `scheduled for ${formatIst(deadline)}` : 'released'
       toast.success(`${r.released} ${r.released === 1 ? 'result' : 'results'} ${done}${extra ? `. ${extra} changed in the meantime and stayed in the queue.` : ''}`)
       // The queue, its counts, Today and the assignment lists all read again.
-      await Promise.all([qc.invalidateQueries({ queryKey: ['review'] }), qc.invalidateQueries({ queryKey: ['faculty'] })])
+      // Round 13 #4: inactive ones too (Today, Assignments), so the next page opened is already fresh.
+      await Promise.all([qc.invalidateQueries({ queryKey: ['review'], refetchType: 'all' }), qc.invalidateQueries({ queryKey: ['faculty'], refetchType: 'all' })])
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't release the results. Try again.")
       throw e

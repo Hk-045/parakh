@@ -5,7 +5,9 @@ import { toast } from 'sonner'
 import { ArrowLeft, Download, ImageIcon, Loader2, Plus, X } from 'lucide-react'
 import { ApiError, api, apiBlob, downloadText } from '@/lib/api'
 import { TYPE_LABEL } from '@/lib/assignments'
-import { dueLabel, formatWhen, penaltyNow, withMime, type QuickCheck, type StudentAssignment, type SubmitResult } from '@/lib/student'
+import { dueLabel, formatWhen, penaltyNow, withMime, type QuickCheck, type Receipt, type StudentAssignment, type SubmitResult } from '@/lib/student'
+import { clearSubmittedSqlDraft, hasSqlDraft, readSqlDraft, sameAnswers, writeSqlDraft } from '@/lib/sqlDraft'
+import { useAuth } from '@/auth/AuthProvider'
 import PageHeader from '@/components/PageHeader'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
@@ -28,8 +30,10 @@ const CLOUD_LINK = /^\s*https?:\/\/([a-z0-9-]+\.)*(drive\.google\.com|docs\.goog
 
 export default function StudentAssignmentPage() {
   const { id } = useParams()
+  const { me } = useAuth()
+  const studentId = me?.profile.id
   const q = useQuery({
-    queryKey: ['student', 'assignment', id],
+    queryKey: ['student', 'assignment', studentId, id],
     queryFn: () => api<StudentAssignment>(`/student/assignments/${id}`),
   })
   const back = (
@@ -52,18 +56,33 @@ export default function StudentAssignmentPage() {
       </>
     )
   }
-  return <AssignmentView a={q.data} back={back} />
+  // Round 13 #1: one view per student and assignment. A new identity or another assignment mounts a fresh view, so
+  // answers never carry over (not even for one frame) and a pending save keeps its own owner.
+  if (!studentId) return <PageSkeleton />
+  return <AssignmentView key={`${studentId}:${q.data.id}`} a={q.data} back={back} studentId={studentId} />
 }
 
 
-function AssignmentView({ a, back }: { a: StudentAssignment; back: React.ReactNode }) {
+function AssignmentView({ a, back, studentId }: { a: StudentAssignment; back: React.ReactNode; studentId: string }) {
   const offset = useMemo(() => new Date(a.server_time).getTime() - Date.now(), [a.server_time])
   const now = Date.now() + offset
   const due = dueLabel(a.deadline, now)
   const sql = a.submission_type === 'sql'
   const latest = a.submissions.find((s) => s.is_latest)
   const subtitle = [a.cohorts.map((c) => shortCohort(c.name)).join(', '), TYPE_LABEL[a.submission_type], `${a.total_marks} marks`].join(' · ')
-  const [sqlAnswers, setSqlAnswers] = useSqlDraft(a.id, a.questions.length)
+  const [sqlAnswers, setSqlAnswers, markSqlSubmitted, prefillSql] = useSqlDraft(studentId, a.id, a.questions.length)
+  // Resubmitting a SQL assignment starts from the answers last submitted (read from the server for this student).
+  const [startedEmpty] = useState(() => !hasSqlDraft(studentId, a.id))
+  const lastSent = useQuery({
+    queryKey: ['student', 'receipt', studentId, latest?.id],
+    queryFn: () => api<Receipt>(`/student/submissions/${latest!.id}`),
+    enabled: sql && startedEmpty && !a.closed && !!latest,
+    staleTime: 60_000,
+  })
+  useEffect(() => {
+    const got = lastSent.data?.sql_answers
+    if (got) prefillSql(a.questions.map((q) => got.find((x) => x.label === q.label)?.query ?? ''))
+  }, [lastSent.data, a.questions, prefillSql])
 
   return (
     <>
@@ -105,7 +124,7 @@ function AssignmentView({ a, back }: { a: StudentAssignment; back: React.ReactNo
           <RubricCard a={a} />
         </div>
         <div className="lg:sticky lg:top-6">
-          <SubmitPanel a={a} now={now} latest={latest} sqlAnswers={sqlAnswers} />
+          <SubmitPanel a={a} now={now} latest={latest} sqlAnswers={sqlAnswers} onSqlSubmitted={markSqlSubmitted} />
         </div>
       </div>
     </>
@@ -116,44 +135,65 @@ function AssignmentView({ a, back }: { a: StudentAssignment; back: React.ReactNo
  * SQL answers autosave to this device, so a refresh never loses work. Each box owns its text (see
  * SqlAnswers); here one answer changes at a time with a functional update, and the save to
  * localStorage is debounced (800 ms) and flushed when the page closes.
+ * Round 13 #1 (P0): the draft belongs to one student and one assignment (lib/sqlDraft). The owner is fixed when the
+ * view mounts (the view is keyed by student + assignment), so a pending save of student A can only ever write A's
+ * draft, even if B signs in before the debounce fires.
  */
-function useSqlDraft(id: string, n: number): [string[], (i: number, v: string) => void] {
-  const key = `parakh:sql-answers:${id}`
-  const [answers, setAnswers] = useState<string[]>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(key) ?? '[]')
-      return Array.isArray(saved) ? Array.from({ length: n }, (_, i) => String(saved[i] ?? '')) : Array(n).fill('')
-    } catch {
-      return Array(n).fill('')
-    }
-  })
+function useSqlDraft(studentId: string, id: string, n: number): [string[], (i: number, v: string) => void, (submitted: string[]) => void, (values: string[]) => void] {
+  const [answers, setAnswers] = useState<string[]>(() => readSqlDraft(studentId, id, n))
   // Round 2 P0: the ref is written by set() itself, never from a render (a render can run before a pending
   // update and would put an older list back).
   const latest = useRef(answers)
+  const submitted = useRef<string[] | null>(null)
+  const gone = useRef(false)
   const save = useCallback(() => {
-    try {
-      localStorage.setItem(key, JSON.stringify(latest.current))
-    } catch {
-      /* storage full or blocked: the answers still live in memory */
+    // After a successful submit the submitted answers are not a draft any more (Round 13 #1); anything typed after
+    // that is, and is kept.
+    if (submitted.current && sameAnswers(latest.current, submitted.current)) {
+      clearSubmittedSqlDraft(studentId, id, submitted.current)
+      return
     }
-  }, [key])
+    writeSqlDraft(studentId, id, latest.current)
+  }, [studentId, id])
   useEffect(() => {
     const t = setTimeout(save, 800)
     return () => clearTimeout(t)
   }, [save, answers])
   useEffect(() => {
+    gone.current = false
     // Flush on leaving the page or the route, so the last 800 ms of typing is never lost.
     window.addEventListener('beforeunload', save)
     return () => {
       window.removeEventListener('beforeunload', save)
       save()
+      gone.current = true
     }
   }, [save])
-  const set = useCallback((i: number, v: string) => {
-    latest.current = latest.current.map((x, j) => (j === i ? v : x))
+  const set = useCallback(
+    (i: number, v: string) => {
+      latest.current = latest.current.map((x, j) => (j === i ? v : x))
+      // A box's last keystrokes can arrive after the view has unmounted: save them straight to the same owner.
+      if (gone.current) save()
+      else setAnswers(latest.current)
+    },
+    [save],
+  )
+  const markSubmitted = useCallback(
+    (sent: string[]) => {
+      submitted.current = sent
+      clearSubmittedSqlDraft(studentId, id, sent)
+    },
+    [studentId, id],
+  )
+  /** Resubmitting: start from the latest submitted answers, only while every box is still empty (never over a draft). */
+  const prefill = useCallback((values: string[]) => {
+    if (latest.current.some((x) => x.trim() !== '') || !values.some((x) => x.trim() !== '')) return
+    latest.current = Array.from({ length: latest.current.length }, (_, i) => values[i] ?? '')
+    // Starting point only: it is not a draft until the student edits it.
+    submitted.current = latest.current
     setAnswers(latest.current)
   }, [])
-  return [answers, set]
+  return [answers, set, markSubmitted, prefill]
 }
 
 function TaskCard({ a }: { a: StudentAssignment }) {
@@ -282,11 +322,13 @@ function SubmitPanel({
   now,
   latest,
   sqlAnswers,
+  onSqlSubmitted,
 }: {
   a: StudentAssignment
   now: number
   latest?: StudentAssignment['submissions'][number]
   sqlAnswers: string[]
+  onSqlSubmitted: (submitted: string[]) => void
 }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -441,7 +483,10 @@ function SubmitPanel({
         toast.error('Fix the items marked in red, then submit.')
         return
       }
+      const sentSql = sqlAnswers
       const r = await api<SubmitResult>(`/student/assignments/${a.id}/submissions`, { method: 'POST', body: buildForm() })
+      // Round 13 #1: the submitted answers stop being a draft; a failed submit (catch below) keeps the draft.
+      if (type === 'sql') onSqlSubmitted(sentSql)
       toast.success(`Submitted · Receipt #${r.receipt_code}`)
       await queryClient.invalidateQueries({ queryKey: ['student'] })
       navigate(`/student/submissions/${r.id}`)

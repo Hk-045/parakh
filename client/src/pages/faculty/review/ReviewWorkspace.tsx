@@ -550,7 +550,8 @@ function SubmissionReview({
     setMarkingState(init.marking)
     setHasDraft(init.fromDraft)
     setDirty(false)
-    setSaveState(init.fromDraft && data.draft ? `Unsaved changes restored from ${formatWhen(data.draft.updated_at)}` : '')
+    // Round 13 #3: the autosaved draft is on the server; it was saved, just not as a review. Never call it unsaved.
+    setSaveState(init.fromDraft && data.draft ? `Draft restored (saved ${formatWhen(data.draft.updated_at)}). Review not completed yet.` : '')
     // A released result with saved edits waiting for Re-release opens in edit mode.
     const releasedDraft = data.submission.status === 'released' && init.fromDraft
     setEditing(releasedDraft)
@@ -579,13 +580,14 @@ function SubmissionReview({
     pendingDraft.current = body
     const t = setTimeout(async () => {
       pendingDraft.current = null
+      setSaveState('Saving draft…')
       try {
         const put = api(`/faculty/review/${id}/draft`, { method: 'PUT', body })
         draftPut.current = put.catch(() => undefined)
         await put
         if (!dirtyRef.current) return
         setHasDraft(true)
-        setSaveState('Draft saved, not reviewed yet. Use Save and next to save the review.')
+        setSaveState('Draft saved. Review not completed yet: use Save and next to save it.')
       } catch {
         setSaveState("Couldn't autosave your changes. They are still on this page.")
       }
@@ -652,7 +654,7 @@ function SubmissionReview({
       if (e instanceof ApiError && e.status === 409 && !savedFirst) setConflict(msg)
       else void review.refetch()
       void qc.invalidateQueries({ queryKey: ['review', 'queue'] })
-      void qc.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
+      void qc.invalidateQueries({ queryKey: ['faculty'], refetchType: 'all' })
     },
     [qc, review],
   )
@@ -671,7 +673,7 @@ function SubmissionReview({
         toast.success('Review saved')
         await Promise.all([
           qc.invalidateQueries({ queryKey: ['review', 'queue'] }),
-          qc.invalidateQueries({ queryKey: ['faculty', 'assignments'] }),
+          qc.invalidateQueries({ queryKey: ['faculty'], refetchType: 'all' }),
           next ? Promise.resolve() : review.refetch(),
         ])
         onSaved(next)
@@ -721,7 +723,7 @@ function SubmissionReview({
         )
         await Promise.all([
           qc.invalidateQueries({ queryKey: ['review', 'queue'] }),
-          qc.invalidateQueries({ queryKey: ['faculty', 'assignments'] }),
+          qc.invalidateQueries({ queryKey: ['faculty'], refetchType: 'all' }),
           // Round 6 P3: a scheduled release refreshes this panel too, so "Release scheduled for …" shows at once.
           next && out.status !== 'scheduled' ? Promise.resolve() : review.refetch(),
         ])
@@ -756,7 +758,8 @@ function SubmissionReview({
       setDirty(false)
       setHasDraft(false)
       setEditSaved(true)
-      toast.success('Changes saved. Re-release to show them to the student.')
+      // Round 13 #13: the panel keeps the full explanation; the toast only confirms.
+      toast.success('Changes saved')
     } catch (e) {
       failed(e, "Couldn't save your changes. Try again.")
     } finally {
@@ -775,7 +778,7 @@ function SubmissionReview({
       setEditing(false)
       setEditSaved(false)
       toast.success(`Updated result released to ${data.submission.student_name}`)
-      await Promise.all([review.refetch(), qc.invalidateQueries({ queryKey: ['review', 'queue'] }), qc.invalidateQueries({ queryKey: ['faculty', 'assignments'] })])
+      await Promise.all([review.refetch(), qc.invalidateQueries({ queryKey: ['review', 'queue'] }), qc.invalidateQueries({ queryKey: ['faculty'], refetchType: 'all' })])
     } catch (e) {
       failed(e, "Couldn't re-release the result. Try again.")
     } finally {
@@ -909,7 +912,7 @@ function SubmissionReview({
             try {
               await api(`/faculty/review/${id}/scheduled-release`, { method: 'DELETE' })
               toast.success('Scheduled release cancelled')
-              await Promise.all([review.refetch(), qc.invalidateQueries({ queryKey: ['review', 'queue'] })])
+              await Promise.all([review.refetch(), qc.invalidateQueries({ queryKey: ['review', 'queue'] }), qc.invalidateQueries({ queryKey: ['faculty'], refetchType: 'all' })])
             } catch (e) {
               toast.error(e instanceof Error ? e.message : "Couldn't cancel. Try again.")
             }

@@ -519,7 +519,7 @@ export default function MarkingPanel({
             {hasDraft
               ? 'Editing a released result. Save your changes, then Re-release to show them to the student.'
               : edit!.saved
-                ? 'Changes saved. The student still sees the released result until you Re-release.'
+                ? "Changes saved. Re-release to update the student's result."
                 : 'Editing a released result. Change marks or feedback, then Save changes.'}
           </p>
         </div>

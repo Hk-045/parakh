@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Loader2, Play } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -41,6 +41,8 @@ function SqlQuestion({ assignmentId, label, prompt, value: initial, onChange, di
   // Round 2 P0: the box is uncontrolled (StableTextarea); React never writes it while the student types.
   // `value` here only mirrors it, for Run and "edited since this run". The parent gets it debounced.
   const [value, setValue] = useState(initial)
+  // A value from outside (resubmit prefill) also counts for Run; while typing it equals the typed text anyway.
+  useEffect(() => setValue(initial), [initial])
   const [result, setResult] = useState<RunResult | null>(null)
   const [ran, setRan] = useState<string | null>(null)
   const [running, setRunning] = useState(false)

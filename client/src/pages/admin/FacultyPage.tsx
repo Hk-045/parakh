@@ -8,7 +8,7 @@ import PageHeader from '@/components/PageHeader'
 import EmptyState from '@/components/EmptyState'
 import DataTable, { type Column } from '@/components/DataTable'
 import { TableSkeleton } from '@/components/LoadingSkeleton'
-import { DomainFilter, HealthBadge, RateBar, SectionTitle } from '@/components/ReportBits'
+import { DomainFilter, HealthBadge, NameList, RateBar, SectionTitle } from '@/components/ReportBits'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 
@@ -35,10 +35,12 @@ export default function FacultyPage() {
       key: 'name',
       header: 'Faculty',
       sortValue: (r) => r.name,
+      // Round 12 #13: ~160px, name on top and domains below; the name never breaks into "Prof. Neha / Rao".
+      className: 'min-w-[160px] w-[180px]',
       cell: (r) => (
         <span className="flex min-w-0 flex-col">
-          <span className="font-medium">{r.name}</span>
-          <span className="text-meta">{r.domains.length ? r.domains.join(', ') : 'No domain yet'}</span>
+          <span className="font-medium [text-wrap:balance]">{r.name}</span>
+          <span className="text-meta">{r.domains.length ? r.domains.join(' · ') : 'No domain yet'}</span>
         </span>
       ),
     },
@@ -47,11 +49,12 @@ export default function FacultyPage() {
       header: 'Batches',
       hideOnMobile: true,
       sortValue: (r) => r.batches.length,
-      cell: (r) => (r.batches.length ? <span className="text-sm">{r.batches.map((b) => b.name).join(', ')}</span> : <span className="text-meta">None yet</span>),
+      className: 'min-w-[180px] max-w-[260px]',
+      cell: (r) => <NameList names={r.batches.map((b) => b.name)} what="batches" nowrap={false} />,
     },
     {
       key: 'assignments',
-      header: 'Assignments given',
+      header: 'Assignments',
       align: 'right',
       hideOnMobile: true,
       sortValue: (r) => r.assignments,
@@ -70,7 +73,7 @@ export default function FacultyPage() {
       sortValue: (r) => r.submission_rate,
       cell: (r) => <RateBar pct={ratePct(r.submitted, r.expected)} title={r.expected ? `${r.submitted} of ${r.expected} submitted` : undefined} />,
     },
-    { key: 'waiting', header: 'Waiting for review', align: 'right', sortValue: (r) => r.waiting, cell: (r) => <span className="tabular-nums">{r.waiting}</span> },
+    { key: 'waiting', header: 'Waiting', align: 'right', sortValue: (r) => r.waiting, cell: (r) => <span className="tabular-nums" title="Waiting for review">{r.waiting}</span> },
     { key: 'status', header: 'Status', sortValue: (r) => ORDER[r.status], cell: (r) => <HealthBadge status={r.status} reasons={r.reasons} /> },
   ]
 

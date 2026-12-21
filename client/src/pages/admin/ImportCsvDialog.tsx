@@ -3,12 +3,13 @@ import { Download, FileUp, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
 import { api, downloadText } from '@/lib/api'
-import { CSV_TEMPLATE, type ImportPreview, type ImportResult, type ImportRow } from '@/lib/people'
+import { CSV_TEMPLATE, previewSummary, type ImportPreview, type ImportResult, type ImportRow } from '@/lib/people'
 import StatusBadge from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 const MAX_ROWS = 2000
+
 
 function RowChip({ r }: { r: ImportRow }) {
   if (r.status === 'error') return <StatusBadge tone="error" label={r.label.replace(/^Error: /, '')} />
@@ -83,7 +84,8 @@ export default function ImportCsvDialog({ open, onOpenChange }: { open: boolean;
 
   return (
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
-      <DialogContent className="sm:max-w-2xl">
+      {/* Round 12 #20: ~820px; the body scrolls between a fixed header and footer. */}
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-[820px]">
         <DialogHeader>
           <DialogTitle>Import students from CSV</DialogTitle>
           <DialogDescription>
@@ -92,6 +94,7 @@ export default function ImportCsvDialog({ open, onOpenChange }: { open: boolean;
           </DialogDescription>
         </DialogHeader>
 
+        <div className="-mx-4 min-h-0 overflow-y-auto px-4">
         {result ? (
           <div className="space-y-3" data-testid="import-summary">
             <p className="text-[15px]">
@@ -139,6 +142,7 @@ export default function ImportCsvDialog({ open, onOpenChange }: { open: boolean;
               </Button>
               {fileName && <span className="text-meta truncate">{fileName}</span>}
             </div>
+            <p className="text-meta">Batch names must match an existing batch exactly.</p>
             {error && (
               <p role="alert" className="rounded-lg border border-status-error-fg/25 bg-status-error-bg px-3 py-2 text-sm text-status-error-fg">
                 {error}
@@ -146,12 +150,10 @@ export default function ImportCsvDialog({ open, onOpenChange }: { open: boolean;
             )}
             {preview && (
               <>
-                <p className="text-sm" data-testid="import-counts">
-                  <span className="tabular-nums">{preview.counts.new}</span> new, <span className="tabular-nums">{preview.counts.add_to_batch}</span> will be added to a
-                  batch, <span className="tabular-nums">{preview.counts.already_enrolled}</span> no change,{' '}
-                  <span className="tabular-nums">{preview.counts.error}</span> with errors (skipped).
+                <p className="text-sm font-medium tabular-nums" data-testid="import-counts">
+                  {previewSummary(preview.counts)}
                 </p>
-                <div className="max-h-72 overflow-y-auto rounded-lg border">
+                <div className="max-h-72 overflow-auto rounded-lg border">
                   <table className="w-full text-sm">
                     <thead className="sticky top-0 bg-background text-left text-xs text-muted-foreground">
                       <tr>
@@ -165,11 +167,19 @@ export default function ImportCsvDialog({ open, onOpenChange }: { open: boolean;
                       {preview.rows.map((r) => (
                         <tr key={r.line} className="border-t align-top" data-status={r.status}>
                           <td className="px-3 py-2 tabular-nums text-muted-foreground">{r.line}</td>
-                          <td className="max-w-[180px] px-3 py-2">
-                            <span className="block truncate">{r.name || '–'}</span>
-                            <span className="text-meta block truncate">{r.email || '–'}</span>
+                          <td className="min-w-[140px] sm:min-w-[160px] px-3 py-2">
+                            <span className="line-clamp-2 [overflow-wrap:anywhere]" title={r.name}>
+                              {r.name || '–'}
+                            </span>
+                            <span className="text-meta line-clamp-2 [overflow-wrap:anywhere]" title={r.email}>
+                              {r.email || '–'}
+                            </span>
                           </td>
-                          <td className="hidden max-w-[200px] truncate px-3 py-2 sm:table-cell">{r.batch || '–'}</td>
+                          <td className="hidden min-w-[180px] px-3 py-2 sm:table-cell">
+                            <span className="line-clamp-2 [overflow-wrap:anywhere]" title={r.batch}>
+                              {r.batch || '–'}
+                            </span>
+                          </td>
                           <td className="px-3 py-2">
                             <RowChip r={r} />
                           </td>
@@ -182,6 +192,7 @@ export default function ImportCsvDialog({ open, onOpenChange }: { open: boolean;
             )}
           </div>
         )}
+        </div>
 
         <DialogFooter>
           {result ? (

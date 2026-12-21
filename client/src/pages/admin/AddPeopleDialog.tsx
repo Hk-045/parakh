@@ -113,14 +113,16 @@ export default function AddPeopleDialog({ open, onOpenChange, cohortId, cohortNa
             <>
               <label className="flex cursor-pointer items-center gap-3 border-b bg-background px-3 py-2 text-xs font-medium text-muted-foreground">
                 <Checkbox
+                  className="border-muted-foreground/60"
                   checked={allShownSelected}
                   onCheckedChange={(c) => setSelected(c ? new Set(candidates.map((u) => u.id)) : new Set())}
                 />
                 Select all {candidates.length}
+                {selected.size > 0 && <span className="ml-auto tabular-nums">{selected.size} selected</span>}
               </label>
               {candidates.map((u) => (
                 <label key={u.id} className="flex cursor-pointer items-center gap-3 border-b px-3 py-2 last:border-0 hover:bg-background">
-                  <Checkbox checked={selected.has(u.id)} onCheckedChange={() => toggle(u.id)} />
+                  <Checkbox className="border-muted-foreground/60" checked={selected.has(u.id)} onCheckedChange={() => toggle(u.id)} />
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{u.name}</span>
                     <span className="text-meta block truncate">{u.email}</span>

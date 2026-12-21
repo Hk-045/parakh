@@ -12,7 +12,7 @@ import EmptyState from '@/components/EmptyState'
 import StatusBadge from '@/components/StatusBadge'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import { TableSkeleton } from '@/components/LoadingSkeleton'
-import { DomainFilter, LINK } from '@/components/ReportBits'
+import { DomainFilter, LINK, NameList, Segmented } from '@/components/ReportBits'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -24,9 +24,28 @@ type Tab = 'students' | 'faculty' | 'batches'
 const TABS: Tab[] = ['students', 'faculty', 'batches']
 
 function BatchNames({ batches }: { batches: { id: string; name: string }[] }) {
-  if (!batches.length) return <span className="text-meta">No batch</span>
-  return <span className="line-clamp-2 text-sm">{batches.map((b) => b.name).join(', ')}</span>
+  return <NameList names={batches.map((b) => b.name)} empty="No batch" what="batches" nowrap={false} />
 }
+
+/** Round 12 #17: one identity column, the name (a link) on top and the email under it. */
+function Identity({ name, email, to }: { name: string; email: string; to: string }) {
+  return (
+    <span className="flex min-w-0 flex-col">
+      <Link to={to} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
+        {name}
+      </Link>
+      <span className="text-meta [overflow-wrap:anywhere]">{email}</span>
+    </span>
+  )
+}
+
+type PersonStatus = 'active' | 'inactive' | 'all'
+const PERSON_STATUS: { value: PersonStatus; label: string }[] = [
+  { value: 'active', label: 'Active' },
+  { value: 'inactive', label: 'Inactive' },
+  { value: 'all', label: 'All' },
+]
+const statusOk = (inactive: boolean, s: PersonStatus) => s === 'all' || (s === 'inactive') === inactive
 
 /** Round 12 #1: the row changes at once, the lists refetch, and the button stays busy until they are back. */
 function useToggleActive() {
@@ -110,6 +129,7 @@ export default function PeoplePage() {
 function StudentsTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (p: EditablePerson) => void }) {
   const [domain, setDomain] = useState('All')
   const [batch, setBatch] = useState('all')
+  const [status, setStatus] = useState<PersonStatus>('active')
   const [confirm, setConfirm] = useState<StudentRow | null>(null)
   const toggle = useToggleActive()
   const q = useQuery({ queryKey: ['admin', 'people', 'students'], queryFn: () => api<{ items: StudentRow[] }>('/admin/people/students') })
@@ -123,24 +143,15 @@ function StudentsTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (p: Editabl
   const rows = useMemo(
     () =>
       (q.data?.items ?? []).filter(
-        (s) => (domain === 'All' || s.batches.some((b) => b.domain === domain)) && (batch === 'all' || s.batches.some((b) => b.id === batch)),
+        (s) =>
+          statusOk(s.inactive, status) && (domain === 'All' || s.batches.some((b) => b.domain === domain)) && (batch === 'all' || s.batches.some((b) => b.id === batch)),
       ),
-    [q.data, domain, batch],
+    [q.data, domain, batch, status],
   )
 
   const columns: Column<StudentRow>[] = [
-    {
-      key: 'name',
-      header: 'Name',
-      sortValue: (s) => s.name,
-      cell: (s) => (
-        <Link to={`/admin/students/${s.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
-          {s.name}
-        </Link>
-      ),
-    },
-    { key: 'email', header: 'Email', sortValue: (s) => s.email, hideOnMobile: true, cell: (s) => <span className="text-muted-foreground">{s.email}</span> },
-    { key: 'batches', header: 'Batches', sortValue: (s) => s.batches.length, hideOnMobile: true, cell: (s) => <BatchNames batches={s.batches} /> },
+    { key: 'name', header: 'Name', sortValue: (s) => s.name, className: 'min-w-[200px]', cell: (s) => <Identity name={s.name} email={s.email} to={`/admin/students/${s.id}`} /> },
+    { key: 'batches', header: 'Batches', sortValue: (s) => s.batches.length, hideOnMobile: true, className: 'min-w-[180px] max-w-[300px]', cell: (s) => <BatchNames batches={s.batches} /> },
     { key: 'status', header: 'Status', sortValue: (s) => (s.inactive ? 1 : 0), cell: (s) => <StatusBadge status={s.inactive ? 'inactive' : 'active'} /> },
     {
       key: 'actions',
@@ -183,6 +194,7 @@ function StudentsTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (p: Editabl
         initialSort={{ key: 'name', dir: 'asc' }}
         toolbar={
           <div className="flex flex-wrap items-center gap-2">
+            <Segmented label="Status" value={status} options={PERSON_STATUS} onChange={setStatus} />
             <DomainFilter
               value={domain}
               onChange={(d) => {
@@ -226,26 +238,20 @@ function StudentsTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (p: Editabl
 
 function FacultyTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (p: EditablePerson) => void }) {
   const [domain, setDomain] = useState('All')
+  const [status, setStatus] = useState<PersonStatus>('active')
   const [confirm, setConfirm] = useState<FacultyPerson | null>(null)
   const toggle = useToggleActive()
   const q = useQuery({ queryKey: ['admin', 'people', 'faculty'], queryFn: () => api<{ items: FacultyPerson[] }>('/admin/people/faculty') })
   const rows = useMemo(
-    () => (q.data?.items ?? []).filter((f) => domain === 'All' || f.domains.includes(domain as never) || f.batches.some((b) => b.domain === domain)),
-    [q.data, domain],
+    () =>
+      (q.data?.items ?? []).filter(
+        (f) => statusOk(f.inactive, status) && (domain === 'All' || f.domains.includes(domain as never) || f.batches.some((b) => b.domain === domain)),
+      ),
+    [q.data, domain, status],
   )
 
   const columns: Column<FacultyPerson>[] = [
-    {
-      key: 'name',
-      header: 'Name',
-      sortValue: (f) => f.name,
-      cell: (f) => (
-        <Link to={`/admin/faculty/${f.id}`} className="font-medium hover:underline">
-          {f.name}
-        </Link>
-      ),
-    },
-    { key: 'email', header: 'Email', sortValue: (f) => f.email, hideOnMobile: true, cell: (f) => <span className="text-muted-foreground">{f.email}</span> },
+    { key: 'name', header: 'Name', sortValue: (f) => f.name, className: 'min-w-[200px]', cell: (f) => <Identity name={f.name} email={f.email} to={`/admin/faculty/${f.id}`} /> },
     {
       key: 'domains',
       header: 'Domains',
@@ -263,7 +269,7 @@ function FacultyTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (p: Editable
         )
       },
     },
-    { key: 'batches', header: 'Batches', sortValue: (f) => f.batches.length, hideOnMobile: true, cell: (f) => <BatchNames batches={f.batches} /> },
+    { key: 'batches', header: 'Batches', sortValue: (f) => f.batches.length, hideOnMobile: true, className: 'min-w-[180px] max-w-[300px]', cell: (f) => <BatchNames batches={f.batches} /> },
     { key: 'status', header: 'Status', sortValue: (f) => (f.inactive ? 1 : 0), cell: (f) => <StatusBadge status={f.inactive ? 'inactive' : 'active'} /> },
     {
       key: 'actions',
@@ -304,7 +310,12 @@ function FacultyTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (p: Editable
         searchText={(f) => `${f.name} ${f.email}`}
         searchPlaceholder="Search by name or email"
         initialSort={{ key: 'name', dir: 'asc' }}
-        toolbar={<DomainFilter value={domain} onChange={setDomain} />}
+        toolbar={
+          <>
+            <Segmented label="Status" value={status} options={PERSON_STATUS} onChange={setStatus} />
+            <DomainFilter value={domain} onChange={setDomain} />
+          </>
+        }
         empty={
           q.data.items.length === 0 ? (
             <EmptyState title="No faculty yet" description="Add faculty and pick the batches they teach." action={<Button onClick={onAdd}><Plus className="size-4" /> Add faculty</Button>} />
@@ -327,29 +338,35 @@ function FacultyTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (p: Editable
 function BatchesTab({ onCreate }: { onCreate: () => void }) {
   const navigate = useNavigate()
   const [domain, setDomain] = useState('All')
+  const [status, setStatus] = useState<'active' | 'archived' | 'all'>('active')
   const q = useQuery({ queryKey: ['admin', 'people', 'batches'], queryFn: () => api<{ items: PeopleBatch[] }>('/admin/people/batches') })
-  const rows = useMemo(() => (q.data?.items ?? []).filter((b) => domain === 'All' || b.domain === domain), [q.data, domain])
+  const rows = useMemo(
+    () => (q.data?.items ?? []).filter((b) => (status === 'all' || (status === 'archived') === b.archived) && (domain === 'All' || b.domain === domain)),
+    [q.data, domain, status],
+  )
 
   const columns: Column<PeopleBatch>[] = [
     {
       key: 'name',
       header: 'Batch',
       sortValue: (b) => b.name,
+      className: 'min-w-[220px] max-w-[320px]',
       cell: (b) => (
         <span className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{b.name}</span>
+          <span className="font-medium [text-wrap:balance]">{b.name}</span>
           {b.archived && <StatusBadge status="archived" />}
         </span>
       ),
     },
     { key: 'domain', header: 'Domain', sortValue: (b) => b.domain, cell: (b) => <StatusBadge label={b.domain} tone="neutral" /> },
-    { key: 'start', header: 'Started', sortValue: (b) => b.start_date, hideOnMobile: true, cell: (b) => <span className="tabular-nums">{dateText(b.start_date) ?? '–'}</span> },
+    { key: 'start', header: 'Started', sortValue: (b) => b.start_date, hideOnMobile: true, cell: (b) => <span className="whitespace-nowrap tabular-nums">{dateText(b.start_date) ?? '–'}</span> },
     { key: 'students', header: 'Students', align: 'right', sortValue: (b) => b.students, cell: (b) => <span className="tabular-nums">{b.students}</span> },
     {
       key: 'faculty',
       header: 'Faculty',
       hideOnMobile: true,
-      cell: (b) => (b.faculty.length ? <span className="text-sm">{b.faculty.map((f) => f.name).join(', ')}</span> : <StatusBadge status="missing" label="No faculty" />),
+      className: 'min-w-[150px]',
+      cell: (b) => (b.faculty.length ? <NameList names={b.faculty.map((f) => f.name)} what="faculty" /> : <StatusBadge status="missing" label="No faculty" />),
     },
     {
       key: 'report',
@@ -376,7 +393,21 @@ function BatchesTab({ onCreate }: { onCreate: () => void }) {
         onRowClick={(b) => navigate(`/admin/people/batches/${b.id}`)}
         searchText={(b) => b.name}
         searchPlaceholder="Search batches"
-        toolbar={<DomainFilter value={domain} onChange={setDomain} />}
+        toolbar={
+          <>
+            <Segmented
+              label="Status"
+              value={status}
+              options={[
+                { value: 'active', label: 'Active' },
+                { value: 'archived', label: 'Archived' },
+                { value: 'all', label: 'All' },
+              ]}
+              onChange={setStatus}
+            />
+            <DomainFilter value={domain} onChange={setDomain} />
+          </>
+        }
         empty={
           q.data.items.length === 0 ? (
             <EmptyState title="No batches yet" description="Create a batch, then add faculty and students to it." action={<Button onClick={onCreate}><Plus className="size-4" /> New batch</Button>} />

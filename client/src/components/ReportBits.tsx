@@ -137,6 +137,65 @@ export function SectionTitle({ children, rule }: { children: ReactNode; rule?: s
   )
 }
 
+/**
+ * Round 12 #12/#13: a compact list of names: the first one in full (never broken inside a name), then "+N", a button
+ * whose popover lists every name (click, tap or keyboard). The full list is also in the button's accessible name.
+ */
+export function NameList({ names, empty = 'None yet', what = 'names', nowrap = true }: { names: string[]; empty?: string; what?: string; nowrap?: boolean }) {
+  if (!names.length) return <span className="text-meta">{empty}</span>
+  const [first, ...rest] = names
+  return (
+    <span className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm">
+      <span className={nowrap ? 'whitespace-nowrap' : '[text-wrap:balance]'}>{first}</span>
+      {rest.length > 0 && (
+        <Popover>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label={`${rest.length} more ${what}: ${rest.join(', ')}`}
+              className="rounded-full bg-muted px-1.5 text-xs leading-5 font-medium text-foreground tabular-nums hover:bg-border"
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              +{rest.length}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent className="w-auto max-w-72" onClick={(e) => e.stopPropagation()}>
+            <ul className="space-y-1">
+              {names.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          </PopoverContent>
+        </Popover>
+      )}
+    </span>
+  )
+}
+
+/** Round 12 #17: a small segmented filter (Active / Inactive / All, Active / Archived / All). */
+export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap rounded-lg border bg-card p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            'h-8 rounded-md px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+            value === o.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** Segmented domain filter: All / DA / DS / FSD / GenAI. */
 export function DomainFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (

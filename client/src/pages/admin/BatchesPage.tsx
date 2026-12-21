@@ -8,7 +8,7 @@ import PageHeader from '@/components/PageHeader'
 import EmptyState from '@/components/EmptyState'
 import DataTable, { type Column } from '@/components/DataTable'
 import { TableSkeleton } from '@/components/LoadingSkeleton'
-import { DomainFilter, HealthBadge, RateBar, SectionTitle } from '@/components/ReportBits'
+import { DomainFilter, HealthBadge, NameList, RateBar, SectionTitle } from '@/components/ReportBits'
 import { Button } from '@/components/ui/button'
 
 const ORDER = { needs_attention: 0, on_track: 1, no_data: 2 } as const
@@ -26,23 +26,26 @@ export default function BatchesPage() {
       key: 'name',
       header: 'Batch',
       sortValue: (r) => r.name,
+      // Round 12 #12: wide enough for a batch name on two balanced lines ("2026" never alone); the name is shown as typed.
+      className: 'min-w-[220px] max-w-[320px]',
       cell: (r) => (
         <span className="flex min-w-0 flex-col">
-          <span className="font-medium">{r.name}</span>
+          <span className="font-medium [text-wrap:balance]">{r.name}</span>
           <span className="text-meta">
             {r.domain} · {r.students} {r.students === 1 ? 'student' : 'students'}
           </span>
         </span>
       ),
     },
-    { key: 'faculty', header: 'Faculty', hideOnMobile: true, cell: (r) => (r.faculty.length ? r.faculty.map((f) => f.name).join(', ') : <span className="text-meta">None yet</span>) },
+    { key: 'faculty', header: 'Faculty', hideOnMobile: true, className: 'min-w-[190px]', cell: (r) => <NameList names={r.faculty.map((f) => f.name)} what="faculty" /> },
     {
       key: 'assignments',
       header: 'Assignments',
+      align: 'right',
       hideOnMobile: true,
       sortValue: (r) => r.closed_assignments + r.open_assignments,
       cell: (r) => (
-        <span className="flex flex-col text-sm tabular-nums">
+        <span className="flex flex-col items-end text-sm tabular-nums">
           <span className="whitespace-nowrap">{r.closed_assignments} closed</span>
           {r.open_assignments > 0 && <span className="text-meta whitespace-nowrap">{r.open_assignments} open now</span>}
         </span>

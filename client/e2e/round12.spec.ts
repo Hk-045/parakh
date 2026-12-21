@@ -32,6 +32,19 @@ async function slowAdminReads(page: Page) {
   })
 }
 
+/** The colour as painted on white (any CSS syntax, alpha included), as rgb(r, g, b), via a 1×1 canvas. */
+async function onWhite(page: Page, css: string) {
+  return page.evaluate((c) => {
+    const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')!
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, 1, 1)
+    ctx.fillStyle = c
+    ctx.fillRect(0, 0, 1, 1)
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+    return `rgb(${r}, ${g}, ${b})`
+  }, css)
+}
+
 /** WCAG contrast of an rgb() colour on white. */
 function contrastOnWhite(rgb: string) {
   const [r, g, b] = rgb.match(/\d+/g)!.slice(0, 3).map(Number).map((v) => {
@@ -69,6 +82,8 @@ test('#1 People mutations: the list is right when the action finishes, without a
 
   // People → Students: deactivate, then reactivate (double-clicked) → the row follows at once, one request each.
   await page.goto('/admin/people?tab=students')
+  // Round 12 #17: the list shows Active by default; "All" keeps the row on screen through deactivate/reactivate.
+  await page.getByRole('radiogroup', { name: 'Status' }).getByRole('radio', { name: 'All' }).click()
   await page.getByLabel('Search by name or email').fill(fx.s1_name)
   const row = page.getByRole('row', { name: new RegExp(fx.s1_name) })
   await expect(row.getByText('Active', { exact: true })).toBeVisible({ timeout: 15_000 })
@@ -128,7 +143,7 @@ test('#2 admin links are visible without hover (AA contrast)', async ({ page }) 
   await page.goto('/admin/people?tab=batches')
   const link = page.getByRole('link', { name: 'View report' }).first()
   await expect(link).toBeVisible()
-  const color = await link.evaluate((el) => getComputedStyle(el).color)
+  const color = await onWhite(page, await link.evaluate((el) => getComputedStyle(el).color))
   expect(contrastOnWhite(color), color).toBeGreaterThanOrEqual(4.5)
   await link.focus()
   const outline = await link.evaluate((el) => getComputedStyle(el).outlineStyle)
@@ -242,4 +257,206 @@ test('#9 a multi-batch student’s alert links to the batch the issue is in', as
   const item = page.locator('#help-list li').filter({ hasText: fx.multi_name })
   await expect(item).toContainText('missed 2 assignments')
   await expect(item.getByRole('link', { name: fx.batchB_name })).toHaveAttribute('href', `/admin/batches/${fx.batchB}`)
+})
+
+// ---------------------------------------------------------------- Phase 2 (visual polish) ----------------------------
+
+async function loginAs(page: Page, tab: 'Faculty' | 'Student') {
+  await page.goto('/')
+  await page.getByRole('tab', { name: tab }).click()
+  await page.getByRole('button', { name: new RegExp(`Continue as ${tab}`, 'i') }).click()
+  await page.waitForURL(tab === 'Faculty' ? /\/faculty/ : /\/student/)
+}
+
+test('#11 sidebar footer: admin role line is whole, demo label apart; faculty and student footers unchanged', async ({ page }) => {
+  await adminLogin(page)
+  const role = page.getByText('Admin · Academic head', { exact: true }).first()
+  await expect(role).toBeVisible()
+  expect(await role.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await expect(page.getByText('Demo account', { exact: true }).first()).toBeVisible()
+  // Shared AppShell: other roles keep their one line exactly as before.
+  await page.context().clearCookies()
+  await page.evaluate(() => localStorage.clear())
+  await loginAs(page, 'Faculty')
+  await expect(page.getByText('Faculty · Demo account', { exact: true }).first()).toBeVisible()
+  await page.evaluate(() => localStorage.clear())
+  await loginAs(page, 'Student')
+  await expect(page.getByText('Student · Demo account', { exact: true }).first()).toBeVisible()
+})
+
+test('#12/#13 Batches and Faculty lists: first name + "+N" (all names on click/keyboard), numbers right-aligned, columns', async ({ page }) => {
+  await adminLogin(page)
+  await page.goto('/admin/batches')
+  const row = page.getByRole('row').filter({ hasText: fx.batchA_name })
+  const more = row.getByRole('button', { name: /^1 more faculty: / })
+  await expect(more).toHaveText('+1')
+  await expect(more).toHaveAccessibleName(/1 more faculty: .+/)
+  await more.click()
+  await expect(page.getByRole('dialog').or(page.locator('[data-slot="popover-content"]')).getByText(fx.faculty_name)).toBeVisible()
+  await page.keyboard.press('Escape')
+  expect(page.url()).toMatch(/\/admin\/batches$/) // the +1 did not open the row
+  const aligns = await row.locator('td').evaluateAll((tds) => tds.map((td) => getComputedStyle(td).textAlign))
+  expect(aligns.slice(2, 5)).toEqual(['right', 'right', 'right'])
+
+  await page.goto('/admin/faculty')
+  await expect(page.locator('thead th')).toHaveText(['Faculty', 'Batches', 'Assignments', 'Submitted', 'Waiting', 'Status'])
+  const name = page.getByRole('row').filter({ hasText: 'Prof. Neha Rao' }).locator('td').first().locator('span.font-medium')
+  const lines = await name.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
+  expect(lines).toBe(1)
+})
+
+test('#14 weak skills: aligned columns, and "weak" only when below 60%', async ({ page }) => {
+  await adminLogin(page)
+  await page.goto('/admin/batches')
+  await page.getByRole('row').filter({ hasText: 'IOI Data Analytics – Batch Jan 2026' }).click()
+  const section = page.locator('section').filter({ has: page.getByRole('heading', { name: /Weak skills|Lowest-scoring skills/ }) })
+  await expect(section.locator('thead th')).toHaveText(['Skill', 'Average', 'Students below 60%'])
+  const avgs = (await section.locator('tbody tr td:nth-child(2)').allTextContents()).map((t) => parseInt(t))
+  expect(avgs.length).toBeGreaterThan(0)
+  const heading = (await section.getByRole('heading').textContent())!.trim()
+  expect(heading).toBe(avgs.every((a) => a < 60) ? 'Weak skills' : 'Lowest-scoring skills')
+})
+
+test('#15 faculty report: problem + action, "x of y submitted", typical result time, adjusted marks', async ({ page }) => {
+  await adminLogin(page)
+  await page.goto(`/admin/faculty/${fx.faculty}`)
+  await expect(page.getByText('Reviews are overdue. The oldest submission has been waiting 8 days.')).toBeVisible()
+  await expect(page.getByText(/Needs attention: \d+ reviews? waiting/)).toHaveCount(0)
+  await page.getByRole('button', { name: 'View pending reviews' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Reviews waiting only' })).toBeChecked()
+  await expect(page.getByRole('row').filter({ hasText: fx.oldest_title })).toBeVisible()
+  await expect(page.getByText(/^3 of [34] submitted$/)).toBeVisible() // s3 is not eligible once #1 re-added them
+  await expect(page.getByText('Typical result time')).toBeVisible()
+
+  // A faculty member with released results: "Faculty adjusted marks in x of y released results (z%)".
+  await page.goto('/admin/faculty')
+  await page.getByRole('row').filter({ hasText: 'Prof. Neha Rao' }).click()
+  await expect(page.getByText(/^Faculty adjusted marks in \d+ of \d+ released results/)).toBeVisible()
+  await expect(page.getByText(/Changed AI marks/)).toHaveCount(0)
+})
+
+test('#16 student profile: eligible assignments wording, batch context for two batches, Back to the report it came from', async ({ page }) => {
+  await adminLogin(page)
+  await page.goto(`/admin/batches/${fx.batchB}`)
+  await page.getByRole('link', { name: fx.multi_name }).first().click()
+  await page.waitForURL(new RegExp(`/admin/students/${fx.multi}$`))
+  await expect(page.getByText('Eligible assignments')).toBeVisible()
+  await expect(page.getByText('closed while enrolled')).toBeVisible()
+  await expect(page.getByText('In 2 batches:')).toBeVisible()
+  await expect(page.getByRole('link', { name: fx.batchA_name })).toBeVisible()
+  await page.reload()
+  await page.getByRole('link', { name: '← Back to the batch report' }).click()
+  await page.waitForURL(new RegExp(`/admin/batches/${fx.batchB}$`))
+})
+
+test('#17 People: identity column, Active / Inactive / All, Active / Archived / All', async ({ page }) => {
+  await adminLogin(page)
+  await page.goto('/admin/people?tab=students')
+  await expect(page.locator('thead th').first()).toHaveText('Name')
+  expect(await page.locator('thead th').allTextContents()).not.toContain('Email')
+  await page.getByLabel('Search by name or email').fill(fx.s2_name)
+  const cell = page.getByRole('row').filter({ hasText: fx.s2_name }).locator('td').first()
+  await expect(cell).toContainText(`s2.${fx.run}@r12test.parakh.dev`)
+  await expect(page.getByRole('radiogroup', { name: 'Status' }).getByRole('radio', { name: 'Active', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('row').filter({ hasText: fx.s2_name }).getByRole('button', { name: `Edit ${fx.s2_name}` })).toBeVisible()
+
+  await page.goto('/admin/people?tab=batches')
+  await page.getByLabel('Search batches').fill(`[test-r12-${fx.run}]`)
+  await expect(page.getByRole('row').filter({ hasText: fx.archived_name })).toHaveCount(0)
+  await page.getByRole('radiogroup', { name: 'Status' }).getByRole('radio', { name: 'Archived' }).click()
+  await expect(page.getByRole('row').filter({ hasText: fx.archived_name })).toHaveCount(1)
+  await expect(page.getByRole('row').filter({ hasText: fx.batchA_name })).toHaveCount(0)
+  await page.getByRole('radiogroup', { name: 'Status' }).getByRole('radio', { name: 'All' }).click()
+  await expect(page.getByRole('row').filter({ hasText: `[test-r12-${fx.run}]` })).toHaveCount(3)
+})
+
+test('#18 assignment summary: ~600px, the heading and close stay visible while the list scrolls; read-only', async ({ page }) => {
+  await adminLogin(page)
+  await page.setViewportSize({ width: 1280, height: 632 })
+  await page.goto('/admin/batches')
+  await page.getByRole('row').filter({ hasText: 'IOI Data Analytics – Batch Jan 2026' }).click()
+  await page.getByRole('row').filter({ hasText: /\d+ of \d+/ }).nth(1).click()
+  const dialog = page.getByRole('dialog')
+  const box = (await dialog.boundingBox())!
+  expect(box.width).toBeGreaterThanOrEqual(560)
+  expect(box.width).toBeLessThanOrEqual(640)
+  expect(box.y).toBeGreaterThanOrEqual(0)
+  expect(box.y + box.height).toBeLessThanOrEqual(632)
+  const body = dialog.getByTestId('summary-body')
+  await body.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  await expect(dialog.getByRole('heading')).toBeInViewport()
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeInViewport()
+  await expect(dialog.locator('input, textarea, select')).toHaveCount(0)
+  await page.setViewportSize({ width: 375, height: 740 })
+  const small = (await dialog.boundingBox())!
+  expect(small.x).toBeGreaterThanOrEqual(0)
+  expect(small.x + small.width).toBeLessThanOrEqual(375)
+})
+
+test('#19 forms: unchecked boxes have a visible border, selected count, the footer never covers the last box', async ({ page }) => {
+  await adminLogin(page)
+  await page.setViewportSize({ width: 1280, height: 632 })
+  await page.goto('/admin/people?tab=faculty')
+  await page.getByRole('button', { name: 'Add faculty' }).click()
+  const dialog = page.getByRole('dialog')
+  const box = dialog.getByRole('checkbox').first()
+  const border = await onWhite(page, await box.evaluate((el) => getComputedStyle(el).borderTopColor))
+  expect(border).not.toBe('rgb(220, 229, 221)') // #DCE5DD, the faint default (1.3:1)
+  expect(contrastOnWhite(border), border).toBeGreaterThanOrEqual(2)
+  const batchBoxes = dialog.locator('fieldset').last().getByRole('checkbox')
+  await batchBoxes.nth(0).click()
+  await batchBoxes.nth(1).click()
+  await expect(dialog.getByText('· 2 selected')).toBeVisible()
+  const last = batchBoxes.last()
+  await last.scrollIntoViewIfNeeded()
+  const footer = dialog.locator('[data-slot="dialog-footer"]')
+  const lb = (await last.boundingBox())!
+  const fb = (await footer.boundingBox())!
+  expect(lb.y + lb.height).toBeLessThanOrEqual(fb.y)
+  const d = (await dialog.boundingBox())!
+  expect(d.y + d.height).toBeLessThanOrEqual(632)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+})
+
+test('#20 CSV preview: ~820px, wrapped names, "ready to import · will be skipped", the template note', async ({ page }) => {
+  await adminLogin(page)
+  await page.goto('/admin/people?tab=students')
+  await page.getByRole('button', { name: 'Import CSV' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Batch names must match an existing batch exactly.')).toBeVisible()
+  const long = 'Aisha Khan With A Very Long Name That Must Wrap Onto A Second Line'
+  const csv = `name,email,batch,domain\n${long},new.${fx.run}@r12test.parakh.dev,${fx.batchA_name},DA\n${fx.s1_name},s1.${fx.run}@r12test.parakh.dev,${fx.batchA_name},DA\nBroken,not-an-email,${fx.batchA_name},DA\nNo Batch,nb.${fx.run}@r12test.parakh.dev,No such batch,DA\n`
+  await page.locator('#csv-file').setInputFiles({ name: 'students.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) })
+  await expect(dialog.getByTestId('import-counts')).toHaveText('1 ready to import (1 new student) · 3 rows will be skipped (1 already enrolled, 2 with errors)')
+  const w = (await dialog.boundingBox())!.width
+  expect(w).toBeGreaterThanOrEqual(780)
+  expect(w).toBeLessThanOrEqual(840)
+  const nameCell = dialog.locator('tr', { hasText: 'Aisha Khan With' }).locator('td').nth(1).locator('span').first()
+  const lines = await nameCell.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
+  expect(lines).toBeGreaterThanOrEqual(1)
+  expect(lines).toBeLessThanOrEqual(2)
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await expect(dialog.getByRole('button', { name: 'Import 1 student' })).toBeEnabled()
+  await dialog.getByRole('button', { name: 'Cancel' }).click() // nothing saved
+})
+
+test('admin at 375px: no page scrolls sideways', async ({ page }) => {
+  await adminLogin(page)
+  await page.setViewportSize({ width: 375, height: 740 })
+  for (const path of ['/admin', '/admin/batches', `/admin/batches/${fx.batchA}`, '/admin/faculty', `/admin/faculty/${fx.faculty}`, '/admin/people?tab=students', '/admin/people?tab=faculty', '/admin/people?tab=batches', `/admin/people/batches/${fx.batchA}`, `/admin/students/${fx.multi}`]) {
+    await page.goto(path)
+    await page.waitForLoadState('networkidle')
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(over, path).toBeLessThanOrEqual(0)
+  }
+})
+
+test('numbers: a batch shows the same submission rate in the list and its report (one rounding from the counts)', async ({ page }) => {
+  await adminLogin(page)
+  await page.goto('/admin/batches')
+  const row = page.getByRole('row').filter({ hasText: 'IOI Data Science – Batch Feb 2026' })
+  const listed = (await row.locator('td').nth(3).textContent())!.trim()
+  await row.click()
+  const tile = page.locator('div').filter({ has: page.getByText('Submission rate', { exact: true }) }).last()
+  await expect(tile).toContainText(listed)
 })

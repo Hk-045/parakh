@@ -69,7 +69,8 @@ function ItemText({ title, chip, reason }: { title: string; chip: string; reason
   )
 }
 
-const ROW = 'flex w-full items-center gap-3 px-5 py-3 text-left text-foreground no-underline hover:bg-muted/50 focus-visible:bg-muted/50'
+// On a phone the action goes under the text (beside it, the reason was squeezed into a narrow column).
+const ROW = 'flex w-full flex-col items-start gap-1 px-5 py-3 text-left text-foreground no-underline hover:bg-muted/50 focus-visible:bg-muted/50 sm:flex-row sm:items-center sm:gap-3'
 
 function Attention({ d }: { d: Data }) {
   const [helpOpen, setHelpOpen] = useState(false)

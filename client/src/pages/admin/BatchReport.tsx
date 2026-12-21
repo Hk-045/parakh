@@ -182,15 +182,17 @@ function AssignmentDialog({ a, batch, highlight, back, onClose }: { a: Assignmen
   }, [a, highlight])
   return (
     <Dialog open={!!a} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
+      {/* Round 12 #18: ~600px; the heading stays on top and the close button stays visible while the list scrolls. */}
+      <DialogContent className="flex max-h-[min(85vh,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[600px]">
         {a && (
           <>
-            <DialogHeader>
-              <DialogTitle>{a.title}</DialogTitle>
-              <DialogDescription>
+            <DialogHeader className="border-b px-5 pt-4 pb-3 pr-12">
+              <DialogTitle className="[overflow-wrap:anywhere]">{a.title}</DialogTitle>
+              <DialogDescription className="[overflow-wrap:anywhere]">
                 {batch} · {a.submitted} of {a.eligible} submitted{a.waiting ? ` · ${a.waiting} waiting for review` : ''}. Read-only.
               </DialogDescription>
             </DialogHeader>
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-2" data-testid="summary-body">
             {a.students.length ? (
               <ul className="divide-y text-sm">
                 {a.students.map((s) => (
@@ -220,12 +222,13 @@ function AssignmentDialog({ a, batch, highlight, back, onClose }: { a: Assignmen
               <p className="text-meta">No students were in the batch for this assignment.</p>
             )}
             {back && (
-              <p className="text-sm">
+              <p className="py-2 text-sm">
                 <Link to={back.to} className={LINK}>
                   ← Back to {back.label}
                 </Link>
               </p>
             )}
+            </div>
           </>
         )}
       </DialogContent>
@@ -233,22 +236,38 @@ function AssignmentDialog({ a, batch, highlight, back, onClose }: { a: Assignmen
   )
 }
 
+/** Round 12 #14: aligned rows; "Weak skills" only when every one shown averages below 60%, else "Lowest-scoring skills". */
+const WEAK_BELOW = 60
 function WeakSkills({ d }: { d: Data }) {
+  const allWeak = d.weak_skills.length > 0 && d.weak_skills.every((w) => w.average < WEAK_BELOW)
   return (
     <section className="rounded-xl border bg-card px-5 py-4">
-      <h2 className="text-base font-semibold">Weak skills</h2>
+      <h2 className="text-base font-semibold">{allWeak ? 'Weak skills' : 'Lowest-scoring skills'}</h2>
       {d.weak_skills.length ? (
-        <ul className="mt-2 flex flex-col gap-2">
-          {d.weak_skills.map((w) => (
-            <li key={w.category} className="flex flex-wrap items-baseline gap-x-2 text-sm">
-              <span className="font-medium">{w.label}</span>
-              <span className="tabular-nums text-muted-foreground">average {Math.round(w.average)}%</span>
-              <span className="text-meta">
-                · {w.students_low ? `${w.students_low} ${w.students_low === 1 ? 'student' : 'students'} scored below 60% here` : 'nobody scored below 60% here'}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <table className="mt-2 w-full max-w-xl text-sm">
+          <thead>
+            <tr className="text-left text-xs text-muted-foreground">
+              <th scope="col" className="py-1.5 pr-4 font-medium">
+                Skill
+              </th>
+              <th scope="col" className="py-1.5 pr-4 text-right font-medium">
+                Average
+              </th>
+              <th scope="col" className="py-1.5 text-right font-medium">
+                Students below {WEAK_BELOW}%
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.weak_skills.map((w) => (
+              <tr key={w.category} className="border-t">
+                <td className="py-2 pr-4 font-medium">{w.label}</td>
+                <td className="py-2 pr-4 text-right tabular-nums">{Math.round(w.average)}%</td>
+                <td className="py-2 text-right tabular-nums">{w.students_low}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       ) : (
         <p className="text-meta mt-1">Not enough data yet — weak skills appear once results are released.</p>
       )}
@@ -316,9 +335,11 @@ function Students({ d }: { d: Data }) {
 }
 
 function StudentName({ s }: { s: StudentRow }) {
+  const location = useLocation()
+  const from: FromState = { from: { to: location.pathname, label: 'the batch report' } }
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <Link to={`/admin/students/${s.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
+      <Link to={`/admin/students/${s.id}`} state={from} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
         {s.name}
       </Link>
       {!s.active && <StatusBadge status="inactive" />}

@@ -1,14 +1,14 @@
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { StudentProfile } from '@/lib/people'
-import { dateText, pct } from '@/lib/reports'
+import { dateText, pct, type FromState } from '@/lib/reports'
 import PageHeader from '@/components/PageHeader'
 import DataTable, { type Column } from '@/components/DataTable'
 import EmptyState from '@/components/EmptyState'
 import StatusBadge from '@/components/StatusBadge'
 import { PageSkeleton } from '@/components/LoadingSkeleton'
-import { SectionTitle, SummaryLine, Tile, Tiles } from '@/components/ReportBits'
+import { LINK, SectionTitle, SummaryLine, Tile, Tiles } from '@/components/ReportBits'
 import { Button } from '@/components/ui/button'
 
 type HistoryRow = StudentProfile['history'][number]
@@ -69,6 +69,8 @@ const columns: Column<HistoryRow>[] = [
 /** Round 10: one student, read-only, no AI: batches, what they handed in, released average, skills, concerns. */
 export default function StudentProfilePage() {
   const { id } = useParams()
+  // Round 12 #16: Back goes to the report this profile was opened from (router state; People · Students otherwise).
+  const back = (useLocation().state as FromState | null)?.from ?? { to: '/admin/people?tab=students', label: 'People · Students' }
   const q = useQuery({ queryKey: ['admin', 'student', id], queryFn: () => api<StudentProfile>(`/admin/students/${id}`) })
 
   if (q.isPending) return <PageSkeleton />
@@ -99,15 +101,38 @@ export default function StudentProfilePage() {
 
   return (
     <>
-      <PageHeader
-        title={d.student.name}
-        subtitle={`${d.student.email}${current.length ? ` · ${current.map((b) => b.name).join(', ')}` : ' · No batch'}${d.student.active ? '' : ' · Inactive'}`}
-      />
+      <p className="mb-2 text-sm">
+        <Link to={back.to} className={LINK}>
+          ← Back to {back.label}
+        </Link>
+      </p>
+      <PageHeader title={d.student.name} subtitle={`${d.student.email}${current.length ? '' : ' · No batch'}${d.student.active ? '' : ' · Inactive'}`} />
       <div className="space-y-6">
         <SummaryLine line={line} />
 
+        {/* Round 12 #16: which batches the numbers come from (more than one: each with its join date and report). */}
+        {current.length > 0 && (
+          <section aria-label="Batches" className="text-sm">
+            <span className="text-meta">{current.length > 1 ? `In ${current.length} batches: ` : 'Batch: '}</span>
+            {current.map((b, i) => (
+              <span key={b.id}>
+                {i > 0 && <span className="text-meta"> · </span>}
+                <Link to={`/admin/batches/${b.id}`} className={LINK}>
+                  {b.name}
+                </Link>
+                <span className="text-meta"> (joined {dateText(b.enrolled_at)})</span>
+              </span>
+            ))}
+          </section>
+        )}
+
         <Tiles>
-          <Tile label="Closed assignments" value={d.counts.eligible || null} hint={d.counts.eligible ? 'they were in the batch for' : undefined} />
+          <Tile
+            label="Eligible assignments"
+            value={d.counts.eligible || null}
+            hint={d.counts.eligible ? 'closed while enrolled' : undefined}
+            definition="Assignments whose deadline passed while they were in the batch. Work set before they joined does not count."
+          />
           <Tile label="Submitted" value={d.counts.eligible ? d.counts.submitted : null} />
           <Tile label="Missed" value={d.counts.eligible ? d.counts.missed : null} />
           <Tile label="Average score" value={pct(d.average)} hint={d.counts.released ? `${d.counts.released} released` : undefined} />

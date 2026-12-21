@@ -89,10 +89,18 @@ function SidebarContent({ compact, onNavigate }: { compact?: boolean; onNavigate
         {!compact && (
           <>
             <div className="truncate font-medium text-white">{profile.name}</div>
-            <div className="truncate text-[13px] text-sidebar-text">
-              {roleLabel[profile.role]}
-              {profile.is_demo && ' · Demo account'}
-            </div>
+            {/* Round 12 #11 (admin only): "Admin · Academic head · Demo account" was cut off; the demo label gets its own line. */}
+            {profile.role === 'admin' ? (
+              <>
+                <div className="truncate text-[13px] text-sidebar-text">{roleLabel.admin}</div>
+                {profile.is_demo && <div className="text-xs text-sidebar-text/80">Demo account</div>}
+              </>
+            ) : (
+              <div className="truncate text-[13px] text-sidebar-text">
+                {roleLabel[profile.role]}
+                {profile.is_demo && ' · Demo account'}
+              </div>
+            )}
           </>
         )}
         <button

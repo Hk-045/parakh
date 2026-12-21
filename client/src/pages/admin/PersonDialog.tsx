@@ -35,6 +35,9 @@ interface Props {
   person?: EditablePerson | null
 }
 
+/** Round 12 #19: an unchecked box with a border you can see (#56625B at 60% on white), admin forms only. */
+const BOX = 'border-muted-foreground/60'
+
 function FieldError({ id, text }: { id: string; text: string | null }) {
   if (!text) return null
   return (
@@ -109,7 +112,9 @@ export default function PersonDialog({ open, onOpenChange, role, person }: Props
 
   return (
     <Dialog open={open} onOpenChange={(o) => !save.isPending && onOpenChange(o)}>
-      <DialogContent className="sm:max-w-md">
+      {/* Round 12 #19: header and footer stay put and the form scrolls between them, so the footer never covers
+          the last checkbox or an error (1280×632, 375px). */}
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-md">
         {created ? (
           <>
             <DialogHeader>
@@ -149,7 +154,7 @@ export default function PersonDialog({ open, onOpenChange, role, person }: Props
                     : 'They can create assignments for the batches you pick.'}
               </DialogDescription>
             </DialogHeader>
-            <form id="person-form" onSubmit={onSubmit} className="space-y-4" noValidate>
+            <form id="person-form" onSubmit={onSubmit} className="-mx-4 min-h-0 space-y-4 overflow-y-auto px-4 pb-1" noValidate>
               <div className="space-y-1.5">
                 <Label htmlFor="person-name">Full name</Label>
                 <Input
@@ -179,7 +184,7 @@ export default function PersonDialog({ open, onOpenChange, role, person }: Props
                   <div className="flex flex-wrap gap-3">
                     {DOMAINS.map((d) => (
                       <label key={d} className="flex cursor-pointer items-center gap-2 text-sm">
-                        <Checkbox checked={domains.has(d)} onCheckedChange={(c) => setDomains((s) => toggle(s, d, !!c))} />
+                        <Checkbox className={BOX} checked={domains.has(d)} onCheckedChange={(c) => setDomains((s) => toggle(s, d, !!c))} />
                         {d}
                       </label>
                     ))}
@@ -187,12 +192,15 @@ export default function PersonDialog({ open, onOpenChange, role, person }: Props
                 </fieldset>
               )}
               <fieldset className="space-y-1.5">
-                <legend className="text-sm font-medium">Batches{role === 'faculty' ? '' : ' (optional)'}</legend>
+                <legend className="text-sm font-medium">
+                  Batches{role === 'faculty' ? '' : ' (optional)'}
+                  {batchIds.size > 0 && <span className="text-meta font-normal tabular-nums"> · {batchIds.size} selected</span>}
+                </legend>
                 <div className="max-h-44 overflow-y-auto rounded-lg border">
                   {(batches.data ?? []).map((b) => (
                     <label key={b.id} className="flex cursor-pointer items-center gap-3 border-b px-3 py-2 last:border-0 hover:bg-background">
-                      <Checkbox checked={batchIds.has(b.id)} onCheckedChange={(c) => setBatchIds((s) => toggle(s, b.id, !!c))} />
-                      <span className="min-w-0 flex-1 truncate">{b.name}</span>
+                      <Checkbox className={BOX} checked={batchIds.has(b.id)} onCheckedChange={(c) => setBatchIds((s) => toggle(s, b.id, !!c))} />
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{b.name}</span>
                       <span className="text-meta">{b.domain}</span>
                     </label>
                   ))}

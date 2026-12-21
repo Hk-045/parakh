@@ -49,18 +49,16 @@ The head dashboard's AI accuracy card shows a "Demo data" badge when its numbers
 
 ### Demo accounts (all use the shared demo password, `DEMO_PASSWORD`)
 
-| Role | Email | Name | Cohorts |
+| Role | Email | Name | Batches |
 |---|---|---|---|
-| Admin | admin@parakh.demo | Kaiful Wara | all (admin) |
+| Admin · Academic head | admin@parakh.demo | Kaiful Wara | all (Overview, Batches, Faculty, People) |
 | Faculty A | faculty.a@parakh.demo | Prof. Neha Rao | IOI DA, IOI DS |
 | Faculty B | faculty.b@parakh.demo | Adfar Rasheed | Skills FSD, Skills GenAI |
 | Student 1 | student1@parakh.demo | Harish Kumar | IOI DA, IOI DS |
 | Student 2 | student2@parakh.demo | Arman | Skills FSD, Skills GenAI |
 | Student 3 | student3@parakh.demo | Riya Sharma | IOI DA |
-| Head (DA domain) | head.da@parakh.demo | Meera Krishnan | DA cohorts |
-| Academic Head (org) | head.org@parakh.demo | Himanshu Shekhar | everything |
 
-All names are fictional, and `parakh.demo` is not a real domain. The seed also adds 3 non-login faculty and 55 fictional students.
+All names are fictional, and `parakh.demo` is not a real domain. The seed also adds 3 non-login faculty and 60 fictional students across 5 batches. The head role is retired (Round 10): the admin is the academic head.
 
 ## Sample documents
 

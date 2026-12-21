@@ -63,7 +63,7 @@ async function main() {
       `select (select count(*) from public.cohorts where is_demo)::int as cohorts,
               (select count(*) from public.profiles where is_demo)::int as profiles`,
     );
-    check(`demo data restored (cohorts=${counts[0].cohorts}, profiles=${counts[0].profiles})`, counts[0].cohorts === 4 && counts[0].profiles === 66);
+    check(`demo data restored (cohorts=${counts[0].cohorts}, profiles=${counts[0].profiles})`, counts[0].cohorts === 5 && counts[0].profiles === 69);
 
     // --- Assert: demo login works with the demo password
     const anon = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, { auth: { persistSession: false } });

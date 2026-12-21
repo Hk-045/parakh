@@ -145,7 +145,9 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
     const rand = rng(hash(plan.key));
 
     // Everyone enrolled in a cohort the assignment was given to (once, with the first matching cohort).
+    // Round 10: not someone who joined after the deadline (that assignment was never theirs).
     const roster = students
+      .filter((s) => s.joinedDaysAgo === undefined || now.getTime() - s.joinedDaysAgo * DAY <= deadline.getTime())
       .map((s) => ({ s, cohort: plan.cohorts.find((k) => s.cohorts.includes(k)) }))
       .filter((x): x is { s: SeedUser; cohort: CohortKey } => !!x.cohort);
 

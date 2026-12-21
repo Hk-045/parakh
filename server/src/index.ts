@@ -11,6 +11,7 @@ import { reviewRouter } from './routes/review.js';
 import { concernsRouter } from './routes/concerns.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { analyticsRouter } from './routes/analytics.js';
+import { peopleRouter } from './routes/people.js';
 import { timing } from './lib/timing.js';
 import { TEST_PROCESS } from './lib/testData.js';
 import { warmPool } from './lib/db.js';
@@ -37,6 +38,7 @@ app.use('/api', reviewRouter);
 app.use('/api', concernsRouter);
 app.use('/api', notificationsRouter);
 app.use('/api', analyticsRouter);
+app.use('/api', peopleRouter);
 
 // Unknown API routes
 app.use('/api', (req, res) => {

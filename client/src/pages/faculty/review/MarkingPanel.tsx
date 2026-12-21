@@ -430,7 +430,7 @@ export default function MarkingPanel({
 
       {editingReleased ? (
         <div className="sticky bottom-0 z-10 -mx-5 mt-auto flex flex-col gap-2 border-t bg-card px-5 pt-3 pb-4">
-          {t.missing > 0 && <p className="text-meta">Give marks for {t.missing} more {t.missing === 1 ? 'criterion' : 'criteria'} to save.</p>}
+          {t.missing > 0 && <p className="text-meta">Give marks for {t.missing} more {t.missing === 1 ? 'skill' : 'skills'} to save.</p>}
           <div className="flex gap-2">
             <Button className="flex-1" disabled={saving || t.missing > 0 || !edit!.saved || hasDraft} onClick={edit!.onRerelease} title="Send the saved changes to the student">
               {saving && <Loader2 className="size-4 animate-spin" />} Re-release
@@ -491,7 +491,7 @@ export default function MarkingPanel({
               </button>
             </p>
           )}
-          {t.missing > 0 && <p className="text-meta">Give marks for {t.missing} more {t.missing === 1 ? 'criterion' : 'criteria'} to save or release.</p>}
+          {t.missing > 0 && <p className="text-meta">Give marks for {t.missing} more {t.missing === 1 ? 'skill' : 'skills'} to save or release.</p>}
           <div className="flex gap-2">
             <Button className="flex-1" disabled={saving || t.missing > 0} onClick={() => onRelease(true)} title="Release and open the next one (R)">
               {saving && <Loader2 className="size-4 animate-spin" />} Release and next

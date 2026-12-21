@@ -160,16 +160,19 @@ export async function resetDemoData(): Promise<ResetSummary> {
 
     // Profiles: insert or restore each seed user (only ever touches rows we just confirmed are demo).
     await client.query(
-      `insert into public.profiles (id, name, email, role, head_scope, head_domain, is_demo)
-       select x.id, x.name, x.email, x.role, x.head_scope, x.head_domain, true
-         from jsonb_to_recordset($1::jsonb) as x(id uuid, name text, email text, role text, head_scope text, head_domain text)
+      `insert into public.profiles (id, name, email, role, head_scope, head_domain, is_demo, demo_login, domains, deactivated_at)
+       select x.id, x.name, x.email, x.role, x.head_scope, x.head_domain, true, x.demo_login, x.domains, null
+         from jsonb_to_recordset($1::jsonb) as x(id uuid, name text, email text, role text, head_scope text, head_domain text, demo_login boolean, domains text[])
        on conflict (id) do update
          set name = excluded.name, email = excluded.email, role = excluded.role,
-             head_scope = excluded.head_scope, head_domain = excluded.head_domain, is_demo = true
+             head_scope = excluded.head_scope, head_domain = excluded.head_domain, is_demo = true,
+             demo_login = excluded.demo_login, domains = excluded.domains, deactivated_at = null
        where public.profiles.is_demo = true`,
       [JSON.stringify(ALL_SEED_USERS.map((u) => ({
         id: idByEmail.get(u.email.toLowerCase()), name: u.name, email: u.email.toLowerCase(), role: u.role,
-        head_scope: u.head_scope ?? null, head_domain: u.head_domain ?? null,
+        head_scope: u.head_scope ?? null, head_domain: u.head_domain ?? null, demo_login: u.canLogin,
+        // Round 10: faculty domains (People → Faculty) from the batches they teach.
+        domains: u.role === 'faculty' ? [...new Set(u.cohorts.map((k) => COHORTS[k].domain))] : [],
       })))],
     );
 
@@ -187,7 +190,14 @@ export async function resetDemoData(): Promise<ResetSummary> {
     // Memberships (many-to-many)
     const pairs = (role: 'faculty' | 'student') =>
       ALL_SEED_USERS.filter((u) => (role === 'faculty' ? u.role === 'faculty' : u.role === 'student')).flatMap((u) =>
-        u.cohorts.map((k) => ({ cohort_id: cohortIds[k], person_id: idByEmail.get(u.email.toLowerCase()) })),
+        u.cohorts.map((k) => ({
+          cohort_id: cohortIds[k],
+          person_id: idByEmail.get(u.email.toLowerCase()),
+          // Round 10: when they joined (eligibility = enrolled at the deadline): the batch start, or joinedDaysAgo.
+          enrolled_at: u.joinedDaysAgo !== undefined
+            ? new Date(started - u.joinedDaysAgo * 86_400_000).toISOString()
+            : new Date(`${COHORTS[k].start_date}T00:00:00+05:30`).toISOString(),
+        })),
       );
     const fac = pairs('faculty');
     const stu = pairs('student');
@@ -196,7 +206,9 @@ export async function resetDemoData(): Promise<ResetSummary> {
       [JSON.stringify(fac)],
     );
     await client.query(
-      `insert into public.cohort_students (cohort_id, student_id) select x.cohort_id, x.person_id from jsonb_to_recordset($1::jsonb) as x(cohort_id uuid, person_id uuid) on conflict do nothing`,
+      `insert into public.cohort_students (cohort_id, student_id, enrolled_at)
+       select x.cohort_id, x.person_id, least(x.enrolled_at, now()) from jsonb_to_recordset($1::jsonb) as x(cohort_id uuid, person_id uuid, enrolled_at timestamptz)
+       on conflict do nothing`,
       [JSON.stringify(stu)],
     );
     memberships = fac.length + stu.length;

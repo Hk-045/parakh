@@ -65,17 +65,30 @@ async function loadForStudent(req: Request, id: string): Promise<StudentAssignme
             a.late_policy, a.late_penalty_pct_per_day::float as late_penalty_pct_per_day, a.published_at, a.is_demo,
             a.sql_schema, a.sql_seed, a.type_config, a.draft, a.status,
             coalesce((select array_agg(ac.cohort_id) from public.assignment_cohorts ac
-                       where ac.assignment_id = a.id and ac.cohort_id = any($2)), '{}') as my_cohort_ids
+                       where ac.assignment_id = a.id and ac.cohort_id = any($2)), '{}') as my_cohort_ids,
+            ${eligibleSql('$3', '$2')} as eligible
        from public.assignments a where a.id = $1${hideTest('a')}`,
-    [id, mine],
+    [id, mine, req.user!.id],
   );
   if (rows.length === 0) throw new HttpError(404, "This assignment isn't available, or you don't have access.");
   const a = rows[0];
-  if (a.status !== 'published' || a.my_cohort_ids.length === 0) {
+  if (a.status !== 'published' || a.my_cohort_ids.length === 0 || !a.eligible) {
     throw new HttpError(403, "This assignment isn't open to you. It is not published for any of your cohorts.");
   }
   return a;
 }
+
+/**
+ * Round 10: an assignment is a student's when it was given to a batch they are in now and they were in it at the
+ * deadline (or it is still open). A student who joins later never sees work that closed before they joined;
+ * work they already submitted stays theirs. ($S = the student id parameter, $C = their batch ids.)
+ */
+const eligibleSql = (S: string, C: string) => `(exists (select 1 from public.assignment_cohorts ac
+       join public.cohort_students cs on cs.cohort_id = ac.cohort_id and cs.student_id = ${S} and cs.removed_at is null
+      where ac.assignment_id = a.id and ac.cohort_id = any(${C})
+        and (a.deadline is null or a.deadline > now() or cs.enrolled_at <= a.deadline))
+   or exists (select 1 from public.submissions es where es.assignment_id = a.id and es.student_id = ${S}
+        and exists (select 1 from public.assignment_cohorts ac2 where ac2.assignment_id = a.id and ac2.cohort_id = any(${C}))))`;
 
 const isClosed = (a: Pick<StudentAssignment, 'late_policy' | 'deadline'>, now = new Date()) =>
   a.late_policy === 'hard' && now.getTime() > new Date(a.deadline).getTime();
@@ -113,7 +126,7 @@ studentRouter.get('/student/assignments', async (req, res) => {
               order by e.released_at desc limit 1) as result
        from public.assignments a
       where a.status = 'published'${hideTest('a')}
-        and exists (select 1 from public.assignment_cohorts ac where ac.assignment_id = a.id and ac.cohort_id = any($2))
+        and ${eligibleSql('$1', '$2')}
       order by a.deadline asc`,
     [me, mine],
   );

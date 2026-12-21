@@ -4,7 +4,6 @@ import { Link } from 'react-router'
 import { Loader2, Search } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useApiMutation } from '@/lib/useApiMutation'
-import type { AdminUser } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -34,12 +33,17 @@ export default function AddPeopleDialog({ open, onOpenChange, cohortId, cohortNa
     }
   }, [open, initialRole])
 
-  const users = useQuery({ queryKey: ['admin', 'users'], queryFn: () => api<AdminUser[]>('/admin/users'), enabled: open })
+  // Active people of the chosen role (deactivated people can't be added; reactivate them in People first).
+  const users = useQuery({
+    queryKey: ['admin', 'people', role === 'faculty' ? 'faculty' : 'students'],
+    queryFn: () => api<{ items: { id: string; name: string; email: string; inactive: boolean }[] }>(`/admin/people/${role === 'faculty' ? 'faculty' : 'students'}`),
+    enabled: open,
+  })
 
   const candidates = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return (users.data ?? [])
-      .filter((u) => u.role === role && !existingIds.has(u.id))
+    return (users.data?.items ?? [])
+      .filter((u) => !u.inactive && !existingIds.has(u.id))
       .filter((u) => !q || `${u.name} ${u.email}`.toLowerCase().includes(q))
   }, [users.data, role, existingIds, query])
 
@@ -101,8 +105,8 @@ export default function AddPeopleDialog({ open, onOpenChange, cohortId, cohortNa
           ) : candidates.length === 0 ? (
             <div className="text-meta p-4">
               {query ? 'No one matches that search.' : `Everyone with the ${role} role is already in this batch.`}{' '}
-              <Link to="/admin/users" className="text-primary hover:underline">
-                Create a new user
+              <Link to={`/admin/people?tab=${role === 'faculty' ? 'faculty' : 'students'}`} className="text-primary hover:underline">
+                Add someone new
               </Link>
             </div>
           ) : (

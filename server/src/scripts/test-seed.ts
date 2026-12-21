@@ -83,9 +83,9 @@ async function main() {
     const diff = Object.keys(c1).filter((k) => (c1 as any)[k] !== (c2 as any)[k]);
     check('seed is idempotent: the same counts after a second reset', diff.length === 0, diff.length ? diff.map((k) => `${k} ${(c1 as any)[k]}→${(c2 as any)[k]}`).join(', ') : JSON.stringify(c2));
     check('reset finishes within 30 seconds', r1.ms < 30_000 && r2.ms < 30_000, `${r1.ms} ms, ${r2.ms} ms`);
-    check('reset summary has the counts the admin sees (cohorts, students, submissions)', r2.cohorts === 4 && r2.students >= 50 && r2.story.submissions === c2.submissions, `${r2.cohorts} cohorts, ${r2.students} students, ${r2.story.submissions} submissions`);
+    check('reset summary has the counts the admin sees (cohorts, students, submissions)', r2.cohorts === 5 && r2.students >= 55 && r2.story.submissions === c2.submissions, `${r2.cohorts} cohorts, ${r2.students} students, ${r2.story.submissions} submissions`);
     check('seed volume: 4 cohorts, 8 assignments, 100+ submissions, releases, overrides, 3 concerns',
-      c2.cohorts === 4 && c2.assignments === 8 && c2.submissions >= 100 && c2.released >= 60 && c2.overrides >= 20 && c2.concerns === 3, JSON.stringify(c2));
+      c2.cohorts === 5 && c2.assignments === 8 && c2.submissions >= 100 && c2.released >= 60 && c2.overrides >= 20 && c2.concerns === 3, JSON.stringify(c2));
     const overrideShare = (await one(`
       select count(*) filter (where (c->>'edited')::boolean and o.criterion_id is not null)::float / nullif(count(*), 0) as share
         from public.evaluations e join public.submissions s on s.id = e.submission_id join public.assignments a on a.id = s.assignment_id
@@ -226,7 +226,7 @@ async function screenChecks() {
 
   // Admin
   const cohorts = await get('admin', '/admin/cohorts');
-  check('admin: 4 demo cohorts with faculty and students', cohorts.length >= 4 && cohorts.filter((c: any) => c.is_demo).every((c: any) => c.student_count > 0 && c.faculty_count > 0));
+  check('admin: 5 demo batches with faculty and students', cohorts.length >= 5 && cohorts.filter((c: any) => c.is_demo).every((c: any) => c.student_count > 0 && c.faculty_count > 0));
 
   // Faculty A (Prof. Neha Rao): 8-12 to review, a low-confidence or flagged one first, 1 open concern, cohort progress.
   const fa = await get('faculty.a', '/faculty/assignments');

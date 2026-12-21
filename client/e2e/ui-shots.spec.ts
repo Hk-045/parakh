@@ -37,7 +37,7 @@ async function get<T>(page: Page, path: string): Promise<T> {
 }
 
 /** Settles the page (no skeleton, no spinner), then 1280 and 390 shots (full page). */
-async function shoot(page: Page, name: string, url: string, widths = [1280, 390]) {
+async function shoot(page: Page, name: string, url: string, widths = [1280, 375]) {
   mkdirSync(`${DOCS}/${OUT}`, { recursive: true })
   for (const w of widths) {
     await page.setViewportSize({ width: w, height: w > 500 ? 800 : 844 })
@@ -112,4 +112,11 @@ test('admin overview and reports', async ({ page }) => {
   const faculty = await get<{ items: { id: string; assignments: number }[] }>(page, '/admin/reports/faculty')
   const f = faculty.items.find((x) => x.assignments > 0)
   if (f) await shoot(page, 'admin-faculty-report', `/admin/faculty/${f.id}`)
+  await shoot(page, 'admin-people-students', '/admin/people')
+  await shoot(page, 'admin-people-faculty', '/admin/people?tab=faculty')
+  await shoot(page, 'admin-people-batches', '/admin/people?tab=batches')
+  const students = await get<{ items: { id: string; name: string }[] }>(page, '/admin/people/students')
+  const s = students.items.find((x) => x.name === 'Rohan Gupta') ?? students.items[0]
+  if (s) await shoot(page, 'admin-student-profile', `/admin/students/${s.id}`)
+  if (b) await shoot(page, 'admin-batch-manage', `/admin/people/batches/${b.id}`)
 })

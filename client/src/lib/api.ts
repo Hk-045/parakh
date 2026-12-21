@@ -1,3 +1,4 @@
+import { toast } from 'sonner'
 import { supabase } from './supabase'
 
 export const API_URL = ((import.meta.env.VITE_API_URL as string) || 'http://localhost:4000').replace(/\/$/, '')
@@ -11,6 +12,22 @@ export class ApiError extends Error {
     this.status = status
     this.body = body
   }
+}
+
+let signingOut = false
+/**
+ * Round 10: the server refused a signed-in request (deactivated account or expired session). Sign out once, say why,
+ * and go back to the landing page, where the demo buttons are.
+ */
+async function signedOut(message: string) {
+  if (signingOut) return
+  signingOut = true
+  toast.error(message)
+  await supabase.auth.signOut().catch(() => undefined)
+  setTimeout(() => {
+    signingOut = false
+    if (window.location.pathname !== '/') window.location.assign('/')
+  }, 1200)
 }
 
 /** Calls our API with the user's access token. Throws ApiError with a friendly message. */
@@ -31,6 +48,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(0, "Couldn't reach the server. It may be waking up; try again in a few seconds.")
   }
   const body = await res.json().catch(() => ({}))
+  if (res.status === 401 && token) void signedOut(body.error || 'Your session ended. Sign in again.')
   if (!res.ok) throw new ApiError(res.status, body.error || `Request failed (${res.status})`, body)
   return body as T
 }

@@ -44,7 +44,7 @@ export default function BatchReport() {
         actions={
           d && (
             <Button variant="outline" asChild>
-              <Link to={`/admin/cohorts/${d.batch.id}`}>
+              <Link to={`/admin/people/batches/${d.batch.id}`}>
                 <Settings2 className="size-4" /> Manage batch
               </Link>
             </Button>
@@ -166,7 +166,9 @@ function AssignmentDialog({ a, batch, onClose }: { a: AssignmentRow | null; batc
                 {a.students.map((s) => (
                   <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                     <span className="min-w-0">
-                      <span className="font-medium">{s.name}</span>
+                      <Link to={`/admin/students/${s.id}`} className="font-medium hover:underline">
+                        {s.name}
+                      </Link>
                       {s.submitted_at && (
                         <span className="text-meta block">
                           {dateText(s.submitted_at)}
@@ -273,7 +275,9 @@ function Students({ d }: { d: Data }) {
 function StudentName({ s }: { s: StudentRow }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <span className="font-medium">{s.name}</span>
+      <Link to={`/admin/students/${s.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
+        {s.name}
+      </Link>
       {!s.active && <StatusBadge status="inactive" />}
     </span>
   )

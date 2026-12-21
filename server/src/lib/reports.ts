@@ -85,10 +85,10 @@ export async function workPairs(cohortIds: string[]): Promise<WorkPair[]> {
 }
 
 /** Released skill marks (final), one row per criterion, with the batch it was given in. */
-async function skillRows(cohortIds: string[], studentId?: string): Promise<(SkillRow & { cohort_id: string })[]> {
+async function skillRows(cohortIds: string[], studentId?: string): Promise<(SkillRow & { cohort_id: string; key: string })[]> {
   if (!cohortIds.length) return [];
   const { rows } = await pool.query(
-    `select distinct on (s.id, c->>'criterion_id', ac.cohort_id) ac.cohort_id, s.student_id,
+    `select distinct on (s.id, c->>'criterion_id', ac.cohort_id) ac.cohort_id, s.student_id, s.id || ':' || coalesce(c->>'criterion_id', c->>'name') as key,
             (c->>'marks')::float as marks, (c->>'max_marks')::float as max_marks,
             coalesce(rc.name, c->>'name') as name, coalesce(rc.description, '') as description, rc.category
        from public.assignments a
@@ -106,7 +106,7 @@ async function skillRows(cohortIds: string[], studentId?: string): Promise<(Skil
     .filter((r) => r.max_marks > 0 && r.marks !== null)
     .map((r) => {
       const category = categoryFor(r.name ?? '', r.description, r.category);
-      return { cohort_id: r.cohort_id, student_id: r.student_id, category, label: CATEGORY_LABEL[category], marks: r.marks, max_marks: r.max_marks };
+      return { cohort_id: r.cohort_id, key: r.key, student_id: r.student_id, category, label: CATEGORY_LABEL[category], marks: r.marks, max_marks: r.max_marks };
     });
 }
 
@@ -409,4 +409,61 @@ export async function failedList(ids: string[], now = new Date()) {
     .sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at)));
 }
 
-export { skillRows, strongestWeakest };
+// ---- Student profile (read-only) -----------------------------------------------------------------------------------
+
+export async function studentProfile(studentId: string, visibleIds: string[], now = new Date()) {
+  const { rows: [person] } = await pool.query<{ id: string; name: string; email: string; deactivated_at: string | null }>(
+    `select id, name, email, deactivated_at from public.profiles where id = $1 and role = 'student'`,
+    [studentId],
+  );
+  if (!person) return null;
+  const { rows: memberships } = await pool.query<{ id: string; name: string; domain: string; enrolled_at: string; removed_at: string | null; archived: boolean }>(
+    `select c.id, c.name, c.domain, cs.enrolled_at, cs.removed_at, (c.archived_at is not null) as archived
+       from public.cohort_students cs join public.cohorts c on c.id = cs.cohort_id
+      where cs.student_id = $1 and c.id = any($2::uuid[]) order by cs.removed_at nulls first, c.name`,
+    [studentId, visibleIds],
+  );
+  const ids = memberships.map((m) => m.id);
+  const [allPairs, skills] = await Promise.all([workPairs(ids), skillRows(ids, studentId)]);
+  const mine = allPairs.filter((p) => p.student_id === studentId);
+  const help = studentHelp(mine, now);
+  const history = uniquePairs(mine, now)
+    .filter((p) => p.submission_id || isEligible(p, now))
+    .map((p) => ({
+      assignment_id: p.assignment_id,
+      title: p.title,
+      batch: memberships.find((m) => m.id === (p.sub_cohort_id ?? p.cohort_id))?.name ?? '',
+      state: p.submission_id ? reviewState(p.status, p.release_at) : isClosed(p, now) ? 'missed' : 'not_submitted',
+      failed: isFailedEvaluation(p.status, p.release_at),
+      late: !!p.is_late,
+      marks: p.status === 'released' && p.total_final !== null ? { total: p.total_final, max: p.total_marks, pct: round1(scorePct(p)) } : null,
+      date: p.submitted_at ?? p.deadline,
+      deadline: p.deadline,
+    }))
+    .sort((a, b) => String(b.deadline ?? '').localeCompare(String(a.deadline ?? '')));
+  // One row per (submission, skill), whichever batch it came through.
+  const uniqueSkills = [...new Map(skills.map((k) => [k.key, k])).values()];
+  const { strongest, weakest } = strongestWeakest(uniqueSkills);
+  const { rows: concerns } = await pool.query(
+    `select co.id, co.status, co.created_at, co.marks_changed, a.title as assignment, co.criterion_name as skill
+       from public.concerns co
+       join public.evaluations e on e.id = co.evaluation_id
+       join public.submissions s on s.id = e.submission_id
+       join public.assignments a on a.id = s.assignment_id
+      where co.student_id = $1${hideTest('a')} order by co.created_at desc`,
+    [studentId],
+  );
+  return {
+    student: { id: person.id, name: person.name, email: person.email, active: !person.deactivated_at },
+    batches: memberships.map((m) => ({ id: m.id, name: m.name, domain: m.domain, enrolled_at: m.enrolled_at, removed_at: m.removed_at, archived: m.archived })),
+    needs_help: help.needs_help,
+    reasons: help.reasons,
+    counts: { eligible: help.eligible, submitted: help.submitted, missed: help.missed, released: help.released },
+    average: help.average,
+    history,
+    strongest,
+    weakest,
+    concerns,
+  };
+}
+

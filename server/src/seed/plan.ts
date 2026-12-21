@@ -64,8 +64,10 @@ export const ASSIGNMENT_PLAN: AssignmentPlan[] = [
     variants: { strong: ['sqlc-good', 'sqlc-good', 'sqlc-nofilter'], mid: ['sqlc-nofilter', 'sqlc-wrong-join', 'sqlc-good'], weak: ['sqlc-syntax', 'sqlc-wrong-join'] },
   },
   {
+    // Round 10: deadline 3 days ago (was 5), so Adfar's oldest waiting review stays under the 5-day
+    // "Needs attention" line for a couple of days after a reset (real colleague: positive roles only).
     key: 'fsd', template: 'github-fsd-crud', faculty: FB, cohorts: ['skills_fsd', 'skills_genai'],
-    publishedDaysAgo: 18, dueInDays: -5, phase: 'reviewing', releaseDaysAgo: 2, submitRate: 0.92,
+    publishedDaysAgo: 16, dueInDays: -3, phase: 'reviewing', releaseDaysAgo: 2, submitRate: 0.92,
     // fsd-weak (flagged: only the server folder) goes to one story student, so Adfar's queue has 3 flagged, not most of it.
     // fsd-client is flagged too since the re-record (only the client folder), so the cycle uses fsd-good and fsd-lite only.
     variants: { strong: ['fsd-good', 'fsd-lite', 'fsd-lite'], mid: ['fsd-lite'], weak: ['fsd-lite'] },
@@ -74,8 +76,10 @@ export const ASSIGNMENT_PLAN: AssignmentPlan[] = [
     releasedVariants: { mid: ['fsd-lite', 'fsd-weak', 'fsd-good', 'fsd-client'] },
   },
   {
+    // Round 10: deadline 7 days ago (was 4): the notebook reviews have waited 6+ days, so Prof. Neha Rao (fictional)
+    // is the faculty member who "Needs attention" in the admin reports; 76% submitted puts IOI DS on the list too.
     key: 'nb', template: 'notebook-churn', faculty: FA, cohorts: ['ioi_ds'],
-    publishedDaysAgo: 16, dueInDays: -4, phase: 'reviewing', releaseDaysAgo: 1, submitRate: 0.76,
+    publishedDaysAgo: 19, dueInDays: -7, phase: 'reviewing', releaseDaysAgo: 1, submitRate: 0.76,
     variants: { strong: ['nb-good'], mid: ['nb-mid', 'nb-good', 'nb-mid'], weak: ['nb-mid', 'nb-leakage'] },
   },
   {

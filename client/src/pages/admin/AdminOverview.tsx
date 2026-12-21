@@ -156,7 +156,9 @@ function Attention({ d }: { d: Data }) {
                   {help.items.map((s) => (
                     <li key={`${s.id}-${s.batch_id}`} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2 pl-8 text-sm">
                       <span className="min-w-0">
-                        <span className="font-medium">{s.name}</span>
+                        <Link to={`/admin/students/${s.id}`} className="font-medium hover:underline">
+                          {s.name}
+                        </Link>
                         <span className="text-meta"> · {s.reasons.join('; ')}</span>
                       </span>
                       <Link to={`/admin/batches/${s.batch_id}`} className="text-meta hover:text-foreground">

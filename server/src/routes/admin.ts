@@ -23,7 +23,7 @@ function parse<T extends z.ZodType>(schema: T, data: unknown): z.infer<T> {
   const r = schema.safeParse(data);
   if (!r.success) {
     const issue = r.error.issues[0];
-    throw new HttpError(400, issue.message);
+    throw new HttpError(400, issue.message, { field: issue.path.join(".") });
   }
   return r.data;
 }
@@ -102,8 +102,20 @@ adminRouter.get('/admin/cohorts', async (req, res) => {
   res.json(rows);
 });
 
+/** Batch names are unique per domain (case and extra spaces ignored), among the batches this admin can see. */
+async function nameTaken(req: Request, name: string, domain: string, exceptId?: string) {
+  const { rows } = await pool.query(
+    `select 1 from public.cohorts c
+      where lower(regexp_replace(trim(c.name), '\\s+', ' ', 'g')) = lower(regexp_replace(trim($1), '\\s+', ' ', 'g'))
+        and c.domain = $2 and ($3::uuid is null or c.id <> $3)${demoOnly(req, 'c')}`,
+    [name, domain, exceptId ?? null],
+  );
+  if (rows.length) throw new HttpError(409, `A ${domain} batch with this name already exists.`, { field: 'name' });
+}
+
 adminRouter.post('/admin/cohorts', async (req, res) => {
   const body = parse(cohortInput, req.body);
+  await nameTaken(req, body.name, body.domain);
   const { rows } = await pool.query(
     `insert into public.cohorts (name, domain, program, start_date, is_demo) values ($1, $2, $3, $4, $5) returning *`,
     [body.name, body.domain, body.program, body.start_date ?? null, req.user!.is_demo],
@@ -114,6 +126,7 @@ adminRouter.post('/admin/cohorts', async (req, res) => {
 adminRouter.patch('/admin/cohorts/:id', async (req, res) => {
   await loadCohort(req, req.params.id);
   const body = parse(cohortInput, req.body);
+  await nameTaken(req, body.name, body.domain, req.params.id);
   const { rows } = await pool.query(
     `update public.cohorts set name = $2, domain = $3, program = $4, start_date = $5 where id = $1 returning *`,
     [req.params.id, body.name, body.domain, body.program, body.start_date ?? null],
@@ -129,8 +142,9 @@ adminRouter.get('/admin/cohorts/:id', async (req, res) => {
     [cohort.id],
   );
   const { rows: students } = await pool.query(
-    `select p.id, p.name, p.email from public.cohort_students s join public.profiles p on p.id = s.student_id
-      where s.cohort_id = $1 order by p.name`,
+    `select p.id, p.name, p.email, s.enrolled_at, (p.deactivated_at is not null) as inactive
+       from public.cohort_students s join public.profiles p on p.id = s.student_id
+      where s.cohort_id = $1 and s.removed_at is null order by p.name`,
     [cohort.id],
   );
   res.json({ cohort, faculty, students });
@@ -153,13 +167,26 @@ adminRouter.post('/admin/cohorts/:id/members', async (req, res) => {
   if (valid.length !== body.user_ids.length) {
     throw new HttpError(400, `Some selected people are not ${body.role === 'faculty' ? 'faculty' : 'students'}. Refresh and try again.`);
   }
-  const table = body.role === 'faculty' ? 'cohort_faculty' : 'cohort_students';
-  const col = body.role === 'faculty' ? 'faculty_id' : 'student_id';
-  const { rowCount } = await pool.query(
-    `insert into public.${table} (cohort_id, ${col}) select $1, unnest($2::uuid[]) on conflict do nothing`,
-    [cohort.id, body.user_ids],
-  );
-  res.json({ added: rowCount ?? 0, already: body.user_ids.length - (rowCount ?? 0) });
+  if (cohort.archived_at) throw new HttpError(400, 'This batch is archived. Restore it before adding people.');
+  let added = 0;
+  if (body.role === 'faculty') {
+    const { rowCount } = await pool.query(
+      `insert into public.cohort_faculty (cohort_id, faculty_id) select $1, unnest($2::uuid[]) on conflict do nothing`,
+      [cohort.id, body.user_ids],
+    );
+    added = rowCount ?? 0;
+  } else {
+    // A student joins from now (enrolled_at); someone who left earlier starts again from now.
+    const { rowCount } = await pool.query(
+      `insert into public.cohort_students (cohort_id, student_id, enrolled_at) select $1, unnest($2::uuid[]), now()
+       on conflict (cohort_id, student_id) do update set enrolled_at = now(), removed_at = null
+         where public.cohort_students.removed_at is not null`,
+      [cohort.id, body.user_ids],
+    );
+    added = rowCount ?? 0;
+  }
+  clearProfileCache();
+  res.json({ added, already: body.user_ids.length - added });
 });
 
 adminRouter.delete('/admin/cohorts/:id/members/:userId', async (req, res) => {
@@ -167,9 +194,26 @@ adminRouter.delete('/admin/cohorts/:id/members/:userId', async (req, res) => {
   const userId = req.params.userId;
   if (!z.string().uuid().safeParse(userId).success) throw new HttpError(404, 'Person not found.');
   const a = await pool.query(`delete from public.cohort_faculty where cohort_id = $1 and faculty_id = $2`, [cohort.id, userId]);
-  const b = await pool.query(`delete from public.cohort_students where cohort_id = $1 and student_id = $2`, [cohort.id, userId]);
+  // Students are never deleted from a batch: removed_at keeps their history (old results and rates stay the same).
+  const b = await pool.query(
+    `update public.cohort_students set removed_at = now() where cohort_id = $1 and student_id = $2 and removed_at is null`,
+    [cohort.id, userId],
+  );
   if ((a.rowCount ?? 0) + (b.rowCount ?? 0) === 0) throw new HttpError(404, 'This person is not in the batch.');
   res.json({ removed: true });
+});
+
+/** Archive (never delete): the batch leaves lists and pickers; its history and results stay. */
+adminRouter.post('/admin/cohorts/:id/archive', async (req, res) => {
+  const cohort = await loadCohort(req, req.params.id);
+  await pool.query(`update public.cohorts set archived_at = coalesce(archived_at, now()) where id = $1`, [cohort.id]);
+  res.json({ ok: true });
+});
+
+adminRouter.post('/admin/cohorts/:id/restore', async (req, res) => {
+  const cohort = await loadCohort(req, req.params.id);
+  await pool.query(`update public.cohorts set archived_at = null where id = $1`, [cohort.id]);
+  res.json({ ok: true });
 });
 
 // ---------------------------------------------------------------------------

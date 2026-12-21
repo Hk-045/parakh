@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useApiMutation } from '@/lib/useApiMutation'
 import { DOMAINS, type AdminCohort, type Domain } from '@/lib/types'
+import { fieldError } from '@/lib/people'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -65,7 +66,9 @@ export default function CohortFormDialog({ open, onOpenChange, cohort, onSaved }
               placeholder="IOI Data Analytics – Batch Jul 2026"
               value={name}
               onChange={(e) => setName(e.target.value)}
+              aria-invalid={!!fieldError(save.error, 'name')}
             />
+            {fieldError(save.error, 'name') && <p className="text-xs text-status-error-fg">{fieldError(save.error, 'name')}</p>}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">

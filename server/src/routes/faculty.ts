@@ -233,7 +233,7 @@ facultyRouter.get('/faculty/cohorts', async (req, res) => {
   const { rows } = await pool.query(
     `select c.id, c.name, c.domain,
             coalesce(array_agg(s.student_id) filter (where s.student_id is not null), '{}') as student_ids
-       from public.cohorts c left join public.cohort_students s on s.cohort_id = c.id
+       from public.cohorts c left join public.cohort_students s on s.cohort_id = c.id and s.removed_at is null
       where c.id = any($1)
       group by c.id order by c.start_date nulls last, c.name`,
     [ids],
@@ -254,7 +254,7 @@ facultyRouter.get('/faculty/assignments', async (req, res) => {
                         from public.assignment_cohorts ac join public.cohorts c on c.id = ac.cohort_id
                        where ac.assignment_id = a.id), '[]') as cohorts,
             (select count(distinct cs.student_id) from public.assignment_cohorts ac
-               join public.cohort_students cs on cs.cohort_id = ac.cohort_id
+               join public.cohort_students cs on cs.cohort_id = ac.cohort_id and cs.removed_at is null
               where ac.assignment_id = a.id)::int as students,
             (select count(*) from public.submissions s where s.assignment_id = a.id and s.is_latest)::int as submitted,
             -- Review work in my cohorts: waiting for a person, AI drafts ready, and how many of those are flagged or low confidence.
@@ -406,7 +406,7 @@ facultyRouter.get('/faculty/assignments/:id/submissions', async (req, res) => {
        join public.profiles p on p.id = cs.student_id
        join public.cohorts c on c.id = cs.cohort_id
        left join public.submissions s on s.assignment_id = $1 and s.student_id = p.id and s.is_latest
-      where cs.cohort_id = any($2)
+      where cs.cohort_id = any($2) and (cs.removed_at is null or s.id is not null)
       order by p.id, c.name`,
     [a.id, cohorts],
   );
@@ -578,7 +578,7 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
   const alreadyPublished = async () => {
     const { rows } = await pool.query(
       `select count(distinct cs.student_id)::int as n from public.assignment_cohorts ac
-         join public.cohort_students cs on cs.cohort_id = ac.cohort_id where ac.assignment_id = $1`,
+         join public.cohort_students cs on cs.cohort_id = ac.cohort_id and cs.removed_at is null where ac.assignment_id = $1`,
       [a.id],
     );
     res.json({ id: a.id, students: rows[0].n, already_published: true });
@@ -677,7 +677,8 @@ facultyRouter.post('/faculty/assignments/:id/publish', async (req, res) => {
     }
     await db.query(`insert into public.assignment_cohorts (assignment_id, cohort_id) select $1, unnest($2::uuid[])`, [a.id, cohortIds]);
     const { rows: students } = await db.query(
-      `select distinct student_id from public.cohort_students where cohort_id = any($1)`,
+      `select distinct cs.student_id from public.cohort_students cs join public.profiles p on p.id = cs.student_id
+        where cs.cohort_id = any($1) and cs.removed_at is null and p.deactivated_at is null`,
       [cohortIds],
     );
     await db.query(

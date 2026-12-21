@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { reasonHeadline } from '@/lib/sentence'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -13,9 +13,10 @@ import { cn } from '@/lib/utils'
 import { formatWhen, type Receipt, type ResultEvidence, type StudentConcern, type StudentResult } from '@/lib/student'
 import { MiniTable, evidenceLabel, fmt } from '../faculty/SubmissionPanel'
 import { formatIst, formatIstDate } from '@/lib/deadline'
-import { lostMarks, matchImprovements, specificStrengths } from '@/lib/lostMarks'
+import { feedbackPoints, lostMarks, matchImprovements } from '@/lib/lostMarks'
 import { forStudent, reviewClosedText, studentCheckLabel } from '@/lib/studentWords'
 import { scorePct } from '@/lib/studentStatus'
+import { checksSummary, levelText } from '@/lib/resultWords'
 
 const day = (iso: string) => formatIstDate(iso)
 const initials = (name: string) =>
@@ -63,14 +64,50 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
   const showLost = lostItems.length > 0
   const lostById = new Map(lostItems.map((x) => [x.criterion_id, x.lost]))
   const matched = showLost ? matchImprovements(r.improvements, r.criteria.filter((c) => lostById.has(c.criterion_id))) : null
-  const improveNext = matched ? matched.rest : r.improvements
-  const strengths = specificStrengths(r.strengths)
-  const checkCount = r.sql
-    ? { passed: r.sql.matched, attention: r.sql.total - r.sql.matched }
-    : r.checks && r.checks.length > 0
-      ? { passed: r.checks.filter((c) => c.status === 'pass').length, attention: r.checks.filter((c) => c.status !== 'pass').length }
-      : null
+  // Round 12D #12: an improvement tied to a deduction is shown there only; the general ones here, all of them.
+  const improveNext = feedbackPoints(matched ? matched.rest : r.improvements)
+  const strengths = feedbackPoints(r.strengths)
+  const checkLine = checksSummary(r)
+  // Round 12D #14: evidence chips go to the place they name (the SQL tab, a check row), with a way back.
+  const [sqlOpen, setSqlOpen] = useState<string | null>(() => (r.sql ? (r.sql.results.find((q) => q.status !== 'match') ?? r.sql.results[0])?.label ?? null : null))
+  const [back, setBack] = useState<Back | null>(null)
+  const [flash, setFlash] = useState<string | null>(null)
+  useEffect(() => {
+    if (!flash) return
+    const t = setTimeout(() => setFlash(null), 2000)
+    return () => clearTimeout(t)
+  }, [flash])
+  const nav = useMemo<Nav>(() => {
+    const checkIndex = (e: ResultEvidence) => (e.check ? (r.checks ?? []).findIndex((c) => c.label === e.check || studentCheckLabel(c.label, c.status) === e.check) : -1)
+    const target = (e: ResultEvidence) =>
+      e.question && r.sql?.results.some((q) => q.label === e.question) ? 'sql-results' : checkIndex(e) >= 0 ? `check-${checkIndex(e)}` : null
+    return {
+      flash,
+      canGo: (e) => !!target(e),
+      go: (e, from) => {
+        const id = target(e)
+        if (!id) return
+        if (id === 'sql-results') setSqlOpen(e.question!)
+        setBack(from ?? null)
+        setFlash(id)
+        requestAnimationFrame(() => {
+          const el = document.getElementById(id)
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          el?.focus({ preventScroll: true })
+        })
+      },
+    }
+  }, [r.sql, r.checks, flash])
+  const goBack = useCallback(() => {
+    if (!back) return
+    const el = document.getElementById(back.id)
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el?.focus({ preventScroll: true })
+    setFlash(back.id)
+    setBack(null)
+  }, [back])
   return (
+    <EvidenceNav.Provider value={nav}>
     <div className="flex flex-col gap-4 sm:gap-5">
       {/* Round 5 P2-16: off-topic work says so first, before any score or praise. */}
       {r.off_topic && (
@@ -97,12 +134,12 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
         </div>
         <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status="released" />
+            {/* Round 12D #11: "Released" is said once (the line below); the badge names only how it was checked. */}
             <CheckBadge
               kind={r.badge}
-              label={r.badge_label}
-              crossChecked={r.badge_label.includes('cross-checked')}
-              staticChecks={r.badge_label.includes('static') ? 1 : undefined}
+              label={r.badge === 'verified' ? 'Verified' : 'Read by AI'}
+              crossChecked={r.badge_label.includes('numbers checked')}
+              staticChecks={r.badge_label.includes('code checks') ? 1 : undefined}
             />
             {late ? <StatusBadge status="late" label={`Late · −${r.penalty_pct}% penalty`} /> : <StatusBadge label="On time · no penalty" tone="neutral" />}
           </div>
@@ -111,18 +148,28 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
             {r.rereleased_at && ` · Updated by your faculty on ${formatIst(r.rereleased_at)}`}
             {r.cohort_average !== null && <span className="tabular-nums"> · Batch average {fmt(r.cohort_average)}</span>}
           </span>
-          {((gapHead && !showLost) || checkCount) && (
+          {((gapHead && !showLost) || checkLine || showLost) && (
             <div className="mt-1 flex flex-col gap-1.5">
               {gapHead && gap && !showLost && (
                 <p className="text-sm">
                   <span className="font-semibold">Biggest gap:</span> {gap.name} — {gapHead}
                 </p>
               )}
-              {checkCount && (
-                <div className="flex flex-wrap gap-1.5">
-                  {checkCount.passed > 0 && <VerifyChip kind="passed" label={`${checkCount.passed} ${checkCount.passed === 1 ? 'check' : 'checks'} passed`} className="tabular-nums" />}
-                  {checkCount.attention > 0 && <VerifyChip kind="warning" label={`${checkCount.attention} ${checkCount.attention === 1 ? 'needs' : 'need'} attention`} className="tabular-nums" />}
-                </div>
+              {checkLine && (
+                <p className="text-[13px] tabular-nums" data-testid="checks-summary">
+                  <span className="font-medium">{checkLine.what}</span>
+                  {checkLine.parts.map((x) => (
+                    <span key={x.text} className={cn(x.tone === 'warn' && 'font-medium text-status-warning-fg', x.tone === 'muted' && 'text-muted-foreground')}>
+                      {' · '}
+                      {x.text}
+                    </span>
+                  ))}
+                </p>
+              )}
+              {showLost && (
+                <a href="#lost-marks" className="w-fit text-[13px] font-medium text-link hover:underline" data-testid="see-lost">
+                  See where you lost marks
+                </a>
               )}
             </div>
           )}
@@ -138,7 +185,7 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
       {(strengths.length > 0 || improveNext.length > 0) && (
         <div className="grid gap-4 md:grid-cols-2">
           {strengths.length > 0 && <FeedbackCard title="What you did well" tone="good" items={strengths} />}
-          {improveNext.length > 0 && <FeedbackCard title={showLost ? 'Also improve next' : 'Improve next'} tone="next" items={improveNext} />}
+          {improveNext.length > 0 && <FeedbackCard title="What to improve" tone="next" items={improveNext} />}
         </div>
       )}
 
@@ -157,7 +204,7 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
         <ol>
           {r.criteria.map((c) => showLost && lostById.has(c.criterion_id) ? (
             // Round 11 #1: a skill that lost marks gets a short label here; the detail is in "Where you lost marks".
-            <li key={c.criterion_id} className="flex flex-col gap-1.5 border-t px-5 py-4 first:border-t-0 sm:px-6">
+            <li key={c.criterion_id} id={`skill-${c.criterion_id}`} tabIndex={-1} className={cn('flex scroll-mt-20 flex-col gap-1.5 border-t px-5 py-4 outline-none first:border-t-0 sm:px-6', flash === `skill-${c.criterion_id}` && 'bg-status-neutral-bg/60')}>
               <div className="flex items-start justify-between gap-3">
                 <span className="flex flex-wrap items-center gap-2 font-semibold">
                   {c.name}
@@ -168,12 +215,30 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
                 </span>
               </div>
               <MarksBar marks={c.marks} max={c.max_marks} />
-              <a href={`#lost-${c.criterion_id}`} className="w-fit text-[13px] font-medium text-link tabular-nums hover:underline">
-                −{fmt(lostById.get(c.criterion_id)!)} {lostById.get(c.criterion_id) === 1 ? 'mark' : 'marks'} · see why below
-              </a>
+              <LevelLine c={c} r={r} />
+              {/* Round 12D #13: one link straight to this deduction (no second copy of it here). */}
+              <span className="text-[13px] tabular-nums">
+                <span className="text-muted-foreground">
+                  −{fmt(lostById.get(c.criterion_id)!)} {lostById.get(c.criterion_id) === 1 ? 'mark' : 'marks'} ·{' '}
+                </span>
+                <a
+                  href={`#lost-${c.criterion_id}`}
+                  onClick={(ev) => {
+                    ev.preventDefault()
+                    const el = document.getElementById(`lost-${c.criterion_id}`)
+                    el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    el?.focus({ preventScroll: true })
+                    setFlash(`lost-${c.criterion_id}`)
+                  }}
+                  aria-label={`View reason: ${c.name}, ${fmt(lostById.get(c.criterion_id)!)} ${lostById.get(c.criterion_id) === 1 ? 'mark' : 'marks'} lost`}
+                  className="font-medium text-link hover:underline"
+                >
+                  View reason
+                </a>
+              </span>
             </li>
           ) : (
-            <li key={c.criterion_id} className="flex flex-col gap-1.5 border-t px-5 py-4 first:border-t-0 sm:px-6">
+            <li key={c.criterion_id} id={`skill-${c.criterion_id}`} tabIndex={-1} className={cn('flex scroll-mt-20 flex-col gap-1.5 border-t px-5 py-4 outline-none first:border-t-0 sm:px-6', flash === `skill-${c.criterion_id}` && 'bg-status-neutral-bg/60')}>
               <div className="flex items-start justify-between gap-3">
                 <span className="flex flex-wrap items-center gap-2 font-semibold">
                   {c.name}
@@ -184,6 +249,7 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
                 </span>
               </div>
               <MarksBar marks={c.marks} max={c.max_marks} />
+              <LevelLine c={c} r={r} />
               {c.faculty_note && (
                 <p className="rounded-lg bg-muted px-3 py-2 text-[13px] leading-relaxed">
                   <span className="font-semibold">From your faculty:</span> {c.faculty_note}
@@ -192,7 +258,7 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
               {c.reason &&
                 (!c.adjusted ? (
                   // Round 6 §4: the headline stays in view; the full reason and the evidence are one click away.
-                  <HeadlineAndDetail text={noDeadlineLine(c.reason)} full={c.marks >= c.max_marks} lost={c.lost_because && noDeadlineLine(c.lost_because)} evidence={c.evidence} />
+                  <HeadlineAndDetail text={noDeadlineLine(c.reason)} full={c.marks >= c.max_marks} lost={c.lost_because && noDeadlineLine(c.lost_because)} evidence={c.evidence} from={{ id: `skill-${c.criterion_id}`, name: c.name }} />
                 ) : c.marks === 0 && !c.faculty_note ? (
                   // Round 5 P1-11: set to 0 with no note: the AI's first reading (which may name credit) stays folded.
                   <details className="group text-[#34403A]">
@@ -209,14 +275,14 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
                     </p>
                   </div>
                 ))}
-              {c.evidence.length > 0 && (c.adjusted || !c.reason) && <EvidenceLine evidence={c.evidence} />}
+              {c.evidence.length > 0 && (c.adjusted || !c.reason) && <EvidenceLine evidence={c.evidence} from={{ id: `skill-${c.criterion_id}`, name: c.name }} />}
               <ConcernSlot
                 concern={latest(c.criterion_id)}
                 canRaise={canRaise(c.criterion_id)}
                 open={form === c.criterion_id}
                 onOpen={() => setForm(form === c.criterion_id ? null : c.criterion_id)}
               />
-              {form === c.criterion_id && <ConcernForm submissionId={s.id} criterionId={c.criterion_id} name={c.name} r={r} onDone={() => setForm(null)} />}
+              {form === c.criterion_id && <ConcernForm submissionId={s.id} criterionId={c.criterion_id} name={c.name} mark={`${fmt(c.marks)} / ${fmt(c.max_marks)}`} r={r} onDone={() => setForm(null)} />}
             </li>
           ))}
           {/* Round 12D #8: with the window closed and no overall request, the whole row goes (no orphan heading). */}
@@ -229,7 +295,7 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
               )}
               {!canRaise(null) && <span className="text-[13px] text-muted-foreground">About the result as a whole</span>}
               <ConcernSlot concern={latest(null)} canRaise={canRaise(null)} open={form === 'overall'} onOpen={() => setForm(form === 'overall' ? null : 'overall')} overall />
-              {form === 'overall' && <ConcernForm submissionId={s.id} criterionId={null} name="the overall result" r={r} onDone={() => setForm(null)} />}
+              {form === 'overall' && <ConcernForm submissionId={s.id} criterionId={null} name="the overall result" mark={`${fmt(r.total_after_penalty)} / ${fmt(r.max_total)}`} r={r} onDone={() => setForm(null)} />}
             </li>
           )}
         </ol>
@@ -247,10 +313,11 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
           latest={latest}
           canRaise={canRaise}
           submissionId={s.id}
+          flash={flash}
         />
       )}
 
-      {r.sql && <SqlResults sql={r.sql} answers={s.sql_answers ?? []} deadline={s.deadline} />}
+      {r.sql && <SqlResults sql={r.sql} answers={s.sql_answers ?? []} deadline={s.deadline} open={sqlOpen} setOpen={setSqlOpen} back={back} onBack={goBack} />}
 
       {r.checks && r.checks.length > 0 &&
         (r.off_topic && crossKpi ? (
@@ -264,7 +331,7 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
             </div>
           </details>
         ) : (
-          <ChecksList title={r.checks_title ?? 'Checked with code'} checks={r.checks} deadline={s.deadline} kpi={false} />
+          <ChecksList title={r.checks_title ?? 'Checked with code'} checks={r.checks} deadline={s.deadline} kpi={false} back={back} onBack={goBack} />
         ))}
 
       {r.security.length > 0 && (
@@ -300,54 +367,142 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
         </section>
       )}
     </div>
+    </EvidenceNav.Provider>
   )
 }
 
-function FeedbackCard({ title, tone, items }: { title: string; tone: 'good' | 'next'; items: string[] }) {
+function FeedbackCard({ title, tone, items, max = 3 }: { title: string; tone: 'good' | 'next'; items: string[]; max?: number }) {
+  // Round 12D #12: the first few in view, the rest one click away (never dropped).
+  const shown = items.slice(0, max)
+  const more = items.slice(max)
+  const list = (xs: string[]) => (
+    <ul className="flex list-disc flex-col gap-1.5 pl-5 leading-relaxed text-[#34403A]">
+      {xs.map((x, i) => (
+        <li key={i}>{x}</li>
+      ))}
+    </ul>
+  )
   return (
     <section className="flex flex-col gap-2 rounded-xl border bg-card px-5 py-4">
       <h2 className={cn('text-[15px] font-semibold', tone === 'good' ? 'text-status-success-fg' : 'text-status-warning-fg')}>{title}</h2>
-      <ul className="flex list-disc flex-col gap-1.5 pl-5 leading-relaxed text-[#34403A]">
-        {items.map((x, i) => (
-          <li key={i}>{x}</li>
-        ))}
-      </ul>
+      {list(shown)}
+      {more.length > 0 && (
+        <details className="group">
+          <summary className="w-fit cursor-pointer rounded text-[13px] font-medium text-link hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            <span className="group-open:hidden">Show {more.length} more</span>
+            <span className="hidden group-open:inline">Show fewer</span>
+          </summary>
+          <div className="mt-1.5">{list(more)}</div>
+        </details>
+      )}
     </section>
   )
 }
 
-function EvidenceLine({ evidence }: { evidence: ResultEvidence[] }) {
+type Back = { id: string; name: string }
+type Nav = { flash: string | null; canGo: (e: ResultEvidence) => boolean; go: (e: ResultEvidence, from?: Back) => void }
+const EvidenceNav = createContext<Nav | null>(null)
+
+/**
+ * Round 12D #14: a chip that names a place this page shows (an SQL question, a check row) is a button that goes
+ * there; any other place (a cell, a file and line, a page) is plain location text, not a fake link.
+ */
+function EvidenceLine({ evidence, from }: { evidence: ResultEvidence[]; from?: Back }) {
+  const nav = useContext(EvidenceNav)
+  const shown = evidence.slice(0, 6)
   return (
     <div className="flex flex-wrap items-center gap-1 text-[13px]">
       <span className="text-muted-foreground">Evidence:</span>
-      {evidence.slice(0, 6).map((e, i) => (
-        <span key={i} title={e.quote} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11.5px] text-primary">
-          {evidenceLabel(e)}
-        </span>
-      ))}
+      {shown.map((e, i) =>
+        nav?.canGo(e) ? (
+          <button
+            key={i}
+            type="button"
+            title={e.quote}
+            onClick={() => nav.go(e, from)}
+            aria-label={`Go to ${evidenceLabel(e)}`}
+            className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11.5px] text-link underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            {evidenceLabel(e)}
+          </button>
+        ) : (
+          <span key={i} title={e.quote} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11.5px] text-[#34403A]">
+            {evidenceLabel(e)}
+          </span>
+        ),
+      )}
+      {evidence.length > shown.length && <span className="text-muted-foreground">and {evidence.length - shown.length} more</span>}
     </div>
   )
 }
 
-function SqlResults({ sql, answers, deadline }: { sql: NonNullable<StudentResult['sql']>; answers: { label: string; query: string }[]; deadline: string }) {
-  const firstWrong = sql.results.find((q) => q.status !== 'match')
-  const [open, setOpen] = useState<string | null>(firstWrong?.label ?? sql.results[0]?.label ?? null)
+/** Round 12D #14: "Calc!I2 and 3 more" (on a phone "Calc!I2 +3"). */
+function WhereLabel({ evidence }: { evidence: ResultEvidence[] }) {
+  const first = evidenceLabel(evidence[0])
+  const more = evidence.length - 1
+  if (more <= 0) return <>{first}</>
+  return (
+    <>
+      {first}
+      <span className="sm:hidden"> +{more}</span>
+      <span className="max-sm:hidden"> and {more} more</span>
+    </>
+  )
+}
+
+function BackLink({ back, onBack }: { back: Back | null; onBack: () => void }) {
+  if (!back) return null
+  return (
+    <button type="button" onClick={onBack} className="w-fit text-[13px] font-medium text-link hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+      ← Back to {back.name}
+    </button>
+  )
+}
+
+function SqlResults({
+  sql,
+  answers,
+  deadline,
+  open,
+  setOpen,
+  back,
+  onBack,
+}: {
+  sql: NonNullable<StudentResult['sql']>
+  answers: { label: string; query: string }[]
+  deadline: string
+  open: string | null
+  setOpen: (label: string) => void
+  back: Back | null
+  onBack: () => void
+}) {
+  const nav = useContext(EvidenceNav)
   const sel = sql.results.find((q) => q.label === open)
   const query = answers.find((a) => a.label === open)?.query
   return (
-    <section className="flex flex-col gap-3 rounded-xl border bg-card px-5 py-4 sm:px-6" aria-label="Your queries, run by code">
+    <section
+      id="sql-results"
+      tabIndex={-1}
+      className={cn('flex scroll-mt-20 flex-col gap-3 rounded-xl border bg-card px-5 py-4 outline-none sm:px-6', nav?.flash === 'sql-results' && 'ring-2 ring-primary/40')}
+      aria-label="Your queries, run by code"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-[15px] font-semibold">Your queries, run by code</h2>
         <span className="text-meta tabular-nums">
           {sql.matched} of {sql.total} match the expected output
         </span>
       </div>
+      <BackLink back={back} onBack={onBack} />
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Questions">
         {sql.results.map((q) => (
           <button
             key={q.label}
             type="button"
             role="tab"
+            id={`sql-tab-${q.label}`}
+            aria-controls="sql-panel"
+            aria-label={q.label}
+            title={q.status === 'match' ? 'Matches the expected output' : q.status === 'empty' ? 'Not answered' : 'Does not match the expected output'}
             aria-selected={open === q.label}
             onClick={() => setOpen(q.label)}
             className={cn('rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', open === q.label && 'ring-2 ring-primary/40')}
@@ -357,7 +512,7 @@ function SqlResults({ sql, answers, deadline }: { sql: NonNullable<StudentResult
         ))}
       </div>
       {sel && (
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2.5" role="tabpanel" id="sql-panel" aria-labelledby={`sql-tab-${sel.label}`}>
           <p className="text-sm">
             <span className="font-semibold">{sel.label}:</span> {forStudent(sel.summary)}
           </p>
@@ -400,15 +555,22 @@ function noDeadlineLine(text: string): string {
     .trim()
 }
 
-function ChecksList({ title, checks, deadline, kpi }: { title: string; checks: { label: string; status: string; detail: string }[]; deadline: string; kpi: boolean }) {
+function ChecksList({ title, checks, deadline, kpi, back, onBack }: { title: string; checks: { label: string; status: string; detail: string }[]; deadline: string; kpi: boolean; back?: Back | null; onBack?: () => void }) {
+  const nav = useContext(EvidenceNav)
   return (
     <section className="flex flex-col gap-2 rounded-xl border bg-card px-5 py-4 sm:px-6" aria-label={title}>
       {title && <h2 className="text-[15px] font-semibold">{title}</h2>}
+      {back && onBack && <BackLink back={back} onBack={onBack} />}
       <ul className="flex flex-col">
         {checks.map((c, i) => {
           const m = MARK[c.status] ?? { kind: 'not_run' as const, label: 'Not checked' }
           return (
-            <li key={i} className="flex items-start gap-3 border-t py-2 text-sm first:border-t-0">
+            <li
+              key={i}
+              id={`check-${i}`}
+              tabIndex={-1}
+              className={cn('flex scroll-mt-20 items-start gap-3 border-t py-2 text-sm outline-none first:border-t-0', nav?.flash === `check-${i}` && 'rounded bg-status-neutral-bg/60')}
+            >
               <VerifyChip kind={m.kind} label={m.label} className="mt-0.5 shrink-0" />
               <span className="min-w-0">
                 <span className="font-medium">{studentCheckLabel(c.label, c.status)}</span> <span className="break-words text-muted-foreground">{forStudent(c.detail)}</span>
@@ -427,9 +589,10 @@ function ConcernSlot({ concern, canRaise, open, onOpen, overall }: { concern?: S
   const preview = useContext(PreviewMode)
   return (
     <div className="flex flex-col gap-1.5">
+      {/* Round 12D #16: Sent to faculty → Under review → Resolved (marks unchanged / updated). */}
       {concern && concern.status !== 'resolved' && (
-        <p className="text-[13px] text-muted-foreground">
-          <StatusBadge label={`Sent to faculty · ${day(concern.created_at)}`} tone="neutral" />
+        <p className="text-[13px] text-muted-foreground" data-testid="concern-status">
+          <StatusBadge label={concern.status === 'in_review' ? `Under review · sent ${day(concern.created_at)}` : `Sent to faculty · ${day(concern.created_at)}`} tone="neutral" />
         </p>
       )}
       {concern && concern.status === 'resolved' && (
@@ -462,7 +625,7 @@ function ConcernSlot({ concern, canRaise, open, onOpen, overall }: { concern?: S
   )
 }
 
-function ConcernForm({ submissionId, criterionId, name, r, onDone }: { submissionId: string; criterionId: string | null; name: string; r: StudentResult; onDone: () => void }) {
+function ConcernForm({ submissionId, criterionId, name, mark, r, onDone }: { submissionId: string; criterionId: string | null; name: string; mark: string; r: StudentResult; onDone: () => void }) {
   const qc = useQueryClient()
   const [message, setMessage] = useState('')
   const [extra, setExtra] = useState(false)
@@ -494,7 +657,14 @@ function ConcernForm({ submissionId, criterionId, name, r, onDone }: { submissio
 
   return (
     <div className="mt-1 flex flex-col gap-2.5 rounded-[10px] border border-[#C9D3CB] bg-background p-4">
-      <span className="font-semibold">Ask for a review of {name}</span>
+      {/* Round 12D #16: which skill and which mark the request is about, and until when requests are open. */}
+      <div className="flex flex-col gap-0.5">
+        <span className="font-semibold">Ask for a review of {name}</span>
+        <span className="text-meta tabular-nums" data-testid="concern-mark">
+          {criterionId ? 'Your mark' : 'Your score'}: {mark}
+          {r.concerns_close_at && ` · Requests close on ${day(r.concerns_close_at)}`}
+        </span>
+      </div>
       <label htmlFor={id} className="text-[13px] text-[#34403A]">
         What do you think was missed?
       </label>
@@ -541,7 +711,7 @@ function wholeHeadline(head: string, rest: string): { head: string; rest: string
   return { head: `${head} ${m[0]}`.trim(), rest: rest.slice(m[0].length).trim() }
 }
 
-function HeadlineAndDetail({ text, full, lost, evidence }: { text: string; full: boolean; lost?: string | null; evidence: ResultEvidence[] }) {
+function HeadlineAndDetail({ text, full, lost, evidence, from }: { text: string; full: boolean; lost?: string | null; evidence: ResultEvidence[]; from?: Back }) {
   const { head, rest } = (({ head, rest }) => wholeHeadline(head, rest))(reasonHeadline(text, full, lost))
   return (
     <div className="flex flex-col gap-1">
@@ -554,7 +724,7 @@ function HeadlineAndDetail({ text, full, lost, evidence }: { text: string; full:
           </summary>
           <div className="mt-1.5 flex flex-col gap-1.5">
             {rest && <p className="leading-relaxed text-[#34403A]">{rest}</p>}
-            {evidence.length > 0 && <EvidenceLine evidence={evidence} />}
+            {evidence.length > 0 && <EvidenceLine evidence={evidence} from={from} />}
           </div>
         </details>
       )}
@@ -570,6 +740,30 @@ function BoldFirst({ text, full, lost }: { text: string; full: boolean; lost?: s
       <span className="font-semibold text-foreground">{head}</span>
       {rest && ` ${rest}`}
     </>
+  )
+}
+
+function LevelLine({ c }: { c: StudentResult['criteria'][number]; r?: StudentResult }) {
+  const levels = c.levels ?? []
+  const text = levelText(c)
+  if (!levels.length && !text) return null
+  return (
+    <div className="flex flex-col gap-1 text-[13px]" data-testid="level-line">
+      {text && <p className="text-[#34403A]">{text}</p>}
+      {levels.length > 0 && (
+        <details className="group">
+          <summary className="w-fit cursor-pointer rounded font-medium text-link hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">How this was scored</summary>
+          <ul className="mt-1 flex flex-col gap-0.5 text-[#34403A]">
+            {levels.map((l) => (
+              <li key={l.label} className={cn(l.marks === c.marks && 'font-semibold')}>
+                {l.label} · {fmt(l.marks)} {l.marks === 1 ? 'mark' : 'marks'}
+                {l.description && <span className="font-normal text-muted-foreground"> — {l.description}</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
   )
 }
 
@@ -601,6 +795,7 @@ function LostMarksSection({
   latest,
   canRaise,
   submissionId,
+  flash,
 }: {
   r: StudentResult
   items: { criterion_id: string; lost: number }[]
@@ -612,6 +807,7 @@ function LostMarksSection({
   latest: (cid: string | null) => StudentConcern | undefined
   canRaise: (cid: string | null) => boolean
   submissionId: string
+  flash: string | null
 }) {
   const marks = (n: number) => `${fmt(n)} ${n === 1 ? 'mark' : 'marks'}`
   return (
@@ -631,9 +827,14 @@ function LostMarksSection({
           const { head, rest } = wholeHeadline(h.head, h.rest)
           const fix = improvements.get(c.criterion_id) ?? []
           const foldAi = c.adjusted && c.marks === 0 && !c.faculty_note
-          const where = c.evidence.length > 0 ? `${evidenceLabel(c.evidence[0])}${c.evidence.length > 1 ? ` +${c.evidence.length - 1}` : ''}` : null
+          const where = c.evidence.length > 0 ? <WhereLabel evidence={c.evidence} /> : null
           return (
-            <li key={c.criterion_id} id={`lost-${c.criterion_id}`} className="flex scroll-mt-20 flex-col gap-2 border-t px-5 py-4 first:border-t-0 sm:px-6">
+            <li
+              key={c.criterion_id}
+              id={`lost-${c.criterion_id}`}
+              tabIndex={-1}
+              className={cn('flex scroll-mt-20 flex-col gap-2 border-t px-5 py-4 outline-none first:border-t-0 sm:px-6', flash === `lost-${c.criterion_id}` && 'bg-status-neutral-bg/60')}
+            >
               <div className="flex items-start justify-between gap-3">
                 <span className="flex flex-wrap items-center gap-2 font-semibold">
                   {c.name}
@@ -684,7 +885,7 @@ function LostMarksSection({
                     ) : (
                       rest && <p className="leading-relaxed text-[#34403A]">{rest}</p>
                     )}
-                    {c.evidence.length > 0 && <EvidenceLine evidence={c.evidence} />}
+                    {c.evidence.length > 0 && <EvidenceLine evidence={c.evidence} from={{ id: `lost-${c.criterion_id}`, name: c.name }} />}
                   </div>
                 </details>
               )}
@@ -694,7 +895,7 @@ function LostMarksSection({
                 open={form === c.criterion_id}
                 onOpen={() => setForm(form === c.criterion_id ? null : c.criterion_id)}
               />
-              {form === c.criterion_id && <ConcernForm submissionId={submissionId} criterionId={c.criterion_id} name={c.name} r={r} onDone={() => setForm(null)} />}
+              {form === c.criterion_id && <ConcernForm submissionId={submissionId} criterionId={c.criterion_id} name={c.name} mark={`${fmt(c.marks)} / ${fmt(c.max_marks)}`} r={r} onDone={() => setForm(null)} />}
             </li>
           )
         })}

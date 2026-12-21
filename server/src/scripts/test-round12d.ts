@@ -52,5 +52,13 @@ check('a result with the PDF is not touched', !samplesWereUnchecked({ criteria: 
 check('sample count and citations are read from the pairs', JSON.stringify(sampleFacts(samples)) === '{"count":3,"cited":true}' && samplesUncheckedLine(1, false) === 'One example was submitted. Its accuracy could not be checked because the source PDF was not included.');
 check('hedging leaves sentences that are not about samples alone', hedgeSampleClaims('A unit test shows the overlap works.') === 'A unit test shows the overlap works.', hedgeSampleClaims('A unit test shows the overlap works.'));
 
+// ---- #17 a file-sharing link where the repository link belongs
+{
+  const { cloudHost } = await import('../submissions/checks.js');
+  check('Google Drive / Docs links are named', cloudHost('https://drive.google.com/file/d/abc/view?usp=sharing') === 'Google Drive' && cloudHost('https://docs.google.com/document/d/x') === 'Google Drive');
+  check('OneDrive / SharePoint / Dropbox links are named', cloudHost('https://1drv.ms/f/s!abc') === 'OneDrive' && cloudHost('https://contoso.sharepoint.com/:f:/x') === 'OneDrive' && cloudHost('https://www.dropbox.com/s/x') === 'Dropbox');
+  check('GitHub and junk are not', cloudHost('https://github.com/a/b') === null && cloudHost('not a url') === null && cloudHost('https://evil.com/drive.google.com') === null);
+}
+
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

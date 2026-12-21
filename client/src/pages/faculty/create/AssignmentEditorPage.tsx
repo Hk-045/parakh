@@ -1,4 +1,5 @@
 import { formatIst, istInputToIso } from '@/lib/deadline'
+import { plural } from '@/lib/plural'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -326,7 +327,7 @@ export default function AssignmentEditorPage() {
           deployment_required: doc.submission_type === 'github' && settings.deploymentRequired,
         }),
       })
-      toast.success(r.already_published ? `Already published to ${r.students} students` : `Published to ${r.students} students`)
+      toast.success(r.already_published ? `Already published to ${plural(r.students, 'student')}` : `Published to ${plural(r.students, 'student')}`)
       queryClient.invalidateQueries({ queryKey: ['faculty', 'assignments'] })
       queryClient.removeQueries({ queryKey: ['faculty', 'assignment', id] })
       navigate('/faculty/assignments')

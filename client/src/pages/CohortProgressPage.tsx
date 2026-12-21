@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { plural } from '@/lib/plural'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Info } from 'lucide-react'
@@ -38,7 +39,7 @@ export default function CohortProgressPage() {
           p ? (
             <span>
               {p.cohort.domain}
-              {p.cohort.faculty ? ` · ${p.cohort.faculty}` : ''} · {p.students.length} students
+              {p.cohort.faculty ? ` · ${p.cohort.faculty}` : ''} · {plural(p.students.length, 'student')}
             </span>
           ) : (
             'Loading…'

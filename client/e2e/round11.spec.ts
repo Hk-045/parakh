@@ -78,17 +78,24 @@ test('Result: "Where you lost marks" is sorted, reconciles, shows Biggest gap on
 
   // Marks by skill: a short label only (no repeated reason text).
   const table = page.getByRole('region', { name: 'Marks by skill' })
-  await expect(table.getByText('−1.5 marks · see why below')).toBeVisible()
+  // Round 12D #13: "−1.5 marks · View reason", the link named for the skill and the loss.
+  await expect(table.getByText(/^−1\.5 marks ·/)).toBeVisible()
+  await expect(table.getByRole('link', { name: /^View reason: .+, 1\.5 marks lost$/ })).toHaveText('View reason')
   await expect(table).not.toContainText("Q4's join drops customers")
 
   // Evidence opens with its location.
   await items.nth(0).getByText('View evidence').click()
   await expect(items.nth(0).getByText('Q4', { exact: true })).toBeVisible()
 
-  // What you did well: at most 3, no generic "Good work."
+  // What you did well: 3 in view, no generic "Good work."; Round 12D #12: any further point is one click away, not dropped.
   const well = page.locator('section', { has: page.getByRole('heading', { name: 'What you did well' }) })
-  await expect(well.locator('li')).toHaveCount(3)
+  await expect(well.locator('li:visible')).toHaveCount(3)
   await expect(well).not.toContainText('Good work.')
+  const hidden = (await well.locator('li').count()) - 3
+  if (hidden > 0) {
+    await well.getByText(`Show ${hidden} more`).click()
+    await expect(well.locator('li:visible')).toHaveCount(3 + hidden)
+  }
 
   // Student wording.
   await expect(page.getByRole('button', { name: 'Ask for review' }).first()).toBeVisible()

@@ -3,6 +3,7 @@ import { hideTest } from '../lib/testData.js';
 import { answerSecrets, guardDeep, hideAnswers, type ProtectSource } from '../lib/answer-guard.js';
 import { hedgeSampleClaims, isSampleCriterion, presentUncheckedSamples, samplesWereUnchecked } from '../engines/evaluate/samples.js';
 import { allChecks, presentCheck, presentEvidenceChecks } from '../lib/checkLabels.js';
+import { judgesResults, methodOnly } from '../engines/evaluate/postprocess.js';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { datasetBytes, datasetMime, readTable } from '../assignments/dataset.js';
@@ -550,13 +551,22 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
   if (!e?.final_result) return null;
   const open = !e.concerns_close_at || Date.now() <= new Date(e.concerns_close_at).getTime();
   // The cohort average, this result's concerns and the reply hint don't depend on each other: one wait, not three.
-  const [avg, concerns, replyHintText, protect] = await Promise.all([
+  const [avg, concerns, replyHintText, protect, rubric] = await Promise.all([
     cohortAverage(assignmentId, cohortId),
     concernsForResult(e.id),
     open ? replyHint(e.released_by, e.released_by_name) : Promise.resolve(null),
     Date.now() > new Date(deadline).getTime() ? Promise.resolve(undefined) : protectSource(assignmentId, ownSql),
+    rubricLevels(assignmentId),
   ]);
-  return studentResultView({ e, deadline, type, avg, concerns, replyHintText, open, protect, samples });
+  return studentResultView({ e, deadline, type, avg, concerns, replyHintText, open, protect, samples, rubric });
+}
+
+export type RubricLevels = { id: string; name: string; description: string | null; category?: string | null; levels: unknown }[];
+
+/** Round 12D #15: the rubric's own levels (Full / Partial / Missing …), for "How this was scored" on a result. */
+export async function rubricLevels(assignmentId: string): Promise<RubricLevels> {
+  const { rows } = await pool.query(`select id, name, description, category, levels from public.rubric_criteria where assignment_id = $1`, [assignmentId]);
+  return rows;
 }
 
 /**
@@ -618,6 +628,8 @@ export function studentResultView(o: {
   protect?: ProtectSource;
   /** Round 12D #5: the student's sample pairs (GenAI), for the "could not be checked" sentence */
   samples?: unknown;
+  /** Round 12D #15: the rubric's levels, for "How this was scored" */
+  rubric?: RubricLevels;
 }) {
   const { e, deadline, type, avg, concerns, replyHintText, open } = o;
   const ai = e.ai_result ?? {};
@@ -686,6 +698,9 @@ export function studentResultView(o: {
           ? `Read by AI · ${checks.static.total} code checks`
           : 'Read by AI';
 
+  // Round 12D #15: the one skill whose rubric marks SQL outputs (not a "method only" skill), if exactly one.
+  const outputSkills = (o.rubric ?? []).filter((r) => judgesResults({ name: r.name, description: r.description ?? '', category: r.category }) && !methodOnly({ name: r.name, description: r.description ?? '' }));
+  const outputSkill = outputSkills.length === 1 ? outputSkills[0].id : null;
   const result = {
     total: f.total,
     max_total: f.max_total,
@@ -710,6 +725,10 @@ export function studentResultView(o: {
       evidence: presentEvidenceChecks(c.evidence ?? [], allChecks(checks)),
       adjusted: !!c.edited,
       faculty_note: c.concern_note || c.faculty_note || null,
+      // Round 12D #15: the rubric's own levels (descriptions guarded like any text before the deadline), and, for the
+      // one skill that marks SQL outputs, the count the code produced. Nothing is recalculated here.
+      levels: levelsOf(o.rubric, c.criterion_id, guard),
+      basis: outputSkill && outputSkill === c.criterion_id && checks.sql ? { matched: Number(checks.sql.matched), total: Number(checks.sql.total), noun: 'answers' } : null,
     })),
     concerns_open: open,
     concern_min_chars: MIN_CONCERN_CHARS,
@@ -744,6 +763,15 @@ export function studentResultView(o: {
   // Before the deadline, nothing in the response carries an expected value: evidence (the tooltips), chips,
   // check details and feedback included, not only the reasons (audit P0-3). Redaction happens here, never in the UI.
   return secrets ? guardDeep(result, secrets, type === 'sql', STUDENT_OWN) : result;
+}
+
+type Level = { label: string; marks: number; description: string };
+function levelsOf(rubric: RubricLevels | undefined, id: string, guard: (t: string) => string): Level[] {
+  const raw = rubric?.find((r) => r.id === id)?.levels;
+  if (!Array.isArray(raw)) return [];
+  return (raw as { label?: unknown; marks?: unknown; description?: unknown }[])
+    .filter((l) => l && typeof l.label === 'string' && Number.isFinite(Number(l.marks)))
+    .map((l) => ({ label: String(l.label), marks: Number(l.marks), description: guard(String(l.description ?? '')) }));
 }
 
 const aiOwn = (list: unknown, t: string) => Array.isArray(list) && list.includes(t);

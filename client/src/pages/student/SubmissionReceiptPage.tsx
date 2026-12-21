@@ -139,11 +139,14 @@ export default function SubmissionReceiptPage() {
           <StepsCard status={status} pipeline={pipeline} releaseAt={releaseAt} events={live.data?.events ?? []} isLatest={s.is_latest} latestId={s.latest_id ?? null} loading={!live.data && !live.error} error={live.error} />
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-4">
-          <section className="flex flex-col gap-2.5 rounded-xl border bg-card px-5 py-4">
-            <h2 className="text-[15px] font-semibold">What happens next</h2>
-            <NextStep s={s} />
-          </section>
+        <aside className="flex min-w-0 flex-col gap-4 empty:hidden">
+          {/* Round 12D #18: an earlier submission says it once (in its progress card, with the link to the latest). */}
+          {s.is_latest && (
+            <section className="flex flex-col gap-2.5 rounded-xl border bg-card px-5 py-4">
+              <h2 className="text-[15px] font-semibold">What happens next</h2>
+              <NextStep s={s} />
+            </section>
+          )}
           <Activity events={live.data?.events ?? []} />
         </aside>
       </div>

@@ -80,7 +80,7 @@ check('faculty: an AI point is not reported (it is redacted instead)', !warn.som
 check('faculty: a reference condition in their words is reported by question', protectedIn('Use HAVING COUNT(*) >= 3', sqlS).includes('the Q4 reference condition'), JSON.stringify(protectedIn('Use HAVING COUNT(*) >= 3', sqlS)));
 
 // ---- The whole student result: before vs after the deadline, faculty text verbatim
-const view = (deadline: string) =>
+const view = (deadline: string, rubric?: any) =>
   studentResultView({
     e: {
       final_result: {
@@ -101,6 +101,7 @@ const view = (deadline: string) =>
     replyHintText: null,
     open: true,
     protect: excelSrc,
+    rubric,
   });
 const before = view(new Date(Date.now() + 86_400_000).toISOString());
 const bj = JSON.stringify({ ...before, note_to_student: '', strengths: before.strengths[0], criteria: before.criteria.map((c: any) => ({ ...c, faculty_note: '' })) });
@@ -112,6 +113,23 @@ const after = view(new Date(Date.now() - 86_400_000).toISOString());
 check('after the deadline: existing behaviour, nothing hidden', after.criteria[0].reason.includes('11585000') && after.strengths[0] === 'Total revenue 11585000 is correct.' && after.answers_hidden_until === null, JSON.stringify(after.criteria[0].reason));
 const again = view(before.answers_hidden_until!);
 check('the same inputs give the same page (preview == result: one builder)', JSON.stringify(again.criteria) === JSON.stringify(before.criteria) && JSON.stringify(again.strengths) === JSON.stringify(before.strengths));
+
+// ---- Round 12D #15: rubric levels on the result; their text is guarded like any other before the deadline.
+{
+  const rubric = [{ id: 'c1', name: 'Accuracy', description: 'Output: totals are right.', category: 'correctness', levels: [
+    { label: 'Full', marks: 5, description: 'Total revenue 11585000 and AOV right.' },
+    { label: 'Partial', marks: 4, description: 'One of the two totals is right.' },
+    { label: 'Missing', marks: 0, description: 'Not attempted.' },
+  ] }];
+  const b = view(new Date(Date.now() + 86_400_000).toISOString(), rubric);
+  const lv = b.criteria[0].levels as { label: string; marks: number; description: string }[];
+  check('levels: the rubric levels come through, in order, with their marks', lv.map((l) => `${l.label}:${l.marks}`).join(',') === 'Full:5,Partial:4,Missing:0', JSON.stringify(lv));
+  check('levels: before the deadline a protected value in a level is hidden', !/11585000/.test(JSON.stringify(lv)) && lv[1].description === 'One of the two totals is right.', JSON.stringify(lv));
+  const a = view(new Date(Date.now() - 86_400_000).toISOString(), rubric);
+  check('levels: after the deadline unchanged', (a.criteria[0].levels as any[])[0].description === 'Total revenue 11585000 and AOV right.');
+  check('basis: none for a non-SQL result (nothing counted, nothing invented)', b.criteria[0].basis === null);
+  check('no rubric (older callers) → empty levels, no basis', (view(new Date(Date.now() - 86_400_000).toISOString()).criteria[0].levels as unknown[]).length === 0);
+}
 
 void guardDeep;
 console.log(`\n${passes} passed, ${failures} failed`);

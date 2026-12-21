@@ -194,8 +194,22 @@ const GENERIC = /^(?:overall,?\s*)?(?:good|great|nice|excellent|solid|decent|fin
 
 /** "What you did well": at most 3, specific ones only (no bare "Good work"). Text unchanged. */
 export function specificStrengths(strengths: string[], max = 3): string[] {
-  return strengths
-    .map((s) => s.trim())
-    .filter((s) => s && !GENERIC.test(s) && s.split(/\s+/).length >= 4)
-    .slice(0, max)
+  return feedbackPoints(strengths).slice(0, max)
+}
+
+/**
+ * Round 12D #12: every distinct point, in order: pure filler ("Good work.") and exact repeats go, nothing else.
+ * The result page shows the first few and keeps the rest one click away ("Show N more"), never dropped.
+ */
+export function feedbackPoints(points: string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of points) {
+    const t = raw.trim()
+    const key = t.toLowerCase().replace(/[\s.!]+$/g, '').replace(/\s+/g, ' ')
+    if (!t || GENERIC.test(t) || seen.has(key)) continue
+    seen.add(key)
+    out.push(t)
+  }
+  return out
 }

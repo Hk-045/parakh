@@ -3,6 +3,8 @@
 //   scheduled  Aarav's submission to the open assignment: reviewed by F1, release scheduled for the deadline
 //   replaced   Diya on the open assignment: an earlier attempt (not latest) and a newer one (latest), both checked
 //   questions  the open assignment's SQL questions (from the template), for the submit test
+//   hari sql   Hari's released result: the code's SQL results (Q1, Q2 wrong; Q3 right)
+//   off-topic  Gauri's off-topic draft, released with 0 marks
 //   closed     Hari's released result: review window closed 2 days ago (as in Round 12C)
 // Run from server/: npx tsx src/scripts/e2e-round12d-fixture.ts create <run> | drop <run>
 process.env.JOB_QUEUE = 'test-inproc';
@@ -63,6 +65,29 @@ try {
       `update public.evaluations set released_at = now() - interval '9 days', concerns_close_at = now() - interval '2 days' where submission_id = $1`,
       [out.subs.hari],
     );
+    // Hari's released SQL result gets the code's per-question results (Q1, Q2 wrong; Q3 right), so evidence chips
+    // (Q2) can open their query tab and the output skill can say "1 of 3 answers matched".
+    {
+      const row = (label: string, ok: boolean) => ({
+        label, status: ok ? 'match' : 'mismatch', chip: ok ? '✓ matches' : '× output differs', summary: ok ? 'matches' : 'one extra row',
+        expected_rows: 1, got_rows: ok ? 1 : 2, got_preview: { columns: ['x'], rows: ok ? [['ok']] : [['ok'], ['extra']] }, expected_preview: { columns: ['x'], rows: [['ok']] },
+      });
+      const checks = { sql: { total: 3, matched: 1, results: [row('Q1', false), row('Q2', false), row('Q3', true)] } };
+      await pool.query(`insert into public.evidence_bundles (submission_id, type, bundle, checks, size_bytes, ms) values ($1, 'sql', '{}', $2, 10, 1)`, [out.subs.hari, JSON.stringify(checks)]);
+      await pool.query(`update public.submissions set sql_answers = $2 where id = $1`, [out.subs.hari, JSON.stringify([{ label: 'Q1', query: 'select 1' }, { label: 'Q2', query: 'select region' }, { label: 'Q3', query: 'select 3' }])]);
+    }
+    // Gauri's off-topic draft, released by F1 with 0 marks (the off-topic result screen).
+    {
+      const ai = (await one(`select ai_result from public.evaluations where submission_id = $1`, [out.subs.gauri])).ai_result;
+      const criteria = ai.criteria.map((c: Record<string, unknown>) => ({ ...c, ai_marks: c.marks, marks: 0, edited: true, lost_because: 'The work does not answer this assignment.', faculty_note: '' }));
+      const final = { ...ai, source: 'ai_draft', criteria, total: 0, penalty_pct: 0, penalty_applied: 0, total_after_penalty: 0, note_to_student: '', feedback_edited: false };
+      await pool.query(
+        `update public.evaluations set final_result = $2, total_final = 0, reviewed_at = now() - interval '2 hours', reviewed_by = $3, released_at = now() - interval '1 hour',
+            released_by = $3, concerns_close_at = now() + interval '7 days', review_version = 1 where submission_id = $1`,
+        [out.subs.gauri, JSON.stringify(final), out.f1],
+      );
+      await pool.query(`update public.submissions set status = 'released' where id = $1`, [out.subs.gauri]);
+    }
     console.log(JSON.stringify(out));
   } else if (process.argv[2] === 'drop' && process.argv[3]) console.log(JSON.stringify(await drop(process.argv[3])));
   else throw new Error('Use: create <run> | drop <run>');

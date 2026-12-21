@@ -179,6 +179,10 @@ export interface StudentResult {
     evidence: ResultEvidence[]
     adjusted: boolean
     faculty_note: string | null
+    /** Round 12D #15: the rubric's own levels for this skill (empty on older results) */
+    levels?: { label: string; marks: number; description: string }[]
+    /** Round 12D #15: what the code counted for the skill that marks outputs ("3 of 5 answers matched") */
+    basis?: { matched: number; total: number; noun: string } | null
   }[]
   strengths: string[]
   improvements: string[]

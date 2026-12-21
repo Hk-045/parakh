@@ -1,5 +1,5 @@
 // Run: npm run test:lost -w client. Round 11 #1: "Where you lost marks" reconciles with the score, or hides.
-import { lostMarks, matchImprovements, specificStrengths, type LostCriterion } from './lostMarks'
+import { feedbackPoints, lostMarks, matchImprovements, specificStrengths, type LostCriterion } from './lostMarks'
 
 declare const process: { exit(code: number): never }
 let failures = 0
@@ -139,6 +139,13 @@ check('no improvement for a skill → none invented', !m.byCriterion.has('d'))
 // Strengths: max 3, generic ones dropped, text unchanged.
 const s = specificStrengths(['Good work.', 'Clean INNER JOINs between orders and customers in Q1–Q3.', 'Great job!', 'Correct GROUP BY on region in Q2.', 'Readable aliases on every column.', 'Sorted output by revenue as asked.'])
 check('strengths: generic dropped, max 3, unchanged', s.length === 3 && s[0] === 'Clean INNER JOINs between orders and customers in Q1–Q3.' && !s.some((x) => /good work|great job/i.test(x)), JSON.stringify(s))
+
+// Round 12D #12: nothing unique is dropped: short points stay, repeats and filler go, order kept.
+{
+  const all = feedbackPoints(['Good work.', 'Clean aliases.', 'Correct GROUP BY on region in Q2.', 'correct group by on region in Q2', 'Well done!', 'Sorted output by revenue as asked.', 'Readable aliases on every column.'])
+  check('feedback points: short ones kept, repeats and filler dropped, order kept', JSON.stringify(all) === JSON.stringify(['Clean aliases.', 'Correct GROUP BY on region in Q2.', 'Sorted output by revenue as asked.', 'Readable aliases on every column.']), JSON.stringify(all))
+  check('specificStrengths = the first 3 of the same list (the rest is "Show more")', JSON.stringify(specificStrengths(['Clean aliases.', 'A b c d.', 'E f g h.', 'I j k l.'])) === JSON.stringify(['Clean aliases.', 'A b c d.', 'E f g h.']))
+}
 
 console.log(failures ? `\n${failures} failed` : '\nAll passed')
 process.exit(failures ? 1 : 0)

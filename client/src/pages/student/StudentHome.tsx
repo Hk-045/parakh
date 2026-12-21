@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
 import { api } from "@/lib/api";
-import { cohortList } from "@/lib/greeting";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { calendarDays, formatIst } from "@/lib/deadline";
 import { TYPE_LABEL } from "@/lib/assignments";
 import {
@@ -62,9 +62,17 @@ export default function StudentHome() {
   );
   const now = Date.now() + offset;
 
-  const subtitle = [profile.name, cohortList(cohorts.map((c) => c.name))]
-    .filter(Boolean)
-    .join(" · ");
+  // Round 12D #10: one batch by name, the rest as "+N" (full names on click, focus or tap).
+  const subtitle = (
+    <span className="flex min-w-0 items-center gap-1">
+      {/* On a phone the name is in the persona menu already; "+N" is never cut off (a long batch name truncates). */}
+      <span className="shrink-0 max-sm:hidden">
+        {profile.name}
+        {cohorts.length > 0 && " ·"}
+      </span>
+      <BatchNames names={cohorts.map((c) => c.name)} />
+    </span>
+  );
   const header = <PageHeader title="My assignments" subtitle={subtitle} />;
 
   if (cohorts.length === 0) {
@@ -113,11 +121,12 @@ export default function StudentHome() {
     !a.closed &&
     Date.parse(a.deadline) >= now &&
     calendarDays(Date.parse(a.deadline), now) <= 7;
-  const dueCount = assignments.filter(isDue).length;
+  const dueCount = () => inBatch.filter(isDue).length;
   const isWaiting = (a: StudentListItem) =>
     !!a.latest && WAITING.includes(a.latest.status) && !a.result;
-  const rows = assignments
-    .filter((a) => cohort === "all" || a.cohorts.some((c) => c.id === cohort))
+  // Round 12D #10: the batch filter scopes the tiles and the list alike (an assignment shared by two batches counts once).
+  const inBatch = assignments.filter((a) => cohort === "all" || a.cohorts.some((c) => c.id === cohort));
+  const rows = inBatch
     .filter((a) =>
       show === "due" ? isDue(a) : show === "waiting" ? isWaiting(a) : true,
     );
@@ -143,12 +152,12 @@ export default function StudentHome() {
     .sort((x, y) =>
       y.latest!.submitted_at.localeCompare(x.latest!.submitted_at),
     )[0];
-  const scheduled = assignments
+  const scheduled = inBatch
     .filter((a) => isScheduled(a))
     .sort((x, y) => x.latest!.release_at!.localeCompare(y.latest!.release_at!))
-  // The stat cards count the same lists the sections show (all batches).
-  const withFacultyCount = assignments.filter((a) => !a.result && isWaiting(a) && !isScheduled(a)).length
-  const releasedCount = assignments.filter((a) => !!a.result).length
+  // The stat cards count the same lists the sections show (in the batch picked, or all batches).
+  const withFacultyCount = inBatch.filter((a) => !a.result && isWaiting(a) && !isScheduled(a)).length
+  const releasedCount = inBatch.filter((a) => !!a.result).length
   const myCohorts = cohorts.filter((c) =>
     assignments.some((a) => a.cohorts.some((x) => x.id === c.id)),
   );
@@ -164,31 +173,35 @@ export default function StudentHome() {
     <>
       {header}
       <div className="flex flex-col gap-6">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-          <StatCard
-            label="Due in next 7 days"
-            value={dueCount}
-            to="?show=due"
-          />
-          {/* Round 7: a reviewed result waiting for its release date is not "with faculty" any more. */}
-          <StatCard
-            label="With faculty"
-            value={withFacultyCount}
-            to="?show=waiting"
-          />
+        {/* Round 12D #10: at most four tiles; a scheduled result is one dated line under them. */}
+        <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+            <StatCard label="Due in next 7 days" value={dueCount()} to="?show=due" />
+            {/* Round 7: a reviewed result waiting for its release date is not "with faculty" any more. */}
+            <StatCard label="With faculty" value={withFacultyCount} to="?show=waiting" />
+            {releasedCount > 0 && (
+              <StatCard label="Results released" value={releasedCount} to="/student/results" action="See results" />
+            )}
+            {stats.average_pct !== null && (
+              <StatCard
+                label="Average score"
+                value={`${stats.average_pct}%`}
+                hint={cohort === "all" ? "Across released results" : "Across all batches"}
+                to="/student/results"
+              />
+            )}
+          </div>
           {scheduled.length > 0 && (
-            <StatCard
-              label="Results scheduled"
-              value={scheduled.length}
-              hint={`Opens ${formatIst(scheduled[0].latest!.release_at!)}`}
-              to="?show=waiting"
-            />
+            <p className="text-meta" data-testid="scheduled-line">
+              <Link to="?show=waiting" className="font-medium text-link hover:underline">
+                {scheduled.length} {scheduled.length === 1 ? "result" : "results"} scheduled
+              </Link>
+              {" · "}
+              {scheduled.length === 1 ? "opens" : "the first opens"} {formatIst(scheduled[0].latest!.release_at!)}
+            </p>
           )}
-          {releasedCount > 0 && (
-            <StatCard label="Results released" value={releasedCount} to="/student/results" action="See results" />
-          )}
-          {stats.average_pct !== null && (
-            <StatCard label="Average score" value={`${stats.average_pct}%`} hint="Across released results" to="/student/results" />
+          {cohort !== "all" && (
+            <p className="text-meta">Counts for {shortCohort(myCohorts.find((c) => c.id === cohort)?.name ?? "")}.</p>
           )}
         </div>
 
@@ -202,13 +215,19 @@ export default function StudentHome() {
             className="min-w-0 rounded-xl border bg-card"
             aria-labelledby="due-next"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
-              <h2 id="due-next" className="text-[15px] font-semibold">
+            <div
+              className={cn(
+                "flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-5",
+                // Round 12D #10: with no heading shown and no filter to offer, no empty bar.
+                show === "all" && myCohorts.length <= 1 && "sr-only",
+              )}
+            >
+              <h2 id="due-next" className={cn("text-[15px] font-semibold", show === "all" && "sr-only")}>
                 {show === "due"
                   ? "Due in next 7 days"
                   : show === "waiting"
                     ? "Waiting for review"
-                    : "My assignments"}
+                    : "All assignments"}
               </h2>
               <div
                 className="flex flex-wrap items-center gap-1.5"
@@ -284,6 +303,35 @@ export default function StudentHome() {
   );
 }
 
+/**
+ * Round 12D #10: "IOI Data Analytics +1"; the "+1" opens every batch's full name (click, keyboard focus + Enter, tap).
+ */
+function BatchNames({ names }: { names: string[] }) {
+  if (names.length === 0) return null;
+  if (names.length === 1) return <span className="min-w-0 truncate" title={names[0]}>{shortCohort(names[0])}</span>;
+  return (
+    <>
+      <span className="min-w-0 truncate" title={names[0]}>{shortCohort(names[0])}</span>
+      <Popover>
+        <PopoverTrigger
+          className="shrink-0 rounded-full bg-status-neutral-bg px-1.5 text-[12px] font-medium text-status-neutral-fg tabular-nums hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          aria-label={`Show all ${names.length} batches`}
+        >
+          +{names.length - 1}
+        </PopoverTrigger>
+        <PopoverContent className="w-auto max-w-sm">
+          <p className="mb-1 font-semibold">Your batches</p>
+          <ul className="flex flex-col gap-0.5">
+            {names.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        </PopoverContent>
+      </Popover>
+    </>
+  );
+}
+
 /** "IOI Data Analytics – Batch Jan 2026" -> "IOI Data Analytics" */
 const shortCohort = (name: string) => name.split(/\s+[–-]\s+/)[0];
 
@@ -343,7 +391,11 @@ function Row({ a, now }: { a: StudentListItem; now: number }) {
       {/* Round 6 §8: wraps on a phone (a long status such as "Reviewed · results open on …" ran 10px off screen). */}
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         {!a.latest && !a.closed && (
-          <StatusBadge label={due.text} tone={due.tone} />
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <StatusBadge label={due.text} tone={due.tone} />
+            {/* Round 12D #10: the exact deadline next to "Due in N days". */}
+            <span className="text-meta tabular-nums">{formatIst(a.deadline)}</span>
+          </span>
         )}
         {a.result ? (
           <span className="font-semibold tabular-nums">

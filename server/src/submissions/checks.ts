@@ -455,9 +455,28 @@ export function samplePairChecks(raw: SamplePair[], imageCount: number): { check
   return { checks: out, pairs };
 }
 
+/** Round 12D #17: Google Drive / OneDrive / Dropbox links pasted where a GitHub repository link belongs. */
+export function cloudHost(url: string): string | null {
+  let h = '';
+  try {
+    h = new URL(url.trim()).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (/(^|\.)(drive|docs)\.google\.com$/.test(h)) return 'Google Drive';
+  if (/(^|\.)onedrive\.live\.com$|(^|\.)1drv\.ms$|\.sharepoint\.com$/.test(h)) return 'OneDrive';
+  if (/(^|\.)dropbox\.com$/.test(h)) return 'Dropbox';
+  return null;
+}
+
 async function githubChecks(url: string, deployed: string): Promise<{ checks: QuickCheck[]; repo?: CheckOutcome['repo'] }> {
   const ref = parseRepoUrl(url);
-  if (!ref) return { checks: [{ level: 'error', text: 'Paste a GitHub repository link, like https://github.com/your-name/your-project.' }] };
+  if (!ref) {
+    // Round 12D #17: a file-sharing link is a common mix-up; say which one it is.
+    const host = cloudHost(url);
+    if (host) return { checks: [{ level: 'error', text: `This looks like a ${host} link — paste your GitHub repository link.` }] };
+    return { checks: [{ level: 'error', text: 'Paste a GitHub repository link, like https://github.com/your-name/your-project.' }] };
+  }
   const out: QuickCheck[] = [];
   if (deployed) {
     const problem = deployedUrlProblem(deployed);

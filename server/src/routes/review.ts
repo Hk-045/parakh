@@ -9,7 +9,7 @@ import { getVisibleCohortIds } from '../middleware/roles.js';
 import { notify } from '../lib/notify.js';
 import { env } from '../env.js';
 import { formatIst } from '../lib/time.js';
-import { cohortAverage, protectSource, studentResultView } from './student.js';
+import { cohortAverage, protectSource, rubricLevels, studentResultView } from './student.js';
 import { answerSecrets, facultyTextWarnings } from '../lib/answer-guard.js';
 import { isSampleCriterion, presentUncheckedSamples, samplesWereUnchecked } from '../engines/evaluate/samples.js';
 import { allChecks, presentEvidenceChecks } from '../lib/checkLabels.js';
@@ -778,6 +778,8 @@ reviewRouter.post('/faculty/review/:id/preview', async (req, res) => {
     replyHintText: null,
     open: false,
     protect,
+    // Round 12D #15: the same rubric levels as the student's page (preview == result).
+    rubric: await rubricLevels(s.assignment_id),
     samples: s.sample_outputs,
   });
   res.json({

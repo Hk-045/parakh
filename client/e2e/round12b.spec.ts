@@ -197,7 +197,7 @@ test('#4 preview as student is the student result page (lost marks, biggest gap,
   await page.getByRole('button', { name: 'Preview as student' }).click()
   const dlg = page.getByRole('dialog')
   const body = dlg.getByTestId('student-preview')
-  await expect(body.getByText('Where you lost marks')).toBeVisible({ timeout: 20_000 })
+  await expect(body.getByRole('heading', { name: 'Where you lost marks' })).toBeVisible({ timeout: 20_000 })
   // Same rule as the student page: "Biggest gap" marks the first lost skill only when more than one skill lost marks.
   const lostItems = await body.locator('li[id^="lost-"]').count()
   expect(lostItems).toBeGreaterThan(0)

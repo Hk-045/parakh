@@ -184,3 +184,93 @@ test('double submit sends one submission: one receipt', async ({ page }) => {
   expect(list.status).toBe(200)
   expect((list.json.submissions as unknown[]).length).toBe(1)
 })
+
+// ---------------- Phase 2 (student UI clarity)
+
+test('#10 home: title once, batches as "+1", at most 4 tiles, the batch filter scopes the tiles, exact IST deadline', async ({ page }) => {
+  await login(page, fx.emails.multi)
+  await page.goto('/student')
+  await expect(page.getByRole('heading', { name: 'My assignments' })).toHaveCount(1, { timeout: 30_000 })
+  // Compact batches; the full names one click away.
+  const more = page.getByRole('button', { name: 'Show all 2 batches' })
+  await expect(more).toHaveText('+1')
+  await more.click()
+  await expect(page.getByRole('dialog').or(page.locator('[data-slot="popover-content"]')).getByText(fx.batchB_name)).toBeVisible()
+  await page.keyboard.press('Escape')
+  // At most four tiles.
+  const tiles = page.locator('a.rounded-xl.border, div.rounded-xl.border').filter({ has: page.locator('span.text-\\[26px\\]') })
+  expect(await tiles.count()).toBeLessThanOrEqual(4)
+  // "Due in N days" with the exact IST time beside it.
+  const openRow = page.locator('li', { hasText: fx.open_title })
+  await expect(openRow.getByText(/^Due in \d+ days?$/)).toBeVisible()
+  await expect(openRow.getByText(/^\d{1,2} [A-Z][a-z]{2}, \d{2}:\d{2} IST$/)).toBeVisible()
+  // Filter to the DS batch: only the shared assignment; the tiles count that batch, and say so.
+  const tile = (label: string) => page.locator('a', { hasText: label }).first()
+  const num = async (label: string) => Number(await tile(label).locator('span.text-\\[26px\\]').innerText())
+  await page.getByRole('group', { name: 'Filter by batch' }).getByRole('button', { name: /DS batch/ }).click()
+  await expect(page.getByText(/^Counts for /)).toBeVisible()
+  await expect(page.locator('li', { hasText: fx.open_title })).toHaveCount(0)
+  expect(await num('Due in next 7 days')).toBe(0)
+  const facultyHeading = await page.locator('h3', { hasText: /^With faculty ·/ }).innerText()
+  expect(await num('With faculty')).toBe(Number(facultyHeading.match(/· (\d+)/)?.[1]))
+})
+
+test('#11 #13 #15 result header and skills: one "Released", the checks line, "View reason", rubric level', async ({ page }) => {
+  await login(page, fx.emails.hari)
+  await page.goto(`/student/submissions/${fx.subs.hari}`)
+  const score = page.getByRole('region', { name: 'Your score' })
+  await expect(score).toBeVisible({ timeout: 30_000 })
+  await expect(score.getByText('Released', { exact: true })).toHaveCount(0)
+  await expect(score.getByText(/Released \d/)).toHaveCount(1)
+  await expect(page.getByTestId('checks-summary')).toHaveText('3 queries run by code · 1 matched · 2 need attention')
+  // "See where you lost marks" next to the score goes to the section.
+  await page.getByTestId('see-lost').click()
+  await expect(page).toHaveURL(/#lost-marks$/)
+  // "View reason" (accessible name says which skill and how much) lands on that deduction, focused.
+  const first = fx.rubric[0] as { id: string; name: string; max_marks: number }
+  const link = page.getByRole('link', { name: new RegExp(`^View reason: ${first.name}, 1 mark lost$`) })
+  await expect(link).toHaveText('View reason')
+  await link.click()
+  await expect(page.locator(`#lost-${first.id}`)).toBeFocused()
+  await expect(page.getByText(/see why below/)).toHaveCount(0)
+  // Rubric level: the output skill says what the code counted; a level only when one equals the mark.
+  const skill = page.locator(`#skill-${first.id}`)
+  await expect(skill.getByTestId('level-line')).toContainText('1 of 3 answers matched.')
+  await expect(skill.getByTestId('level-line')).not.toContainText('This falls in')
+  const full = fx.rubric[1] as { id: string; name: string; max_marks: number }
+  await expect(page.locator(`#skill-${full.id}`).getByTestId('level-line')).toContainText(`This falls in the Full level, worth ${full.max_marks} of ${full.max_marks} marks.`)
+  await page.locator(`#skill-${full.id}`).getByText('How this was scored').click()
+  await expect(page.locator(`#skill-${full.id}`).getByText(/^Partial · 1 mark/)).toBeVisible()
+  // Feedback headings.
+  await expect(page.getByText(/Also improve next|^Improve next$/)).toHaveCount(0)
+})
+
+test('#14 an evidence chip opens its query tab, highlighted, with a way back; tabs are named Q1…', async ({ page }) => {
+  await login(page, fx.emails.hari)
+  await page.goto(`/student/submissions/${fx.subs.hari}`)
+  const tabs = page.getByRole('tablist', { name: 'Questions' })
+  await expect(tabs.getByRole('tab')).toHaveCount(3, { timeout: 30_000 })
+  await expect(tabs.getByRole('tab', { name: 'Q1', exact: true })).toHaveAttribute('aria-selected', 'true')
+  const first = fx.rubric[0] as { id: string; name: string }
+  const lost = page.locator(`#lost-${first.id}`)
+  await lost.getByText('View evidence').click()
+  await lost.getByRole('button', { name: 'Go to Q2' }).click()
+  await expect(tabs.getByRole('tab', { name: 'Q2', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('#sql-results')).toBeFocused()
+  await expect(page.getByRole('tabpanel')).toContainText('Q2:')
+  await page.getByRole('button', { name: `← Back to ${first.name}` }).click()
+  await expect(lost).toBeFocused()
+})
+
+test('#16 review request: the form names the skill and the mark; an open request has no second form', async ({ page }) => {
+  await login(page, fx.emails.multi)
+  await page.goto(`/student/submissions/${fx.subs.multi}`)
+  const c = fx.concern_criterion as { id: string; name: string; marks: number; max: number }
+  const lost = page.locator(`#lost-${c.id}`)
+  await expect(lost.getByTestId('concern-status')).toHaveText(/^Sent to faculty · \d{1,2} [A-Z][a-z]{2}/, { timeout: 30_000 })
+  await expect(lost.getByRole('button', { name: /Ask for (a )?review/ })).toHaveCount(0)
+  // Another skill: the form shows which mark and until when.
+  const other = fx.rubric[1] as { id: string; max_marks: number }
+  await page.locator(`#skill-${other.id}`).getByRole('button', { name: 'Ask for review' }).click()
+  await expect(page.getByTestId('concern-mark')).toHaveText(new RegExp(`^Your mark: ${other.max_marks} / ${other.max_marks} · Requests close on \\d{1,2} [A-Z][a-z]{2}`))
+})

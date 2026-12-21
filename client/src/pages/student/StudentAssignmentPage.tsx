@@ -24,6 +24,8 @@ import { studentStatus } from '@/lib/studentStatus'
 const shortCohort = (name: string) => name.split(/\s+[–-]\s+/)[0]
 
 /** Student: one assignment and its submit form (design/Submit). /student/assignments/:id */
+const CLOUD_LINK = /^\s*https?:\/\/([a-z0-9-]+\.)*(drive\.google\.com|docs\.google\.com|onedrive\.live\.com|1drv\.ms|sharepoint\.com|dropbox\.com)\//i
+
 export default function StudentAssignmentPage() {
   const { id } = useParams()
   const q = useQuery({
@@ -207,8 +209,9 @@ function TaskCard({ a }: { a: StudentAssignment }) {
             </button>
           )}
           {a.dataset && (
-            <button type="button" onClick={dataset} className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary hover:underline">
-              <Download className="size-3.5" /> Download dataset ({a.dataset})
+            // Round 12D #20: a long file name wraps on a phone instead of pushing the page sideways.
+            <button type="button" onClick={dataset} className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 text-left text-[13px] font-semibold text-primary [overflow-wrap:anywhere] hover:underline">
+              <Download className="size-3.5 shrink-0" /> Download dataset ({a.dataset})
               {a.dataset_info && (
                 <span className="font-normal text-muted-foreground tabular-nums">
                   · {a.dataset_info.rows} rows{a.dataset_info.dates ? ` · ${a.dataset_info.dates}` : ''}
@@ -374,8 +377,9 @@ function SubmitPanel({
 
   // Audit P1-10: checks always describe the current inputs. Every change re-runs them (debounced), so a warning
   // such as "add your key insights" or "add 3 samples" goes away as soon as it is fixed.
+  // Round 12D #17: a Google Drive / OneDrive / Dropbox link is checked too, so the student is told what to paste instead.
   const hasInputNow =
-    type === 'sql' ? sqlAnswers.some((x) => x.trim()) : type === 'github' ? /github\.com\/[^/\s]+\/[^/\s]+/i.test(githubUrl) : type === 'code' ? files.length > 0 || !!pasted.trim() : files.length > 0
+    type === 'sql' ? sqlAnswers.some((x) => x.trim()) : type === 'github' ? /github\.com\/[^/\s]+\/[^/\s]+/i.test(githubUrl) || CLOUD_LINK.test(githubUrl) : type === 'code' ? files.length > 0 || !!pasted.trim() : files.length > 0
   useEffect(() => {
     if (!hasInputNow) {
       checkSeq.current++
@@ -453,6 +457,7 @@ function SubmitPanel({
   const hasInput =
     type === 'sql' ? sqlAnswers.some((s) => s.trim()) : type === 'github' ? !!githubUrl.trim() : type === 'code' ? files.length > 0 || !!pasted.trim() : files.length > 0
   const shown = tooBig.length ? sizeChecks : checks
+  const problemCount = (shown ?? []).filter((c) => c.level === 'error').length
   const blocked = shown?.some((c) => c.level === 'error') ?? false
 
   return (
@@ -605,11 +610,18 @@ function SubmitPanel({
             cancelFirst
             onConfirm={send}
           />
-          <div className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-3 border-t bg-card px-1 pt-3 pb-2">
-            {(shown || checking) && (
-              <div className="max-h-[38vh] overflow-y-auto">
-                <QuickChecks checks={shown} checking={checking && !submitting} />
-              </div>
+          {/* Round 12D #17: the checks are part of the page (no box with its own scroll), and the bar below holds only
+              the button, sticky on screens tall enough for it, so on a short laptop nothing is covered. */}
+          {(shown || checking) && (
+            <div id="quick-checks">
+              <QuickChecks checks={shown} checking={checking && !submitting} />
+            </div>
+          )}
+          <div className="z-10 -mx-1 flex flex-col gap-2 border-t bg-card px-1 pt-3 pb-2 [@media(min-height:700px)]:sticky [@media(min-height:700px)]:bottom-0">
+            {problemCount > 0 && (
+              <a href="#quick-checks" className="text-[13px] font-medium text-status-error-fg hover:underline">
+                {problemCount} {problemCount === 1 ? 'item' : 'items'} to fix in the checks above
+              </a>
             )}
             {/* Round 2 P2: no submit while the quick checks are still running; if they fail or time out, a warning shows and submit opens. */}
             <Button type="button" size="lg" className="h-11 w-full text-[15px] font-semibold" onClick={submit} disabled={!hasInput || blocked || submitting || checking}>

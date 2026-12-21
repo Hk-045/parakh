@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { humanize } from '@/lib/plural'
 import { cn } from '@/lib/utils'
 
 /** The only place status colors live (CLAUDE.md §17). Always color + text label. */
@@ -73,7 +74,8 @@ interface Props {
 }
 
 export default function StatusBadge({ status = 'neutral', label, tone, className, title }: Props) {
-  const def = STATUS[status] ?? { label: status, tone: 'neutral' as Tone }
+  // Round 12D #19: an unknown key is shown as words, never as the raw enum.
+  const def = STATUS[status] ?? { label: humanize(status), tone: 'neutral' as Tone }
   return (
     <span
       title={title}

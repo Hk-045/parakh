@@ -254,7 +254,7 @@ test('#10 #13 assignments list: one action per row, release goes through the con
   await expect(row.getByRole('cell').nth(4)).not.toContainText('Closed')
   await release.click()
   const dlg = page.getByRole('dialog')
-  await expect(dlg.getByTestId('bulk-summary')).toHaveText('Release 3 results · Needs individual review: 4 (1 off-topic, 1 needs manual review, 2 medium confidence)')
+  await expect(dlg.getByTestId('bulk-summary')).toHaveText('Release 3 results · Needs individual review: 4 (1 Medium confidence, 1 Needs manual review, 1 Off-topic · needs manual review, 1 Partial match)')
   await dlg.getByRole('button', { name: 'Cancel' }).click()
   await expect(page).toHaveURL(/\/faculty\/assignments$/) // the row click did not fire
   await expect(row.getByRole('button', { name: 'Release 3 results' })).toBeVisible() // nothing released
@@ -313,7 +313,7 @@ test('#6 #8 bulk release: one list, counts from the server, honest wording, one 
   await expect(open).toBeVisible({ timeout: 20_000 })
   await open.click()
   const summary = page.getByTestId('bulk-summary')
-  await expect(summary).toHaveText('Release 3 results · Needs individual review: 4 (1 off-topic, 1 needs manual review, 2 medium confidence)')
+  await expect(summary).toHaveText('Release 3 results · Needs individual review: 4 (1 Medium confidence, 1 Needs manual review, 1 Off-topic · needs manual review, 1 Partial match)')
   const dlg = page.getByRole('dialog')
   await expect(dlg).toContainText('Edit marks, then Re-release')
   await expect(dlg).not.toContainText('only through a student concern')

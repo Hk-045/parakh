@@ -8,7 +8,7 @@ import PageHeader from '@/components/PageHeader'
 import EmptyState from '@/components/EmptyState'
 import DataTable, { type Column } from '@/components/DataTable'
 import { PageSkeleton } from '@/components/LoadingSkeleton'
-import { LINK, SummaryLine, Tile, Tiles } from '@/components/ReportBits'
+import { LINK, OverdueChip, SummaryLine, Tile, Tiles } from '@/components/ReportBits'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ofText, rateText } from '@/lib/rate'
@@ -65,7 +65,10 @@ function Body({ d }: { d: Data }) {
       sortValue: (r) => r.title,
       cell: (r) => (
         <span className="flex min-w-[200px] flex-col">
-          <span className="font-medium">{r.title}</span>
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{r.title}</span>
+            <OverdueChip days={r.overdue_days} />
+          </span>
           <span className="text-meta">{r.batches.join(', ')}</span>
         </span>
       ),

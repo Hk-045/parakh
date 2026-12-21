@@ -894,20 +894,33 @@ export function queueBucket(r: BulkRow): 'ready' | 'closer_look' | null {
 async function bulkPlan(req: Request, assignmentId: string, mode: BulkMode) {
   const { a, cohortIds } = await assignmentForReview(req, assignmentId);
   const { rows } = await pool.query(
-    `select s.id, s.status, e.confidence, e.flags, (e.ai_result is not null) as has_ai, (e.release_at is not null) as scheduled
+    `select s.id, s.status, e.confidence, e.flags, (e.ai_result is not null) as has_ai, (e.release_at is not null) as scheduled,
+            exists (select 1 from jsonb_array_elements(coalesce(b.checks->'safety'->'injection', '[]'::jsonb))) as injection
        from public.submissions s
        left join public.evaluations e on e.submission_id = s.id
+       left join public.evidence_bundles b on b.submission_id = s.id
       where s.assignment_id = $1 and s.is_latest and s.cohort_id = any($2)`,
     [a.id, cohortIds],
   );
   const ids: string[] = [];
   const skipped: Record<SkipReason, number> = { off_topic: 0, flagged: 0, low: 0, medium: 0, not_reviewed: 0, manual: 0, not_ready: 0 };
+  // Round 12C: the rows that need a person (the queue's "Needs a closer look" bucket), with exactly the fields the
+  // queue's badge reads, so the confirm dialog names them with the queue's own labels (client: queueReason.ts).
+  const behind: { status: string; confidence: string | null; flags: { type: string; detail: string }[]; injection: boolean }[] = [];
   for (const r of rows) {
     const d = bulkDecision(r, mode);
     if (d === 'ok') ids.push(r.id);
     else if (d) skipped[d]++;
+    if (mode === 'ready' && queueBucket({ ...r }) === 'closer_look') {
+      behind.push({
+        status: r.status,
+        confidence: r.confidence,
+        flags: ((r.flags ?? []) as { type: string; detail: string }[]).slice(0, 3).map((f) => ({ type: f.type, detail: String(f.detail).slice(0, 200) })),
+        injection: !!r.injection,
+      });
+    }
   }
-  return { a, ids, skipped };
+  return { a, ids, skipped, behind };
 }
 
 const modeInput = z.enum(['high_confidence', 'reviewed', 'ready']);
@@ -915,10 +928,10 @@ const modeInput = z.enum(['high_confidence', 'reviewed', 'ready']);
 reviewRouter.get('/faculty/review/assignments/:id/release', async (req, res) => {
   const mode = modeInput.safeParse(req.query.mode);
   if (!mode.success) throw new HttpError(400, 'Choose what to release.');
-  const { a, ids, skipped } = await bulkPlan(req, String(req.params.id), mode.data);
+  const { a, ids, skipped, behind } = await bulkPlan(req, String(req.params.id), mode.data);
   // Round 12B #9: released now, before the deadline, these students lose their chance to resubmit.
   const beforeDeadline = !!a.deadline && Date.now() < new Date(a.deadline).getTime();
-  res.json({ mode: mode.data, count: ids.length, ids, skipped, closes_resubmission: beforeDeadline ? ids.length : 0 });
+  res.json({ mode: mode.data, count: ids.length, ids, skipped, behind, closes_resubmission: beforeDeadline ? ids.length : 0 });
 });
 
 const bulkInput = z.object({ mode: modeInput, ids: z.array(z.string().uuid()).max(2000), when: whenInput });

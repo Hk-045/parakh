@@ -43,9 +43,13 @@ const columns: Column<HistoryRow>[] = [
     key: 'status',
     header: 'Status',
     cell: (h) => (
-      <span className="flex flex-wrap gap-1">
-        <HistoryChip h={h} />
-        {h.late && <StatusBadge status="late" />}
+      <span className="flex flex-col gap-1">
+        <span className="flex flex-wrap gap-1">
+          <HistoryChip h={h} />
+          {h.late && <StatusBadge status="late" />}
+        </span>
+        {/* Round 12C: the stored reason, not a generic line. */}
+        {h.failed_reason && <span className="text-meta max-w-[260px]">{h.failed_reason}</span>}
       </span>
     ),
   },

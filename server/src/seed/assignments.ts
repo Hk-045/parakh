@@ -24,6 +24,8 @@ export interface AssignmentSpec {
   latePolicy?: 'allow' | 'hard';
   latePenaltyPctPerDay?: number;
   concernWindowDays?: number;
+  /** Round 12C: answer key & marking guide (grader notes) for this seeded assignment; the template's own by default */
+  graderNotes?: string;
 }
 
 /** 23:59 IST on the day `days` from `from` (negative = in the past). */
@@ -49,7 +51,7 @@ export async function insertTemplateAssignment(db: Db, spec: AssignmentSpec): Pr
      returning id`,
     [
       spec.createdBy, spec.title ?? t.title, t.problem_statement, t.domain, t.submission_type,
-      { ...t, title: spec.title ?? t.title, origin: { source: 'template', template_id: spec.template } }, t.total_marks,
+      { ...t, title: spec.title ?? t.title, grader_notes: spec.graderNotes ?? t.grader_notes, origin: { source: 'template', template_id: spec.template } }, t.total_marks,
       spec.deadline.toISOString(), spec.latePolicy ?? 'allow', spec.latePenaltyPctPerDay ?? 10, spec.concernWindowDays ?? 7,
       sql ? t.sql_schema : null, sql ? t.sql_seed : null,
       {
@@ -59,7 +61,7 @@ export async function insertTemplateAssignment(db: Db, spec: AssignmentSpec): Pr
         ...(t.submission_type === 'excel' || t.submission_type === 'dashboard' ? { value_checks: t.value_checks ?? [] } : {}),
       },
       spec.publishedAt.toISOString(),
-      t.grader_notes ?? '',
+      spec.graderNotes ?? t.grader_notes ?? '',
     ],
   );
   const id = rows[0].id;

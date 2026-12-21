@@ -241,5 +241,50 @@ check('status: failed evaluation is counted on its own, and not when scheduled',
   check('multi-batch: low results link to the batch they were in', R.issueBatch(lowIn, NOW).cohort_id === 'fsd');
 }
 
+// ---- Round 12C: results overdue, review requests waiting, "waiting more than 5 days" ----
+{
+  // a1 'Sales SQL' closed 10 days ago (pair default). One AI draft waits, one released.
+  const base = [submitted({ student_id: 'o1' }), released(8, { student_id: 'o2' })];
+  const o = M.overdueResults(base, NOW);
+  check('overdue: closed 10 days ago, 1 result neither released nor scheduled → one item', o.length === 1 && o[0].pending === 1 && Math.round(o[0].days) === 10, JSON.stringify(o));
+  check('overdue: every result released → none', M.overdueResults([released(8, { student_id: 'o3' })], NOW).length === 0);
+  check('overdue: the rest scheduled → not overdue', M.overdueResults([submitted({ student_id: 'o4', release_at: ago(-1) }), released(8, { student_id: 'o5' })], NOW).length === 0);
+  check('overdue: reviewed but held (not released) → overdue', M.overdueResults([submitted({ student_id: 'o6', status: 'reviewed' })], NOW).length === 1);
+  check('overdue: failed evaluation still waiting → overdue', M.overdueResults([submitted({ student_id: 'o7', status: 'needs_manual_review' })], NOW).length === 1);
+  check('overdue: deadline 4.9 days ago → not yet; 5 days → overdue',
+    M.overdueResults([submitted({ student_id: 'o8', deadline: ago(4.9) })], NOW).length === 0 && M.overdueResults([submitted({ student_id: 'o9', deadline: ago(5) })], NOW).length === 1);
+  check('overdue: open assignment → never', M.overdueResults([submitted({ student_id: 'o10', deadline: ago(-2) })], NOW).length === 0);
+  check('overdue: nothing submitted → nothing to release, not overdue', M.overdueResults([pair({ student_id: 'o11' })], NOW).length === 0);
+  const two = M.overdueResults([submitted({ student_id: 'p1', assignment_id: 'a2', title: 'Churn', deadline: ago(7) }), submitted({ student_id: 'p2', deadline: ago(6) }), submitted({ student_id: 'p3', deadline: ago(6) })], NOW);
+  check('overdue: one item per assignment, oldest first', two.length === 2 && two[0].title === 'Churn' && two[1].pending === 2, JSON.stringify(two.map((x) => [x.title, x.pending])));
+  check('overdue text: many → "2 assignments with overdue results · oldest 7 days"', M.overdueText(two) === '2 assignments with overdue results · oldest 7 days', String(M.overdueText(two)));
+  check("overdue text: one names it → \"Results overdue for 'Churn' · 7 days past the deadline\"", M.overdueText(two.slice(0, 1)) === "Results overdue for 'Churn' · 7 days past the deadline", String(M.overdueText(two.slice(0, 1))));
+  check('overdue detail (faculty report): which assignments and days',
+    M.overdueDetail(two) === "Results overdue: 'Churn' (closed 7 days ago, 1 pending), 'Sales SQL' (closed 6 days ago, 2 pending).", String(M.overdueDetail(two)));
+  check('overdue detail: one assignment', M.overdueDetail(two.slice(1)) === "Results overdue: 'Sales SQL' closed 6 days ago, 2 results not released or scheduled.", String(M.overdueDetail(two.slice(1))));
+
+  const req = (d: number, status = 'open') => ({ created_at: ago(d), status });
+  check('requests: open 3 days → waiting; 2.9 days → not yet', M.requestsWaiting([req(3)], NOW)?.count === 1 && M.requestsWaiting([req(2.9)], NOW) === null);
+  check('requests: resolved ones never count; in review counts', M.requestsWaiting([req(9, 'resolved'), req(4, 'in_review')], NOW)?.count === 1);
+  const r3 = M.requestsWaiting([req(3.2), req(6), req(4), req(1)], NOW);
+  check('requests: 3 of 4 waited 3+ days, oldest 6', r3?.count === 3 && Math.round(r3.oldest_days) === 6, JSON.stringify(r3));
+  check('requests text', M.requestsText(r3) === '3 student review requests waiting · oldest 6 days' && M.requestsText({ count: 1, oldest_days: 4.2 }) === '1 student review request waiting · 4 days', String(M.requestsText(r3)));
+
+  const calm = { waiting: 2, oldest_waiting_days: 1, assignments: 3 };
+  check('faculty: overdue results alone → needs attention', M.facultyHealth(calm, { overdue: two.slice(0, 1) }).status === 'needs_attention');
+  check('faculty: review requests alone → needs attention', M.facultyHealth(calm, { requests: r3 }).status === 'needs_attention');
+  check('faculty: neither → on track (as before)', M.facultyHealth(calm, { overdue: [], requests: null }).status === 'on_track' && M.facultyHealth(calm).status === 'on_track');
+  const all3 = M.facultyHealth({ waiting: 3, oldest_waiting_days: 6.6, assignments: 3 }, { overdue: two, requests: r3 });
+  check('faculty: all three rules, one reason each, reviews first',
+    all3.reasons.length === 3 && all3.reasons[0] === 'oldest review waiting 7 days' && all3.reasons[1] === '2 assignments with overdue results · oldest 7 days' && all3.reasons[2] === '3 student review requests waiting · oldest 6 days', all3.reasons.join(' | '));
+  check('faculty rule text names the two new rules', /released nor scheduled/.test(M.RULE_TEXT.faculty) && /review request has waited 3\+ days/.test(M.RULE_TEXT.faculty), M.RULE_TEXT.faculty);
+  const line = M.facultyLine(M.facultyHealth(calm, { overdue: two.slice(0, 1), requests: { count: 1, oldest_days: 4 } }), { ...calm, result_days: 2 }, 2, { overdue: two.slice(0, 1), requests: { count: 1, oldest_days: 4 } });
+  check('faculty line: says which assignment, how many days, and the request',
+    line.tone === 'warning' && line.text === "Results overdue: 'Churn' closed 7 days ago, 1 result not released or scheduled. A student review request has waited 3+ days (oldest 4 days).", line.text);
+
+  const w = M.summarize([submitted({ student_id: 'w1', ready_at: ago(12) }), submitted({ student_id: 'w2', deadline: ago(2), ready_at: ago(3) }), submitted({ student_id: 'w3', ready_at: ago(12), release_at: ago(-1) })], NOW);
+  check('tile: waiting more than 5 days counts waiting reviews only (scheduled left out)', w.waiting === 2 && w.waiting_over === 1, JSON.stringify({ waiting: w.waiting, over: w.waiting_over }));
+}
+
 console.log(failures ? `\n${failures} check(s) failed.` : '\nAll report helper checks passed.');
 process.exitCode = failures ? 1 : 0;

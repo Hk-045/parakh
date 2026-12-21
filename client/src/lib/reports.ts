@@ -12,12 +12,15 @@ export interface Person {
 }
 
 export interface AdminOverview {
-  tiles: { batches: number; students: number; assignments: number; open_assignments: number; waiting: number }
-  failed: number
-  attention: { kind: 'batch' | 'faculty'; id: string; title: string; reason: string; to: string }[]
+  /** waiting_over: waiting reviews older than 5 days (Round 12C) */
+  tiles: { batches: number; students: number; assignments: number; open_assignments: number; waiting: number; waiting_over: number }
+  /** Round 12C: one item per batch, and per faculty member one per problem (reviews waiting, results overdue, review requests) */
+  attention: { kind: AttentionKind; id: string; title: string; reason: string; to: string }[]
   attention_more: number
   students_needing_help: { count: number; rule: string; items: { id: string; name: string; batch_id: string; batch: string; reasons: string[] }[] }
 }
+
+export type AttentionKind = 'batch' | 'faculty' | 'results_overdue' | 'review_requests'
 
 export interface FailedItem {
   submission_id: string
@@ -29,6 +32,8 @@ export interface FailedItem {
   batch_id: string
   faculty: Person | null
   submitted_at: string | null
+  /** Why it failed, as stored when the pipeline gave up */
+  reason: string | null
 }
 
 export interface BatchRow {
@@ -67,7 +72,9 @@ export interface BatchReport {
     submitted: number
     average: number | null
     waiting: number
-    students: { id: string; name: string; state: StudentState; failed: boolean; late: boolean; submitted_at: string | null; score: number | null }[]
+    /** Round 12C: days past the deadline when results are overdue, else null */
+    overdue_days: number | null
+    students: { id: string; name: string; state: StudentState; failed: boolean; failed_reason: string | null; late: boolean; submitted_at: string | null; score: number | null }[]
   }[]
   weak_skills: { category: string; label: string; average: number; students_low: number; criteria: number }[]
   students: { id: string; name: string; active: boolean; needs_help: boolean; reasons: string[]; eligible: number; submitted: number; average: number | null; last_submitted_at: string | null }[]
@@ -96,7 +103,7 @@ export interface FacultyReport {
   rule: string
   tiles: { assignments: number; open_assignments: number; submission_rate: number | null; expected: number; submitted: number; result_days: number | null; released: number; waiting: number; oldest_waiting_days: number | null }
   batches: { id: string; name: string; domain: string; students: number; assignments: number; submission_rate: number | null; average: number | null }[]
-  assignments: { id: string; title: string; deadline: string | null; closed: boolean; batches: string[]; batch_ids: string[]; eligible: number; submitted: number; reviewed: number; released: number; waiting: number }[]
+  assignments: { id: string; title: string; deadline: string | null; closed: boolean; batches: string[]; batch_ids: string[]; eligible: number; submitted: number; reviewed: number; released: number; waiting: number; overdue_days: number | null }[]
   habits: {
     changed_ai_pct: number | null
     changed_ai: number

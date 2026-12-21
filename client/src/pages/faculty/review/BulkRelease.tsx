@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { formatIst } from '@/lib/deadline'
 import { AFTER_RELEASE, releaseMeans } from '@/lib/releasePolicy'
 import ConfirmDialog from '@/components/ConfirmDialog'
+import { reasonBreakdown, type ReasonRow } from './queueReason'
 import { Button } from '@/components/ui/button'
 
 /** The server's bulk-release plan (mode "ready" = exactly the "Ready to release" queue bucket). */
@@ -16,9 +17,11 @@ export interface BulkPreview {
   skipped: Record<'off_topic' | 'flagged' | 'low' | 'medium' | 'not_reviewed' | 'manual' | 'not_ready', number>
   /** Round 12B #9: students who can no longer resubmit once these go out (released before the deadline) */
   closes_resubmission?: number
+  /** Round 12C: the rows that need a closer look (the queue's bucket), labelled with the queue's own reasons */
+  behind?: ReasonRow[]
 }
 
-/** Why the rest stay behind: one reason per submission, so nothing is counted twice. */
+/** Why the rest stay behind: one reason per submission, so nothing is counted twice (fallback for an older server). */
 const NEEDS_YOU: [keyof BulkPreview['skipped'], (n: number) => string][] = [
   ['off_topic', (n) => `${n} off-topic`],
   ['flagged', (n) => `${n} flagged`],
@@ -29,6 +32,8 @@ const NEEDS_YOU: [keyof BulkPreview['skipped'], (n: number) => string][] = [
 ]
 
 export function needsYouText(p: BulkPreview): { count: number; text: string } {
+  // Round 12C: the queue's labels ("Partial match (2)"), from the same helper as the queue's badge.
+  if (p.behind) return reasonBreakdown(p.behind)
   const parts = NEEDS_YOU.filter(([k]) => p.skipped[k] > 0)
   return { count: parts.reduce((n, [k]) => n + p.skipped[k], 0), text: parts.map(([k, f]) => f(p.skipped[k])).join(', ') }
 }

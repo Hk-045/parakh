@@ -139,7 +139,7 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
     const deadline = dayAt2359Ist(plan.dueInDays, now);
     const a = await insertTemplateAssignment(db, {
       template: plan.template, title: plan.title, createdBy: faculty, cohortIds: plan.cohorts.map((k) => ctx.cohortIds[k]),
-      publishedAt: published, deadline,
+      publishedAt: published, deadline, graderNotes: plan.graderNotes,
     });
     const title = plan.title ?? findTemplate(plan.template)!.draft.title;
     const rand = rng(hash(plan.key));
@@ -175,6 +175,20 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
       }
     }
 
+    // Round 12C: a plan with a sequence hands one recorded answer to each submitter without a story answer,
+    // strongest student first (best answer first), so the batch is a mix and never one answer under many names.
+    const LEVEL_RANK: Record<Level, number> = { strong: 0, mid: 1, weak: 2 };
+    const fromSequence = new Map<string, NonNullable<AssignmentPlan['sequence']>[number]>();
+    if (plan.sequence) {
+      const takers = roster
+        .filter(({ s }) => !answers.has(s.name))
+        .map(({ s }, i) => ({ name: s.name, i }))
+        .sort((x, y) => LEVEL_RANK[level.get(x.name)!] - LEVEL_RANK[level.get(y.name)!] || x.i - y.i);
+      takers.forEach((t, i) => plan.sequence![i] && fromSequence.set(t.name, plan.sequence![i]));
+    }
+    // (answer, total) pairs already given in this assignment: a reviewed copy never lands on a total another student has.
+    const seenTotals = new Set<string>();
+
     for (const { s, cohort } of roster) {
       const studentId = idOf(s.email);
       let answer = answers.get(s.name);
@@ -194,6 +208,8 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
           ? !STORIES[s.name]?.answers?.[plan.key] && lvl !== 'weak' && hashUnit(`${plan.key}:${s.name}`) < 0.75
           : null;
       const releasedList = preRelease ? plan.releasedVariants?.[lvl] : undefined;
+      const seq = fromSequence.get(s.name);
+      if (!answer && seq) answer = seq.variant;
       if (!answer) {
         const list = releasedList ?? plan.variants[lvl];
         const k = `${plan.key}:${cohort}:${lvl}${releasedList ? ':released' : ''}`; // per cohort, so each cohort gets the mix
@@ -229,13 +245,16 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
       // In "reviewing": the clean drafts of strong students, and about 3 in 4 of the others after a faculty review.
       const randomRelease = !story?.answers?.[plan.key] && lvl !== 'weak' && rand() < 0.75;
       const reviewedRelease = preRelease ?? randomRelease;
-      const isReleased =
-        !!ai &&
-        !story?.hold?.includes(plan.key) &&
-        (plan.phase === 'released' ||
-          (plan.phase === 'reviewing' && (((lvl === 'strong' || story?.positive === true) && clean) || reviewedRelease)));
+      const isReleased = seq
+        ? !!ai && seq.as === 'released'
+        : !!ai &&
+          !story?.hold?.includes(plan.key) &&
+          (plan.phase === 'released' ||
+            (plan.phase === 'reviewing' && (((lvl === 'strong' || story?.positive === true) && clean) || reviewedRelease)));
+      // Round 12C: reviewed by the faculty (marks saved, with notes) but not released yet.
+      const reviewedOnly = !!ai && seq?.as === 'reviewed';
       const releasedAt = isReleased ? releaseTime(plan, now, submittedAt, rand) : null;
-      const status = isReleased ? 'released' : sub.status;
+      const status = isReleased ? 'released' : reviewedOnly ? 'reviewed' : sub.status;
       if (isReleased) released++;
       else waiting++;
 
@@ -267,29 +286,43 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
         r.total_after_penalty = round2(r.total - (r.penalty_applied as number));
         const evalAt = new Date(submittedAt.getTime() + ai.offset_ms);
         let reviewedAt: Date | null = null;
-        if (isReleased) {
+        if (isReleased || reviewedOnly) {
           // Faculty review: about 15% of criteria changed by 0.5-1 mark, each with a note (written to overrides).
+          // Round 12C: a sequence entry is always reviewed (at least one change) and never lands on a total another
+          // student already has for the same answer; the draw repeats (same seeded sequence) until it does not.
           const reviewedBy = faculty;
-          let edits = 0;
-          const criteria = r.criteria.map((c) => {
-            let marks = c.marks;
-            let note = '';
-            // Only where the AI already took marks off (so the note never contradicts a full-marks reason), at most 2 per result.
-            if (!story?.positive && c.marks < c.max_marks && edits < 2 && rand() < 0.4) {
-              const step = c.max_marks - c.marks >= 1 && rand() < 0.4 ? 1 : 0.5;
-              const up = c.marks < step || rand() < 0.5;
-              const next = up ? c.marks + step : c.marks - step;
-              if (next >= 0 && next <= c.max_marks) {
-                marks = next;
-                // The note names the amount actually changed (audit P1-18: never "half a mark" on a 3 → 4 change).
-                note = pick(up ? NOTES_UP : NOTES_DOWN, rand).replace('{amount}', step === 0.5 ? 'half a mark' : 'a mark');
-                edits++;
+          const edit = () => {
+            let edits = 0;
+            const criteria = r.criteria.map((c) => {
+              let marks = c.marks;
+              let note = '';
+              // Only where the AI already took marks off (so the note never contradicts a full-marks reason), at most 2 per result.
+              if (!story?.positive && c.marks < c.max_marks && edits < 2 && rand() < 0.4) {
+                const step = c.max_marks - c.marks >= 1 && rand() < 0.4 ? 1 : 0.5;
+                const up = c.marks < step || rand() < 0.5;
+                const next = up ? c.marks + step : c.marks - step;
+                if (next >= 0 && next <= c.max_marks) {
+                  marks = next;
+                  // The note names the amount actually changed (audit P1-18: never "half a mark" on a 3 → 4 change).
+                  note = pick(up ? NOTES_UP : NOTES_DOWN, rand).replace('{amount}', step === 0.5 ? 'half a mark' : 'a mark');
+                  edits++;
+                }
               }
-            }
-            return { criterion_id: c.criterion_id, name: c.name, marks, max_marks: c.max_marks, ai_marks: c.marks, edited: marks !== c.marks, reason: c.reason, evidence: c.evidence, faculty_note: note };
-          });
-          reviewedAt = edits || !clean ? new Date(releasedAt!.getTime() - (1 + rand() * 20) * 3_600_000) : null;
-          if (reviewedAt && reviewedAt < evalAt) reviewedAt = new Date(evalAt.getTime() + 3_600_000);
+              return { criterion_id: c.criterion_id, name: c.name, marks, max_marks: c.max_marks, ai_marks: c.marks, edited: marks !== c.marks, reason: c.reason, evidence: c.evidence, faculty_note: note };
+            });
+            return { criteria, edits, total: round2(criteria.reduce((t, c) => t + c.marks, 0)) };
+          };
+          let review = edit();
+          for (let tries = 0; seq && tries < 40 && (review.edits === 0 || review.total === r.total || seenTotals.has(`${answer}|${review.total}`)); tries++) review = edit();
+          const { criteria, edits } = review;
+          seenTotals.add(`${answer}|${review.total}`);
+          if (reviewedOnly) {
+            // Saved a day or few ago, after the draft was ready (the queue shows "Reviewed · ready to release").
+            reviewedAt = new Date(Math.max(evalAt.getTime() + 3_600_000, now.getTime() - (1 + rand() * 3) * DAY));
+          } else {
+            reviewedAt = edits || !clean ? new Date(releasedAt!.getTime() - (1 + rand() * 20) * 3_600_000) : null;
+            if (reviewedAt && reviewedAt < evalAt) reviewedAt = new Date(evalAt.getTime() + 3_600_000);
+          }
           final = finalize({
             source: 'ai_draft', criteria, penalty_pct: late.pct, note_to_student: '', strengths: r.strengths, improvements: r.improvements,
             reviewed_by: reviewedAt ? reviewedBy : null, reviewed_at: reviewedAt?.toISOString() ?? null,
@@ -300,6 +333,10 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
               ai_reason: c.reason, faculty_note: c.faculty_note, source: 'review', concern_id: null, created_at: reviewedAt!.toISOString(),
             });
           }
+        } else {
+          seenTotals.add(`${answer}|${r.total}`);
+        }
+        if (isReleased) {
           events.push({ submission_id: subId, stage: 'released', message: 'Result released. Open it to see your marks and feedback.', level: 'success', created_at: releasedAt!.toISOString() });
           notifications.push({ user_id: studentId, type: 'result_released', title: `Result released: ${title}`, link: `/student/submissions/${subId}`, created_at: releasedAt!.toISOString() });
         }
@@ -313,7 +350,7 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
           penalty_applied: final ? final.penalty_applied : r.penalty_applied, confidence: ai.confidence, badge: ai.badge, flags: ai.flags,
           ingestion_report: ai.ingestion_report, model: ai.model, input_tokens: ai.input_tokens, output_tokens: ai.output_tokens,
           cache_read_tokens: ai.cache_read_tokens, cache_write_tokens: ai.cache_write_tokens, cost_usd: ai.cost_usd, seconds: ai.seconds,
-          fallback_used: ai.fallback_used, created_at: evalAt.toISOString(), updated_at: (releasedAt ?? evalAt).toISOString(),
+          fallback_used: ai.fallback_used, created_at: evalAt.toISOString(), updated_at: (releasedAt ?? reviewedAt ?? evalAt).toISOString(),
           released_at: releasedAt?.toISOString() ?? null, released_by: releasedAt ? faculty : null,
           review_version: reviewedAt ? 1 : 0, reviewed_at: reviewedAt?.toISOString() ?? null, reviewed_by: reviewedAt ? faculty : null,
           concerns_close_at: releasedAt ? new Date(releasedAt.getTime() + 7 * DAY).toISOString() : null,

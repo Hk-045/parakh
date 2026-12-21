@@ -36,14 +36,16 @@ const t = (v: string | Date | null | undefined) => (v ? new Date(v).getTime() : 
 
 export const RULES = {
   batch: { rate: 70, average: 60, missedShare: 30 },
-  faculty: { oldestDays: 5, waiting: 20 },
+  // Round 12C: results overdue = a closed assignment 5+ days past its deadline with submitted work neither released nor
+  // scheduled; a student's review request (concern) still open after 3 days.
+  faculty: { oldestDays: 5, waiting: 20, overdueDays: 5, requestDays: 3 },
   student: { missed: 2, recent: 3, minResults: 2, average: 50 },
   skill: { minCriteria: 3, lowPct: 60 },
 } as const;
 
 export const RULE_TEXT = {
   batch: `Needs attention when the submission rate is below ${RULES.batch.rate}%, the average is below ${RULES.batch.average}%, or ${RULES.batch.missedShare}% or more of the students did not submit a closed assignment.`,
-  faculty: `Needs attention when a review has waited more than ${RULES.faculty.oldestDays} days, or ${RULES.faculty.waiting} or more reviews are waiting.`,
+  faculty: `Needs attention when a review has waited more than ${RULES.faculty.oldestDays} days, ${RULES.faculty.waiting} or more reviews are waiting, an assignment closed ${RULES.faculty.overdueDays}+ days ago still has results neither released nor scheduled, or a student's review request has waited ${RULES.faculty.requestDays}+ days.`,
   // Round 12 #8: the rule as the code applies it: the last 3 released results, or the last 2 when only 2 are released
   // (one result alone never counts). The wording changed, not the rule.
   student: `Needs help after missing ${RULES.student.missed} or more closed assignments, or when the average of their most recent released results is below ${RULES.student.average}% (the last ${RULES.student.recent}; the last ${RULES.student.minResults} if only ${RULES.student.minResults} are released; one result alone never counts).`,
@@ -80,6 +82,8 @@ export interface WorkPair {
   release_at: string | null;
   /** Released only: faculty changed at least one skill's AI mark (null when there was no AI mark to change) */
   ai_changed: boolean | null;
+  /** Round 12C: why the evaluation failed, as stored when it gave up ("We couldn't read this submission after 3 tries…") */
+  failed_reason?: string | null;
 }
 
 export const isClosed = (p: Pick<WorkPair, 'deadline'>, now: Date) => p.deadline !== null && new Date(p.deadline).getTime() < now.getTime();
@@ -133,6 +137,8 @@ export interface Summary {
   waiting: number;
   failed: number;
   oldest_waiting_days: number | null;
+  /** Round 12C: waiting reviews that have waited more than RULES.faculty.oldestDays days */
+  waiting_over: number;
   /** Submitted, then reviewed, scheduled or released (a faculty member has finished with it) */
   reviewed: number;
   result_days: number | null;
@@ -177,6 +183,7 @@ export function summarize(rows: WorkPair[], now: Date): Summary {
     waiting: waiting.length,
     failed: subs.filter((p) => isFailedEvaluation(p.status, p.release_at)).length,
     oldest_waiting_days: oldest,
+    waiting_over: waiting.filter((p) => waitingDays(p, now) > RULES.faculty.oldestDays).length,
     reviewed: reviewed.length,
     result_days: days,
     changed_ai_pct: changed,
@@ -223,6 +230,79 @@ export function perAssignment(rows: WorkPair[], now: Date): AssignmentCount[] {
     .sort((a, b) => (t(a.deadline) ?? Infinity) - (t(b.deadline) ?? Infinity) || a.title.localeCompare(b.title));
 }
 
+// ---- Round 12C: results overdue, review requests waiting -----------------------------------------------------------
+
+/** A closed assignment whose results are overdue: `pending` submissions neither released nor scheduled, `days` past the deadline. */
+export interface OverdueResult {
+  assignment_id: string;
+  title: string;
+  created_by: string | null;
+  deadline: string;
+  days: number;
+  pending: number;
+}
+
+/**
+ * Results overdue: the deadline passed RULES.faculty.overdueDays+ days ago and some submitted work has a result that
+ * is neither released nor scheduled (still processing, waiting, failed or reviewed-but-held all count). Scheduled
+ * releases are not overdue. Oldest first.
+ */
+export function overdueResults(rows: WorkPair[], now: Date): OverdueResult[] {
+  const by = new Map<string, WorkPair[]>();
+  for (const p of uniquePairs(rows, now)) if (p.submission_id) by.set(p.assignment_id, [...(by.get(p.assignment_id) ?? []), p]);
+  const out: OverdueResult[] = [];
+  for (const list of by.values()) {
+    const a = list[0];
+    if (!isClosed(a, now)) continue;
+    const days = (now.getTime() - t(a.deadline)!) / DAY_MS;
+    if (days < RULES.faculty.overdueDays) continue;
+    const pending = list.filter((p) => !['released', 'scheduled'].includes(reviewState(p.status, p.release_at))).length;
+    if (pending) out.push({ assignment_id: a.assignment_id, title: a.title, created_by: a.created_by, deadline: a.deadline!, days, pending });
+  }
+  return out.sort((x, y) => y.days - x.days || x.title.localeCompare(y.title));
+}
+
+/** A student's review request (concern) on one faculty member's assignment. */
+export interface RequestRow {
+  created_at: string;
+  status: string;
+}
+export interface RequestsWaiting {
+  count: number;
+  oldest_days: number;
+}
+/** Review requests still open (not resolved) RULES.faculty.requestDays+ days after they were raised. Null when none. */
+export function requestsWaiting(rows: RequestRow[], now: Date): RequestsWaiting | null {
+  const ages = rows.filter((r) => r.status !== 'resolved').map((r) => (now.getTime() - t(r.created_at)!) / DAY_MS).filter((d) => d >= RULES.faculty.requestDays);
+  return ages.length ? { count: ages.length, oldest_days: Math.max(...ages) } : null;
+}
+
+/** "Results overdue for 'Customer churn prediction' · 7 days past the deadline" / "2 assignments with overdue results · oldest 7 days". */
+export function overdueText(list: OverdueResult[]): string | null {
+  if (!list.length) return null;
+  if (list.length === 1) return `Results overdue for '${list[0].title}' · ${daysText(list[0].days)} past the deadline`;
+  return `${list.length} assignments with overdue results · oldest ${daysText(list[0].days)}`;
+}
+
+/** "1 student review request waiting · 4 days" / "3 student review requests waiting · oldest 6 days". */
+export function requestsText(r: RequestsWaiting | null): string | null {
+  if (!r) return null;
+  return r.count === 1 ? `1 student review request waiting · ${daysText(r.oldest_days)}` : `${r.count} student review requests waiting · oldest ${daysText(r.oldest_days)}`;
+}
+
+/**
+ * The faculty report's line, which assignments and how many days: "Results overdue: 'Customer churn prediction' closed
+ * 7 days ago, 9 results not released or scheduled." Several: "Results overdue: 'A' (closed 7 days ago, 9 pending), 'B' (…)."
+ */
+export function overdueDetail(list: OverdueResult[]): string | null {
+  if (!list.length) return null;
+  if (list.length === 1) {
+    const a = list[0];
+    return `Results overdue: '${a.title}' closed ${daysText(a.days)} ago, ${plural(a.pending, 'result')} not released or scheduled.`;
+  }
+  return `Results overdue: ${list.map((a) => `'${a.title}' (closed ${daysText(a.days)} ago, ${a.pending} pending)`).join(', ')}.`;
+}
+
 // ---- Status: batch, faculty, student ---------------------------------------------------------------------------
 
 export type HealthStatus = 'needs_attention' | 'on_track' | 'no_data';
@@ -261,13 +341,29 @@ export function batchHealth(s: Pick<Summary, 'expected' | 'submission_rate' | 'a
   return { status: 'on_track', reasons: [] };
 }
 
-/** Faculty: needs attention when a review waited more than 5 days or 20+ wait. No assignments given: not enough data. */
-export function facultyHealth(s: Pick<Summary, 'waiting' | 'oldest_waiting_days' | 'assignments'>): Health {
+/** The reviews-waiting part of the faculty rule (a review waited more than 5 days, or 20+ wait). */
+export function reviewReasons(s: Pick<Summary, 'waiting' | 'oldest_waiting_days'>): string[] {
   const reasons: string[] = [];
   if (s.oldest_waiting_days !== null && s.oldest_waiting_days > RULES.faculty.oldestDays) {
     reasons.push(`oldest review waiting ${daysText(s.oldest_waiting_days)}`);
   }
   if (s.waiting >= RULES.faculty.waiting) reasons.push(`${s.waiting} reviews waiting`);
+  return reasons;
+}
+
+/**
+ * Faculty: needs attention when a review waited more than 5 days or 20+ wait, (Round 12C) when results are overdue,
+ * or when a student's review request has waited 3+ days. No assignments given: not enough data.
+ */
+export function facultyHealth(
+  s: Pick<Summary, 'waiting' | 'oldest_waiting_days' | 'assignments'>,
+  extra: { overdue?: OverdueResult[]; requests?: RequestsWaiting | null } = {},
+): Health {
+  const reasons = reviewReasons(s);
+  const overdue = overdueText(extra.overdue ?? []);
+  if (overdue) reasons.push(overdue.charAt(0).toLowerCase() + overdue.slice(1));
+  const requests = requestsText(extra.requests ?? null);
+  if (requests) reasons.push(requests);
   if (reasons.length) return { status: 'needs_attention', reasons };
   if (s.assignments === 0) return { status: 'no_data', reasons: [] };
   return { status: 'on_track', reasons: [] };
@@ -414,12 +510,22 @@ export function daysText(d: number): string {
  * Round 12 #15: the faculty report's line names the problem, not the tile numbers again ("Reviews are overdue. The oldest
  * submission has been waiting 7 days."). The page puts its action (View pending reviews) beside it.
  */
-export function facultyLine(h: Health, s: Pick<Summary, 'assignments' | 'result_days' | 'waiting' | 'oldest_waiting_days'>, batches: number): Line {
+export function facultyLine(
+  h: Health,
+  s: Pick<Summary, 'assignments' | 'result_days' | 'waiting' | 'oldest_waiting_days'>,
+  batches: number,
+  extra: { overdue?: OverdueResult[]; requests?: RequestsWaiting | null } = {},
+): Line {
   const teaches = `Teaches ${plural(batches, 'batch', 'batches')}.`;
   if (h.status === 'needs_attention') {
     const parts: string[] = [];
     if (s.oldest_waiting_days !== null && s.oldest_waiting_days > RULES.faculty.oldestDays) parts.push(`Reviews are overdue. The oldest submission has been waiting ${daysText(s.oldest_waiting_days)}.`);
     if (s.waiting >= RULES.faculty.waiting) parts.push(`${plural(s.waiting, 'review')} ${s.waiting === 1 ? 'is' : 'are'} waiting.`);
+    // Round 12C: which assignments and how many days; how many review requests and how old.
+    const overdue = overdueDetail(extra.overdue ?? []);
+    if (overdue) parts.push(overdue);
+    const r = extra.requests;
+    if (r) parts.push(`${r.count === 1 ? 'A student review request has' : `${r.count} student review requests have`} waited ${RULES.faculty.requestDays}+ days (oldest ${daysText(r.oldest_days)}).`);
     return { tone: 'warning', text: parts.join(' ') || 'Reviews need attention.' };
   }
   if (s.assignments === 0) return { tone: 'neutral', text: `${teaches} Not enough data yet — no assignments given.` };

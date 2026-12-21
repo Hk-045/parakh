@@ -35,6 +35,17 @@ export interface AssignmentPlan {
    * adding flags to the faculty's waiting queue.
    */
   releasedVariants?: Partial<Record<Level, string[]>>;
+  /**
+   * Round 12C: instead of variants per level, one recorded answer per submitter (those without a story answer), best
+   * first: handed out strongest student first, each entry once. `as` says where it ends up:
+   *   draft     the AI draft waits for the faculty (ready to release, or a closer look, by its own confidence and flags)
+   *   reviewed  the faculty saved a review (1-2 marks moved, each with a note), not released yet: "Reviewed · ready to release"
+   *   released  reviewed the same way, then released
+   * The seed never gives two students the same total for the same answer, so no two rows read as copies.
+   */
+  sequence?: { variant: string; as: 'draft' | 'reviewed' | 'released' }[];
+  /** Round 12C: the faculty's answer key & marking guide for this assignment (grader notes; students never see it) */
+  graderNotes?: string;
 }
 
 const FA = 'faculty.a@parakh.demo';
@@ -78,9 +89,32 @@ export const ASSIGNMENT_PLAN: AssignmentPlan[] = [
   {
     // Round 10: deadline 7 days ago (was 4): the notebook reviews have waited 6+ days, so Prof. Neha Rao (fictional)
     // is the faculty member who "Needs attention" in the admin reports; 76% submitted puts IOI DS on the list too.
+    // Round 12C: a mix of different notebooks (seven recorded runs), not one half-done notebook under many names.
+    // With the story students (Harish: solid draft, Imran: not run, Abhishek: file unreadable) the queue holds
+    // 5 ready to release, 4 for a closer look (one flagged, one partial, one not run, one failed) and 4 released.
     key: 'nb', template: 'notebook-churn', faculty: FA, cohorts: ['ioi_ds'],
     publishedDaysAgo: 19, dueInDays: -7, phase: 'reviewing', releaseDaysAgo: 1, submitRate: 0.76,
     variants: { strong: ['nb-good'], mid: ['nb-mid', 'nb-good', 'nb-mid'], weak: ['nb-mid', 'nb-leakage'] },
+    sequence: [
+      { variant: 'nb-good', as: 'draft' }, // 30/30, high confidence: ready to release
+      { variant: 'nb-out-of-order', as: 'reviewed' }, // 28.5, medium (cells out of order): Neha confirmed it
+      { variant: 'nb-out-of-order', as: 'released' },
+      { variant: 'nb-traceback', as: 'released' }, // 24: the evaluation cell fails; reviewed, then released
+      { variant: 'nb-solid', as: 'reviewed' }, // 22, high: recall ignored, thin EDA
+      { variant: 'nb-solid', as: 'released' },
+      { variant: 'nb-traceback', as: 'draft' }, // flagged for faculty (low confidence): a closer look
+      { variant: 'nb-mid', as: 'reviewed' }, // 14.5: one model, no CV
+      { variant: 'nb-mid', as: 'released' },
+      { variant: 'nb-leakage', as: 'draft' }, // 9: scaler fit before the split (partial match): a closer look
+    ],
+    graderNotes: [
+      'Q1 EDA: churn is about 26% (26.4% of 7,043). By contract: month-to-month about 41%, one year about 14%, two year about 5%. Churners have shorter tenure and higher monthly charges; full marks need these numbers or plots with a line of interpretation each.',
+      'Q2 Feature preparation: one-hot encode contract and payment_method, impute missing charges, then a stratified train/test split (about 80/20) BEFORE any imputer or scaler is fitted, ideally inside a Pipeline. A scaler fitted on all of X before the split is leakage: at most 3/6.',
+      'Q3 Modelling and validation: logistic regression plus one tree-based model (random forest or gradient boosting), both scored with 5-fold StratifiedKFold ROC-AUC on the training data only. Expect CV ROC-AUC of about 0.80-0.85. One model, or no cross-validation: at most 4/8.',
+      'Q4 Evaluation: test ROC-AUC about 0.80-0.84; for the churn class precision about 0.6 and recall about 0.4-0.55 at the 0.5 threshold; a labelled confusion matrix. Accuracy alone misleads here (predicting "no churn" for everyone gives 74%). Calling the model good while recall is about 0.4: at most 3/6.',
+      'Q5 Conclusion: the model choice backed by the CV scores (explainability is a fair reason for logistic regression) and the top 3 drivers from coefficients or importances: month-to-month contract, short tenure, high monthly charges (electronic-check payment is also fine). One vague sentence: at most 1/4.',
+      'Whole notebook: it must be run with outputs saved. Numbers typed into markdown with no executed output behind them are not evidence. Cells run out of order: confirm the outputs come from the code as written before giving full marks.',
+    ].join('\n'),
   },
   {
     key: 'rag', template: 'github-genai-rag', faculty: FB, cohorts: ['skills_genai', 'skills_fsd'],
@@ -137,7 +171,7 @@ export const STORIES: Record<string, StudentStory> = {
   // Pipeline stories in Neha's queue: one notebook uploaded without running it (low confidence, top of the queue)
   // and one whose stored file could not be read (manual review).
   'Imran Qureshi': { level: 'mid', answers: { nb: 'nb-not-run' }, early: { nb: 1.2 } },
-  'Abhishek Mohanty': { level: 'mid', answers: { nb: 'nb-manual' } },
+  'Abhishek Mohanty': { level: 'mid', answers: { nb: 'nb-manual' }, late: { nb: 0 } },
   // Code zip with a committed (fake) key and .env.
   'Pranav Goswami': { level: 'weak', answers: { code: 'code-secrets' } },
   // Concerns (fictional students): resolved with a change, resolved with marks kept, and one open.

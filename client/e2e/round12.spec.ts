@@ -10,7 +10,7 @@ const fixture = (...args: string[]) =>
 
 type Fx = Record<
   | 'run' | 'batchA' | 'batchA_name' | 'batchB' | 'batchB_name' | 'archived' | 'archived_name' | 's1' | 's1_name' | 's2' | 's2_name' | 's3' | 's3_name'
-  | 'multi' | 'multi_name' | 'faculty' | 'faculty_name' | 'oldest_assignment' | 'oldest_title' | 'failed_title',
+  | 'multi' | 'multi_name' | 'faculty' | 'faculty_name' | 'oldest_assignment' | 'oldest_title' | 'failed_title' | 'failed_reason',
   string
 >
 
@@ -150,28 +150,33 @@ test('#2 admin links are visible without hover (AA contrast)', async ({ page }) 
   expect(outline).not.toBe('none')
 })
 
-test('#3 failed evaluations: an item of "Needs your attention", ~520px modal, long names wrap, read-only links', async ({ page }) => {
+test('#3 (Round 12C) failed evaluations: not an Overview item; the stored reason in the summary; results overdue line and chip', async ({ page }) => {
   await adminLogin(page)
-  await page.getByRole('button', { name: /View failed evaluations/ }).click()
-  const dialog = page.getByRole('dialog', { name: 'Evaluations that failed' })
-  await expect(dialog.getByText(fx.failed_title, { exact: false })).toBeVisible()
-  const box = (await dialog.boundingBox())!
-  expect(box.width).toBeGreaterThanOrEqual(480)
-  expect(box.width).toBeLessThanOrEqual(540)
-  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
-  const item = dialog.getByRole('listitem').filter({ hasText: fx.failed_title })
-  await expect(item.getByRole('link', { name: 'View assignment summary' })).toHaveAttribute('href', new RegExp(`/admin/batches/${fx.batchA}\\?assignment=${fx.oldest_assignment}&student=${fx.s2}`))
-  await expect(item.getByRole('link', { name: 'View faculty report' })).toHaveAttribute('href', `/admin/faculty/${fx.faculty}`)
+  const attention = page.getByRole('region', { name: 'Needs your attention' })
+  await expect(attention).toBeVisible()
+  await expect(page.getByRole('button', { name: /View failed evaluations/ })).toHaveCount(0)
+  await expect(attention.getByText(/evaluations? failed/)).toHaveCount(0)
+  // The waiting tile says how many waited more than 5 days (the test faculty's 8-day review is one of them).
+  await expect(page.getByRole('link', { name: /^Waiting for review/ })).toContainText(/\d+ waiting more than 5 days/)
 
-  await page.setViewportSize({ width: 375, height: 740 })
-  const small = (await dialog.boundingBox())!
-  expect(small.x).toBeGreaterThanOrEqual(0)
-  expect(small.x + small.width).toBeLessThanOrEqual(375)
-  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
-
-  await item.getByRole('link', { name: 'View assignment summary' }).click()
+  // The batch report: the assignment row says "Results overdue"; its summary shows the stored reason, not a generic line.
+  await page.goto(`/admin/batches/${fx.batchA}?assignment=${fx.oldest_assignment}&student=${fx.s2}`)
   const summary = page.getByRole('dialog')
-  await expect(summary.locator('[data-highlight="true"]')).toContainText(fx.s2_name)
+  const failed = summary.locator('[data-highlight="true"]')
+  await expect(failed).toContainText(fx.s2_name)
+  await expect(failed).toContainText('Evaluation failed')
+  await expect(failed).toContainText(fx.failed_reason)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('row').filter({ hasText: fx.failed_title }).getByText('Results overdue')).toBeVisible()
+
+  // The faculty report says which assignment and how many days; the status counts it.
+  await page.goto(`/admin/faculty/${fx.faculty}`)
+  await expect(page.getByText(`Results overdue: '${fx.failed_title}' closed 9 days ago`, { exact: false })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: fx.failed_title }).getByText('Results overdue')).toBeVisible()
+
+  // The student profile shows the reason too.
+  await page.goto(`/admin/students/${fx.s2}`)
+  await expect(page.getByText(fx.failed_reason).first()).toBeVisible()
 })
 
 test('#4 the submission bar is one neutral colour, whatever the status', async ({ page }) => {

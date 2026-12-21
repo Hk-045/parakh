@@ -14,7 +14,7 @@ import { formatWhen, type Receipt, type ResultEvidence, type StudentConcern, typ
 import { MiniTable, evidenceLabel, fmt } from '../faculty/SubmissionPanel'
 import { formatIst, formatIstDate } from '@/lib/deadline'
 import { lostMarks, matchImprovements, specificStrengths } from '@/lib/lostMarks'
-import { forStudent, studentCheckLabel } from '@/lib/studentWords'
+import { forStudent, reviewClosedText, studentCheckLabel } from '@/lib/studentWords'
 
 const day = (iso: string) => formatIstDate(iso)
 const initials = (name: string) =>
@@ -148,7 +148,7 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
             {r.concerns_close_at
               ? r.concerns_open
                 ? `You can ask for a review until ${day(r.concerns_close_at)}`
-                : `Reviews closed on ${day(r.concerns_close_at)}`
+                : reviewClosedText(r.concerns_close_at)
               : 'Every mark has a reason and the evidence it is based on.'}
           </span>
         </div>

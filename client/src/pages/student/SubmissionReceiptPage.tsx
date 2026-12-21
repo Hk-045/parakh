@@ -7,7 +7,7 @@ import { TYPE_LABEL, formatBytes } from '@/lib/assignments'
 import { MANUAL_REVIEW_TEXT, formatWhen, type Receipt } from '@/lib/student'
 import { buildPipeline, clock, elapsed, useSubmissionEvents, type Pipeline } from '@/lib/pipeline'
 import { plainWords, simpleProgress, type SimpleStep } from '@/lib/pipelineSteps'
-import { forStudent } from '@/lib/studentWords'
+import { forStudent, reviewClosedText, reviewWindowOpen } from '@/lib/studentWords'
 import PageHeader from '@/components/PageHeader'
 import PipelineTimeline from '@/components/PipelineTimeline'
 import StatusBadge from '@/components/StatusBadge'
@@ -359,14 +359,15 @@ function NextStep({ s }: { s: Receipt }) {
   const p = 'leading-relaxed text-[#34403A]'
   if (s.result) {
     const close = s.result.concerns_close_at
-    const open = close && Date.now() <= Date.parse(close)
+    const open = close && reviewWindowOpen(close)
     return (
       <p className={p}>
         Result released ·{' '}
         <Link to={`/student/submissions/${s.id}`} className="font-semibold text-primary">
           View result →
         </Link>
-        {close ? (open ? ` · You can ask for a review until ${formatWhen(close)}` : ` · Reviews closed on ${formatWhen(close)}`) : ''}
+        {close ? (open ? ` · You can ask for a review until ${formatWhen(close)}` : '') : ''}
+        {close && !open && <span className="mt-1 block text-meta">{reviewClosedText(close)}</span>}
       </p>
     )
   }

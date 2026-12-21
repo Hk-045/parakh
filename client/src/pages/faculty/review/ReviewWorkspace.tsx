@@ -17,10 +17,11 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import { cn } from '@/lib/utils'
-import { TimelineDetails, flagReason, fmt, needsReviewReason, type Detail, type Evidence } from '../SubmissionPanel'
+import { TimelineDetails, fmt, needsReviewReason, type Detail, type Evidence } from '../SubmissionPanel'
 import EvidenceViewer, { type Focus, type Viewer } from './EvidenceViewer'
 import MarkingPanel, { initialMarking, type Marking, type ReviewData } from './MarkingPanel'
 import BulkRelease from './BulkRelease'
+import { closerLookReason } from './queueReason'
 import { AFTER_RELEASE, releaseMeans } from '@/lib/releasePolicy'
 
 interface QueueItem {
@@ -71,16 +72,8 @@ export function rowBadge(r: Pick<QueueItem, 'status' | 'release_at' | 'bucket' |
   if (r.release_at) return { label: `Release scheduled · ${formatIstDate(r.release_at)}`, tone: 'success' }
   if (r.bucket === 'ready') return { label: r.status === 'reviewed' ? 'Reviewed · ready to release' : 'Ready to release', tone: 'success' }
   if (r.bucket !== 'closer_look') return { label: 'Being evaluated', tone: 'neutral' }
-  if (r.status === 'needs_manual_review' || r.status === 'manual_review') return { label: 'Needs manual review', tone: 'error' }
-  if (r.flags.some((f) => f.type === 'off_topic')) return { label: r.status === 'reviewed' ? 'Off-topic · release on its own' : 'Off-topic · needs manual review', tone: 'warning' }
-  if (r.injection || r.flags.some((f) => f.type === 'prompt_injection')) return { label: 'Flagged: hidden instruction', tone: 'warning' }
-  // Every flag says why; the most telling one goes on the badge.
-  const first = r.flags.find((f) => f.type === 'ai_code_disagree') ?? r.flags.find((f) => f.type !== 'partial_match')
-  if (first) return { label: `Flagged: ${flagReason(first)}`, tone: 'warning' }
-  if (r.flags.some((f) => f.type === 'partial_match')) return { label: 'Partial match', tone: 'warning' }
-  if (r.confidence === 'low') return { label: 'Low confidence', tone: 'warning' }
-  if (r.confidence === 'medium') return { label: 'Medium confidence', tone: 'warning' }
-  return { label: 'Needs a closer look', tone: 'warning' }
+  // Round 12C: one reason helper for the queue and the bulk-release breakdown.
+  return closerLookReason(r)
 }
 
 /**

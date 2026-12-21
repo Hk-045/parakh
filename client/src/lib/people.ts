@@ -75,6 +75,7 @@ export interface StudentProfile {
     batch: string
     state: 'processing' | 'waiting' | 'reviewed' | 'scheduled' | 'released' | 'none' | 'missed' | 'not_submitted'
     failed: boolean
+    failed_reason: string | null
     late: boolean
     marks: { total: number; max: number; pct: number } | null
     date: string | null

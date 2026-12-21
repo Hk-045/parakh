@@ -13,7 +13,12 @@ import {
   facultyLine,
   isClosed,
   isEligible,
+  overdueResults,
+  overdueText,
   perAssignment,
+  requestsText,
+  requestsWaiting,
+  reviewReasons,
   scorePct,
   strongestWeakest,
   studentHelp,
@@ -21,6 +26,8 @@ import {
   uniquePairs,
   waitingDays,
   weakSkills,
+  type OverdueResult,
+  type RequestRow,
   type SkillRow,
   type WorkPair,
 } from './metrics.js';
@@ -61,7 +68,7 @@ export async function workPairs(cohortIds: string[]): Promise<WorkPair[]> {
     `select a.id as assignment_id, a.title, a.created_by, a.total_marks::float as total_marks, a.deadline,
             ac.cohort_id, cs.student_id, p.name as student_name,
             cs.enrolled_at, cs.removed_at, p.deactivated_at,
-            s.id as submission_id, s.cohort_id as sub_cohort_id, s.status, s.is_late, s.submitted_at,
+            s.id as submission_id, s.cohort_id as sub_cohort_id, s.status, s.is_late, s.submitted_at, s.manual_review_reason as failed_reason,
             coalesce(e.created_at, s.submitted_at) as ready_at,
             case when s.status = 'released' then e.total_final::float end as total_final,
             case when s.status = 'released' then e.released_at end as released_at,
@@ -77,6 +84,24 @@ export async function workPairs(cohortIds: string[]): Promise<WorkPair[]> {
        left join public.submissions s on s.assignment_id = a.id and s.student_id = cs.student_id and s.is_latest
        left join public.evaluations e on e.submission_id = s.id
       where a.status = 'published' and ac.cohort_id = any($1::uuid[])${hideTest('a')}`,
+    [cohortIds],
+  );
+  return rows;
+}
+
+/**
+ * Round 12C: students' review requests (concerns) on assignments in these batches, with the faculty member who made the
+ * assignment (the one who answers them). Resolved ones too: the rule leaves them out (lib/metrics requestsWaiting).
+ */
+async function requestRows(cohortIds: string[]): Promise<(RequestRow & { faculty_id: string | null })[]> {
+  if (!cohortIds.length) return [];
+  const { rows } = await pool.query(
+    `select a.created_by as faculty_id, co.created_at, co.status
+       from public.concerns co
+       join public.evaluations e on e.id = co.evaluation_id
+       join public.submissions s on s.id = e.submission_id
+       join public.assignments a on a.id = s.assignment_id
+      where s.cohort_id = any($1::uuid[])${hideTest('a')}`,
     [cohortIds],
   );
   return rows;
@@ -146,6 +171,8 @@ export async function batchReport(id: string, now = new Date()) {
   const per = perAssignment(pairs, now);
   const health = batchHealth(s, per);
   const weak = weakSkills(skills);
+  // Round 12C: a "Results overdue" chip on the assignment row (same rule as the faculty status).
+  const overdue = new Map(overdueResults(pairs, now).map((o) => [o.assignment_id, o]));
   const { rows: meta } = await pool.query<{ id: string; submission_type: string }>(
     `select id, submission_type from public.assignments where id = any($1::uuid[])`,
     [per.map((a) => a.assignment_id)],
@@ -182,6 +209,7 @@ export async function batchReport(id: string, now = new Date()) {
   const assignments = per.map((a) => ({
     ...a,
     type: type.get(a.assignment_id) ?? null,
+    overdue_days: overdue.get(a.assignment_id)?.days ?? null,
     students: unique
       .filter((p) => p.assignment_id === a.assignment_id && isEligible(p, now))
       .map((p) => ({
@@ -189,6 +217,7 @@ export async function batchReport(id: string, now = new Date()) {
         name: p.student_name,
         state: p.submission_id ? reviewState(p.status, p.release_at) : isClosed(p, now) ? 'missed' : 'not_submitted',
         failed: isFailedEvaluation(p.status, p.release_at),
+        failed_reason: isFailedEvaluation(p.status, p.release_at) ? p.failed_reason ?? null : null,
         late: !!p.is_late,
         submitted_at: p.submitted_at,
         score: p.status === 'released' && p.total_final !== null && p.total_marks > 0 ? scorePct(p) : null,
@@ -237,20 +266,23 @@ async function facultyIn(ids: string[], demoOnly: boolean, facultyId?: string): 
 
 const domainsOf = (f: FacultyInfo) => [...new Set([...(f.domains ?? []), ...f.batches.map((b) => b.domain)])].sort();
 
-function facultySummary(f: FacultyInfo, pairs: WorkPair[], now: Date) {
+function facultySummary(f: FacultyInfo, pairs: WorkPair[], requests: (RequestRow & { faculty_id: string | null })[], now: Date) {
   const mine = pairs.filter((p) => p.created_by === f.id);
   const s = summarize(mine, now);
-  return { s, health: facultyHealth(s), mine };
+  // Round 12C: one rule for the faculty status: reviews waiting, results overdue, review requests waiting.
+  const overdue: OverdueResult[] = overdueResults(mine, now);
+  const waitingRequests = requestsWaiting(requests.filter((r) => r.faculty_id === f.id), now);
+  return { s, health: facultyHealth(s, { overdue, requests: waitingRequests }), mine, overdue, requests: waitingRequests };
 }
 
 export async function facultyList(ids: string[], demoOnly: boolean, now = new Date()) {
-  const [faculty, pairs] = await Promise.all([facultyIn(ids, demoOnly), workPairs(ids)]);
+  const [faculty, pairs, requests] = await Promise.all([facultyIn(ids, demoOnly), workPairs(ids), requestRows(ids)]);
   return {
     rule: RULE_TEXT.faculty,
     items: faculty
       .filter((f) => !f.deactivated_at)
       .map((f) => {
-        const { s, health } = facultySummary(f, pairs, now);
+        const { s, health } = facultySummary(f, pairs, requests, now);
         return {
           id: f.id,
           name: f.name,
@@ -271,9 +303,10 @@ export async function facultyList(ids: string[], demoOnly: boolean, now = new Da
 }
 
 export async function facultyReport(ids: string[], demoOnly: boolean, facultyId: string, now = new Date()) {
-  const [[f], pairs] = await Promise.all([facultyIn(ids, demoOnly, facultyId), workPairs(ids)]);
+  const [[f], pairs, requests] = await Promise.all([facultyIn(ids, demoOnly, facultyId), workPairs(ids), requestRows(ids)]);
   if (!f) return null;
-  const { s, health, mine } = facultySummary(f, pairs, now);
+  const { s, health, mine, overdue, requests: waitingRequests } = facultySummary(f, pairs, requests, now);
+  const overdueBy = new Map(overdue.map((o) => [o.assignment_id, o]));
   const unique = uniquePairs(mine, now);
 
   // Batches they teach: active students, and this faculty member's assignments in each.
@@ -304,6 +337,7 @@ export async function facultyReport(ids: string[], demoOnly: boolean, facultyId:
     reviewed: a.reviewed,
     released: a.released,
     waiting: a.waiting,
+    overdue_days: overdueBy.get(a.assignment_id)?.days ?? null,
   }));
 
   // Oldest waiting review: a link to it (the assignment it belongs to).
@@ -323,7 +357,7 @@ export async function facultyReport(ids: string[], demoOnly: boolean, facultyId:
 
   return {
     faculty: { id: f.id, name: f.name, email: f.email, domains: domainsOf(f) },
-    line: facultyLine(health, s, f.batches.length),
+    line: facultyLine(health, s, f.batches.length, { overdue, requests: waitingRequests }),
     status: health.status,
     rule: RULE_TEXT.faculty,
     tiles: {
@@ -355,7 +389,7 @@ export async function facultyReport(ids: string[], demoOnly: boolean, facultyId:
 // ---- Overview --------------------------------------------------------------------------------------------------------
 
 export async function overview(ids: string[], demoOnly: boolean, now = new Date()) {
-  const [batches, pairs, faculty] = await Promise.all([batchesIn(ids), workPairs(ids), facultyIn(ids, demoOnly)]);
+  const [batches, pairs, faculty, requests] = await Promise.all([batchesIn(ids), workPairs(ids), facultyIn(ids, demoOnly), requestRows(ids)]);
   const active = batches.filter((b) => !b.archived_at);
   const activeIds = new Set(active.map((b) => b.id));
   const activePairs = pairs.filter((p) => activeIds.has(p.cohort_id));
@@ -373,12 +407,25 @@ export async function overview(ids: string[], demoOnly: boolean, now = new Date(
     .filter((b) => b.status === 'needs_attention')
     .sort((a, b) => b.reasons.length - a.reasons.length || (a.submission_rate ?? 101) - (b.submission_rate ?? 101))
     .map((b) => ({ kind: 'batch' as const, id: b.id, title: b.name, reason: b.reasons.join('; '), to: `/admin/batches/${b.id}` }));
-  const facultyItems = faculty
-    .filter((f) => !f.deactivated_at)
-    .map((f) => ({ f, ...facultySummary(f, pairs, now) }))
-    .filter((x) => x.health.status === 'needs_attention')
-    .sort((a, b) => (b.s.oldest_waiting_days ?? 0) - (a.s.oldest_waiting_days ?? 0))
-    .map((x) => ({ kind: 'faculty' as const, id: x.f.id, title: x.f.name, reason: x.health.reasons.join('; '), to: `/admin/faculty/${x.f.id}` }));
+  // Round 12C: per faculty member, one item per kind of problem (reviews waiting, results overdue, review requests),
+  // each opening their report. Failed evaluations are not an item: they wait in the faculty queue ("Evaluation
+  // failed"), and one left there too long shows here through the reviews-waiting rule.
+  const people = faculty.filter((f) => !f.deactivated_at).map((f) => ({ f, ...facultySummary(f, pairs, requests, now) }));
+  const item = (kind: 'faculty' | 'results_overdue' | 'review_requests', f: FacultyInfo, reason: string) => ({ kind, id: f.id, title: f.name, reason, to: `/admin/faculty/${f.id}` });
+  const facultyItems = [
+    ...people
+      .filter((x) => reviewReasons(x.s).length)
+      .sort((a, b) => (b.s.oldest_waiting_days ?? 0) - (a.s.oldest_waiting_days ?? 0))
+      .map((x) => item('faculty', x.f, reviewReasons(x.s).join('; '))),
+    ...people
+      .filter((x) => x.overdue.length)
+      .sort((a, b) => b.overdue[0].days - a.overdue[0].days)
+      .map((x) => item('results_overdue', x.f, overdueText(x.overdue)!)),
+    ...people
+      .filter((x) => x.requests)
+      .sort((a, b) => b.requests!.oldest_days - a.requests!.oldest_days)
+      .map((x) => item('review_requests', x.f, requestsText(x.requests)!)),
+  ];
 
   const byStudent = new Map<string, WorkPair[]>();
   for (const p of activePairs) byStudent.set(p.student_id, [...(byStudent.get(p.student_id) ?? []), p]);
@@ -400,8 +447,9 @@ export async function overview(ids: string[], demoOnly: boolean, now = new Date(
       assignments: s.assignments,
       open_assignments: s.open_assignments,
       waiting: s.waiting,
+      // Round 12C: under the "Waiting for review" tile ("12 waiting more than 5 days" / "All within 5 days").
+      waiting_over: s.waiting_over,
     },
-    failed: s.failed,
     attention,
     attention_more: batchItems.length + facultyItems.length - attention.length,
     students_needing_help: { count: help.length, rule: RULE_TEXT.student, items: help.map(({ needs_help: _n, ...x }) => x) },
@@ -451,6 +499,7 @@ export async function failedList(ids: string[], now = new Date()) {
         batch_id: batchId,
         faculty: p.created_by && facultyName.has(p.created_by) ? { id: p.created_by, name: facultyName.get(p.created_by)! } : null,
         submitted_at: p.submitted_at,
+        reason: p.failed_reason ?? null,
       };
     })
     .sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at)));
@@ -482,6 +531,7 @@ export async function studentProfile(studentId: string, visibleIds: string[], no
       batch: memberships.find((m) => m.id === (p.sub_cohort_id ?? p.cohort_id))?.name ?? '',
       state: p.submission_id ? reviewState(p.status, p.release_at) : isClosed(p, now) ? 'missed' : 'not_submitted',
       failed: isFailedEvaluation(p.status, p.release_at),
+      failed_reason: isFailedEvaluation(p.status, p.release_at) ? p.failed_reason ?? null : null,
       late: !!p.is_late,
       marks: p.status === 'released' && p.total_final !== null ? { total: p.total_final, max: p.total_marks, pct: scorePct(p) } : null,
       date: p.submitted_at ?? p.deadline,

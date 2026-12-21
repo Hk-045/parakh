@@ -1,3 +1,5 @@
+import { formatIstDate } from './deadline'
+
 /**
  * Round 11 #2: plain words for students, applied only where a student reads the text. Stored text (DB rows,
  * event messages, evidence, the student's own content) is never changed, and faculty keep the technical words.
@@ -29,3 +31,11 @@ export function studentCheckLabel(label: string, status: string): string {
   if (/^execution order$/i.test(label)) return status === 'warn' || status === 'fail' ? 'Cells were run in the wrong order' : 'Cell run order'
   return forStudent(label)
 }
+
+/**
+ * Round 12C: the review window, one rule on every student page (assignment, result, receipt). Open until the stored
+ * close time (no close time yet: the result page decides, from the server's own `concerns_open`). After it closes,
+ * no "Ask for review" anywhere, only this sentence.
+ */
+export const reviewWindowOpen = (closeAt: string | null | undefined, now = Date.now()) => !closeAt || now <= Date.parse(closeAt)
+export const reviewClosedText = (closeAt: string) => `Your result has been released and the review window closed on ${formatIstDate(closeAt)}.`

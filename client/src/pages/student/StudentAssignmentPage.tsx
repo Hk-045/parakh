@@ -18,6 +18,7 @@ import QuickChecks from './submit/QuickChecks'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import FilePicker from './submit/FilePicker'
 import SqlAnswers from './submit/SqlAnswers'
+import { reviewClosedText, reviewWindowOpen } from '@/lib/studentWords'
 
 const shortCohort = (name: string) => name.split(/\s+[–-]\s+/)[0]
 
@@ -450,10 +451,8 @@ function SubmitPanel({
               <Link to={`/student/submissions/${latest.id}`} className="font-semibold text-primary">
                 View result →
               </Link>
-              {latest.concerns_close_at &&
-                (now <= new Date(latest.concerns_close_at).getTime()
-                  ? ` · Concerns open until ${formatWhen(latest.concerns_close_at)}`
-                  : ` · Concerns closed on ${formatWhen(latest.concerns_close_at)}`)}
+              {/* Round 12C: when the window has closed, the line under the form says so (once). */}
+              {latest.concerns_close_at && reviewWindowOpen(latest.concerns_close_at, now) && ` · You can ask for a review until ${formatWhen(latest.concerns_close_at)}`}
             </span>
           ) : (
             <>
@@ -479,13 +478,20 @@ function SubmitPanel({
 
       {latest?.status === 'released' ? (
         // Round 12B #9: the server refuses a resubmission after release too.
-        <p className="text-meta" data-testid="resubmit-closed">
-          Your result has been released, so resubmission is closed. Think something's wrong?{' '}
-          <Link to={`/student/submissions/${latest.id}`} className="font-semibold text-primary underline-offset-2 hover:underline">
-            Ask for review
-          </Link>
-          .
-        </p>
+        // Round 12C: "Ask for review" only while the review window is open.
+        latest.concerns_close_at && !reviewWindowOpen(latest.concerns_close_at, now) ? (
+          <p className="text-meta" data-testid="resubmit-closed">
+            {reviewClosedText(latest.concerns_close_at)}
+          </p>
+        ) : (
+          <p className="text-meta" data-testid="resubmit-closed">
+            Your result has been released, so resubmission is closed. Think something's wrong?{' '}
+            <Link to={`/student/submissions/${latest.id}`} className="font-semibold text-primary underline-offset-2 hover:underline">
+              Ask for review
+            </Link>
+            .
+          </p>
+        )
       ) : a.closed ? (
         <p className="rounded-lg bg-status-neutral-bg px-3 py-2.5 text-sm text-status-neutral-fg">
           The deadline was {formatWhen(a.deadline)}, and this assignment doesn't accept late work.

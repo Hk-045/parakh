@@ -12,7 +12,7 @@ import EmptyState from '@/components/EmptyState'
 import StatusBadge from '@/components/StatusBadge'
 import DataTable, { type Column } from '@/components/DataTable'
 import { PageSkeleton } from '@/components/LoadingSkeleton'
-import { LINK, SectionTitle, SummaryLine, Tile, Tiles } from '@/components/ReportBits'
+import { LINK, OverdueChip, SectionTitle, SummaryLine, Tile, Tiles } from '@/components/ReportBits'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
@@ -141,7 +141,10 @@ function AssignmentsTable({ rows, onOpen, closedCount }: { rows: AssignmentRow[]
       sortValue: (r) => r.title,
       cell: (r) => (
         <span className="flex min-w-0 flex-col">
-          <span className="font-medium">{r.title}</span>
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{r.title}</span>
+            <OverdueChip days={r.overdue_days} />
+          </span>
           <span className="text-meta">{r.type ? TYPE_LABEL[r.type] ?? r.type : ''}{r.closed ? '' : ' · open now'}</span>
         </span>
       ),
@@ -213,6 +216,8 @@ function AssignmentDialog({ a, batch, highlight, back, onClose }: { a: Assignmen
                           {s.late ? ' · late' : ''}
                         </span>
                       )}
+                      {/* Round 12C: why the evaluation failed, as stored ("We couldn't read this submission after 3 tries…"). */}
+                      {s.failed_reason && <span className="text-meta block">{s.failed_reason}</span>}
                     </span>
                     <WorkChip s={s} />
                   </li>

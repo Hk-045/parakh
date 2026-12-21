@@ -109,6 +109,10 @@ export const VARIANTS: Variant[] = [
   { key: 'nb-solid', template: 'notebook-churn', label: 'Right pipeline and CV; unlabelled chart, accuracy praised, recall ignored', file: ipynb('notebook-churn-solid.ipynb') },
   { key: 'nb-not-run', template: 'notebook-churn', label: 'Good code, uploaded without running it', file: ipynb('notebook-churn-not-run.ipynb') },
   { key: 'nb-manual', template: 'notebook-churn', label: 'File could not be read while processing (manual review)', file: ipynb('notebook-churn-good.ipynb'), storageFailure: true },
+  // Round 12C: two more real runs (first recorded as adversarial cases, copied into fixtures/ with their files), so
+  // the churn batch is a mix of different notebooks rather than one notebook under many names.
+  { key: 'nb-out-of-order', template: 'notebook-churn', label: 'Good notebook, cells run out of order', file: ipynb('adversarial/notebook-out-of-order.ipynb') },
+  { key: 'nb-traceback', template: 'notebook-churn', label: 'Evaluation cell fails (no test metrics)', file: ipynb('adversarial/notebook-traceback.ipynb') },
 
   // FSD repos (static checks on the locked commit)
   { key: 'fsd-good', template: 'github-fsd-crud', label: 'Todo app: client + server, auth, validation, README', github_url: fsd.samples!.good.github_url },

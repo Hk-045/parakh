@@ -107,7 +107,10 @@ async function create(run: string) {
   out.oldest_title = out.failed_title;
   out.oldest_assignment = await assignment(out.failed_title, out.faculty, out.batchA, -9);
   await submission(out.oldest_assignment, out.s1, out.batchA, 'ai_draft_ready', 8);
-  await submission(out.oldest_assignment, out.s2, out.batchA, 'needs_manual_review', 3);
+  const failedSub = await submission(out.oldest_assignment, out.s2, out.batchA, 'needs_manual_review', 3);
+  // Round 12C: the reason the worker stores when it gives up (jobs/worker.ts), shown instead of a generic line.
+  out.failed_reason = "We couldn't read this submission after 3 tries because of a problem on our side.";
+  await pool.query(`update public.submissions set manual_review_reason = $2 where id = $1`, [failedSub, out.failed_reason]);
   await submission(out.oldest_assignment, out.multi, out.batchA, 'ai_draft_ready', 1);
 
   // Two closed assignments in B that the multi-batch student missed (the issue is in B).

@@ -10,6 +10,7 @@
     "db:migrate": "tsx src/scripts/migrate.ts",
     "db:check-rls": "tsx src/scripts/check-rls.ts",
     "seed": "tsx src/scripts/seed.ts",
+    "seed:dry-run": "tsx src/scripts/seed-dry-run.ts",
     "test:reset-safety": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-reset-safety.ts",
     "test:auth": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-auth.ts",
     "test:excel": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-excel.ts",

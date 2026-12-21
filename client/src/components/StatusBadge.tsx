@@ -37,6 +37,7 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   needs_help: { label: 'Needs help', tone: 'warning' },
   waiting: { label: 'Waiting for review', tone: 'warning' },
   eval_failed: { label: 'Evaluation failed', tone: 'error' },
+  results_overdue: { label: 'Results overdue', tone: 'warning' },
   scheduled: { label: 'Release scheduled', tone: 'neutral' },
   not_submitted: { label: 'Not submitted yet', tone: 'neutral' },
   missed: { label: 'Missed', tone: 'warning' },

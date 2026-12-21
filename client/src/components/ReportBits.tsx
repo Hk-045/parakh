@@ -218,3 +218,10 @@ export function DomainFilter({ value, onChange }: { value: string; onChange: (v:
     </div>
   )
 }
+
+/** Round 12C: closed 5+ days ago with results neither released nor scheduled (server rule: lib/metrics overdueResults). */
+export function OverdueChip({ days }: { days: number | null }) {
+  if (days === null) return null
+  const d = Math.round(days)
+  return <StatusBadge status="results_overdue" title={`Closed ${d} ${d === 1 ? 'day' : 'days'} ago; some results are not released or scheduled yet.`} />
+}

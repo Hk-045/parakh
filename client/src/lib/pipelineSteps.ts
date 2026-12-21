@@ -1,6 +1,7 @@
 import type { SubmissionType } from './assignments'
 import type { PipelineEvent } from './student'
 import { formatIst, istClock } from './deadline'
+import { studentStatus, type StatusStep } from './studentStatus'
 
 /**
  * The live pipeline (CLAUDE.md §5 Student, design/Pipeline). Built only from real events and the
@@ -26,8 +27,8 @@ export interface Pipeline {
   steps: Step[]
   /** 1-based index of the step in progress (or the last one when everything is done) */
   position: number
-  /** review = the AI draft is with the faculty (nothing runs until they release it) */
-  phase: 'running' | 'waiting' | 'review' | 'stopped' | 'done'
+  /** review = the AI draft is with the faculty (nothing runs until they release it); replaced = an earlier attempt */
+  phase: 'running' | 'waiting' | 'review' | 'stopped' | 'done' | 'replaced'
   startedAt?: string
   /** Last event time (elapsed stops here when nothing is running) */
   lastAt?: string
@@ -48,7 +49,10 @@ const AFTER_REVIEW = ['ai_draft_ready', 'under_review', 'reviewed', 'released']
 const VERIFIED_TYPES: SubmissionType[] = ['sql', 'excel']
 const STATIC_TYPES: SubmissionType[] = ['github', 'notebook', 'code']
 
-export function buildPipeline(type: SubmissionType, status: string, events: PipelineEvent[], releaseAt?: string | null): Pipeline {
+/** Round 12D #2: what an earlier attempt's unfinished steps say (it is history; nothing runs any more). */
+export const NOT_CONTINUED = 'Not continued: you submitted a newer version.'
+
+export function buildPipeline(type: SubmissionType, status: string, events: PipelineEvent[], releaseAt?: string | null, isLatest = true): Pipeline {
   const first = (stage: string) => events.find((e) => e.stage === stage)
   const all = (stage: string) => events.filter((e) => e.stage === stage)
   const released = status === 'released'
@@ -159,12 +163,15 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
       hint: 'Each rubric skill gets marks with a reason and evidence',
       runningText: 'Scoring each rubric skill, with a reason and evidence',
     },
-    { key: 'draft', label: 'Waiting for faculty review', done: draftReady, started: draftReady, hint: 'Your faculty gets the draft with all the evidence' },
+    // Round 12D #18: one name per step ("Faculty review" is the next step, not this one).
+    { key: 'draft', label: 'Sent to your faculty', done: draftReady, started: draftReady, hint: 'Your faculty gets the draft with all the evidence' },
     // Round 5 P1-3: release scheduled → the review is finished; the result opens at that time.
     scheduled
-      ? { key: 'review', label: 'Faculty review', done: true, started: true, detail: `Reviewed · results open on ${formatIst(releaseAt!)}`, hint: '' }
+      ? { key: 'review', label: 'Faculty review', done: true, started: true, detail: 'Reviewed', hint: '' }
       : { key: 'review', label: 'Faculty review', done: released, started: status === 'under_review' || status === 'ai_draft_ready' || status === 'reviewed', hint: 'Your faculty checks it and may adjust marks', runningText: 'Your faculty is reviewing it' },
-    { key: 'released', label: 'Released to you', done: released, started: released, hint: scheduled ? `Results open on ${formatIst(releaseAt!)}` : 'Marks, feedback and next steps appear here', ...(scheduled ? { runningText: `Scheduled · opens ${formatIst(releaseAt!)}` } : {}) },
+    scheduled
+      ? { key: 'released', label: 'Result scheduled', done: false, started: true, hint: '', runningText: `Your result will be available on ${formatIst(releaseAt!)}.` }
+      : { key: 'released', label: 'Released to you', done: released, started: released, hint: 'Marks, feedback and next steps appear here' },
   )
 
   // Everything before a done step is done too (e.g. after release), except optional steps that never ran.
@@ -180,8 +187,11 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
   const idx = defs.findIndex((d, i) => i > lastDone && !d.done && !(d.optional && !d.started))
   const stopped = status === 'needs_manual_review' || status === 'manual_review'
   const waiting = status === 'ready_for_evaluation'
+  // Round 12D #2: an earlier attempt is history. What it finished stays ticked; nothing else is "in progress".
+  const replaced = !isLatest && !released
   const steps: Step[] = defs.map((d, i) => {
     if (d.done) return { key: d.key, label: d.label, state: 'done', at: d.at, detail: d.detail, items: d.items?.length ? d.items : undefined }
+    if (replaced) return { key: d.key, label: d.label, state: 'skipped', detail: NOT_CONTINUED }
     // Still waiting for evaluation: a code check that hasn't started may yet run, so it stays upcoming.
     if ((i < idx || idx === -1) && !(waiting && d.optional && !d.started)) return { key: d.key, label: d.label, state: 'skipped', detail: /^Not run/.test(d.hint) ? d.hint : 'Not run for this submission' }
     if (i !== idx) return { key: d.key, label: d.label, state: 'upcoming', detail: d.hint }
@@ -199,8 +209,8 @@ export function buildPipeline(type: SubmissionType, status: string, events: Pipe
   })
   return {
     steps,
-    position: idx === -1 ? steps.length : idx + 1,
-    phase: idx === -1 ? 'done' : stopped ? 'stopped' : waiting ? 'waiting' : draftReady ? 'review' : 'running',
+    position: replaced ? lastDone + 1 : idx === -1 ? steps.length : idx + 1,
+    phase: replaced ? 'replaced' : idx === -1 ? 'done' : stopped ? 'stopped' : waiting ? 'waiting' : draftReady ? 'review' : 'running',
     startedAt: events[0]?.created_at,
     lastAt: events[events.length - 1]?.created_at,
     ...(scheduled ? { releaseAt: releaseAt! } : {}),
@@ -259,16 +269,11 @@ export function sortEvents<T extends { id: number; stage: string; created_at: st
 }
 
 /**
- * Round 11 #4: the student's simple progress, mapped from the real status only (no percentage, no time estimate):
- * Submission received → Checking your work → Waiting for faculty review → (Results scheduled) → Result available.
+ * Round 11 #4 / Round 12D #1: the student's simple progress, from the shared student status resolver
+ * (lib/studentStatus): Received → Checking → Faculty review → (Result scheduled) → Result available.
  * "Your faculty will mark it by hand" appears only when the server set needs_manual_review.
  */
-export interface SimpleStep {
-  key: 'received' | 'checking' | 'review' | 'scheduled' | 'result'
-  label: string
-  state: 'done' | 'current' | 'upcoming' | 'stopped'
-  detail?: string
-}
+export type SimpleStep = StatusStep
 export interface SimpleProgress {
   steps: SimpleStep[]
   /** One line: where the work is and what happens next */
@@ -277,47 +282,7 @@ export interface SimpleProgress {
   paused: boolean
 }
 
-const CHECKING = ['submitted', 'processing', 'ready_for_evaluation', 'evaluating']
-
-export function simpleProgress(status: string, events: Pick<PipelineEvent, 'stage' | 'message'>[], releaseAt?: string | null): SimpleProgress {
-  const released = status === 'released'
-  const manual = status === 'needs_manual_review' || status === 'manual_review'
-  const withFaculty = AFTER_REVIEW.includes(status) && !released
-  const scheduled = !!releaseAt && withFaculty
-  const checking = CHECKING.includes(status)
-  const paused = checking && status === 'ready_for_evaluation' && events.some((e) => e.stage === 'eval_paused')
-  const st = (done: boolean, current: boolean): SimpleStep['state'] => (done ? 'done' : current ? 'current' : 'upcoming')
-
-  const steps: SimpleStep[] = [
-    { key: 'received', label: 'Submission received', state: 'done' },
-    manual
-      ? { key: 'checking', label: 'Checking your work', state: 'stopped', detail: "We couldn't finish checking your work automatically." }
-      : {
-          key: 'checking',
-          label: 'Checking your work',
-          state: st(!checking, checking),
-          ...(paused ? { detail: 'Paused: the daily checking limit was reached. It resumes automatically.' } : {}),
-        },
-    {
-      key: 'review',
-      label: 'Waiting for faculty review',
-      state: manual ? 'current' : st(released || scheduled, withFaculty),
-      ...(manual ? { detail: 'Your faculty will mark it by hand.' } : {}),
-    },
-  ]
-  if (scheduled) steps.push({ key: 'scheduled', label: `Results scheduled · opens ${formatIst(releaseAt!)}`, state: 'current' })
-  steps.push({ key: 'result', label: 'Result available', state: st(released, false) })
-
-  const line = released
-    ? 'Your result is available.'
-    : manual
-      ? "We couldn't finish checking your work. Your faculty will mark it by hand."
-      : scheduled
-        ? `Reviewed · results open on ${formatIst(releaseAt!)}. You'll get a notification then.`
-        : withFaculty
-          ? 'Your work has been checked. Your faculty will review it before publishing your marks.'
-          : paused
-            ? 'Checking is paused for now and resumes automatically. Nothing is lost.'
-            : "We're checking your work."
-  return { steps, line, manual, paused }
+export function simpleProgress(status: string, events: Pick<PipelineEvent, 'stage' | 'message'>[], releaseAt?: string | null, isLatest = true): SimpleProgress {
+  const st = studentStatus({ status, is_latest: isLatest, release_at: releaseAt, paused: events.some((e) => e.stage === 'eval_paused') })
+  return { steps: st.steps, line: st.line, manual: st.key === 'manual', paused: st.key === 'paused' }
 }

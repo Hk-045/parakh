@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { pool } from '../lib/db.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { bundleFacts } from '../ingest/facts.js';
+import { presentCheck } from '../lib/checkLabels.js';
 import { SUBMISSION_BUCKET, signedUrl } from '../lib/storage.js';
 
 /**
@@ -64,12 +65,14 @@ submissionLiveRouter.get('/submissions/:id/events', requireAuth, async (req, res
   let guardText = (t: string) => t;
   if (student && s.status === 'released' && Date.now() <= new Date(s.deadline).getTime() && visible.length) {
     const { rows: g } = await pool.query(
-      `select b.checks, e.ai_result->'cross_check' as cross_check, s.type
+      `select b.checks, e.ai_result->'cross_check' as cross_check, s.type, s.assignment_id, s.sql_answers
          from public.submissions s left join public.evidence_bundles b on b.submission_id = s.id
          left join public.evaluations e on e.submission_id = s.id where s.id = $1`,
       [s.id],
     );
-    const secrets = answerSecrets(g[0]?.checks ?? {}, g[0]?.cross_check);
+    // Round 12D #4: the same protected answers as the result page (value checks, reference conditions).
+    const { protectSource } = await import('./student.js');
+    const secrets = answerSecrets(g[0]?.checks ?? {}, g[0]?.cross_check, await protectSource(g[0].assignment_id, g[0].sql_answers));
     guardText = (t: string) => hideAnswers(t, secrets, g[0]?.type === 'sql');
   }
   // Round 5 P1-3: a release scheduled for the deadline: the student sees "Reviewed · results open on <date>".
@@ -130,8 +133,9 @@ submissionLiveRouter.get('/faculty/submissions/:id', requireAuth, requireRole('f
       })),
     ),
     sql_check: checks?.sql ?? null,
-    excel_check: checks?.excel ?? null,
-    static_check: checks?.static ?? null,
+    // Round 12D #6: each check's name agrees with its result ("No .env file committed", not ".env committed ✓").
+    excel_check: checks?.excel ? { ...checks.excel, checks: (checks.excel.checks ?? []).map(presentCheck) } : null,
+    static_check: checks?.static ? { ...checks.static, checks: (checks.static.checks ?? []).map(presentCheck) } : null,
     // Safety stage: possible prompt injection (file:line + snippet) and secrets (masked values only).
     safety_check: checks?.safety ?? null,
     // Notebooks: the cell list for the faculty panel (first lines only; cells flagged by static checks are highlighted there).

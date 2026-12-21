@@ -2,6 +2,7 @@ import { ungroundedSqlClaims, type SqlAnswerFacts } from '../sql/facts.js';
 import type { AiEvaluation, Confidence, Evidence, FinalCriterion, Flag, StoredResult } from './schema.js';
 import { labelOverlap } from '../vision/crosscheck.js';
 import { categoryFor, type Category } from '../../lib/categories.js';
+import { SAMPLE_CRITERION, SAMPLES_UNCHECKED_REASON, hedgeSampleClaims, samplesUncheckedLine } from './samples.js';
 
 /**
  * Code checks on the AI's answer (CLAUDE.md §9): the AI is never trusted with arithmetic, limits,
@@ -56,6 +57,8 @@ export interface PostprocessInput {
    * submitted). The criterion that rests on them is at most medium confidence, and its reason says why.
    */
   samplesUnchecked?: boolean;
+  /** Round 12D #5: how many samples, and whether they cite pages (for the plain sentence) */
+  sampleFacts?: { count: number; cited: boolean };
   /** The work itself shows an error (a notebook traceback, a SQL query that failed): a claim that a name is invalid may be backed by it. */
   runtimeErrors?: boolean;
   /**
@@ -115,8 +118,8 @@ const KPI_DEPENDENT = /\bkpis?\b|summar|total|pivot|sumifs|calculat/i;
 /** Round 5 P0-1: cleaning criteria are not about formulas (code verifies them from the row count and unique ids). */
 const CLEANING_CRITERION = /clean|duplicat|dedup/i;
 /** Round 5 P1-6: criteria that rest on the student's sample question/answer pairs. */
-const SAMPLE_CRITERION = /evidence it works|sample (?:question|input|output|answer|chat)|question\/answer pairs?/i;
-const SAMPLES_UNCHECKED = 'answers not checked against the PDF (PDF not submitted)';
+// Round 12D #5: one sentence for samples nobody could check against the source PDF (samples.ts).
+const SAMPLES_UNCHECKED = SAMPLES_UNCHECKED_REASON;
 
 /** Applies the work caps to one criterion; returns the capped marks. Pure, unit-tested. */
 /** Criteria that credit values as correct (capped when the AI could not read the work). */
@@ -299,6 +302,14 @@ export function judgesResults(r: { name: string; description?: string; category?
   if (/readab|structure|document|comment|naming|style|README/i.test(r.name)) return false;
   return categoryFor(r.name, r.description ?? '', r.category) === 'correctness';
 }
+
+/**
+ * Round 12D #7: a skill whose own description says it judges the method only, with a wrong output judged under
+ * another skill ("Method only: … A wrong output is judged under Query correctness."). Full marks there with a wrong
+ * output is the rubric working as written, not the AI disagreeing with code.
+ */
+export const METHOD_ONLY = /\bmethod only\b|\bwrong output is (?:judged|marked|scored) (?:under|in|elsewhere)\b|\boutput (?:is )?(?:judged|marked|scored) (?:under|in) (?:another|a separate|the)\b/i;
+export const methodOnly = (r: { name: string; description?: string }) => METHOD_ONLY.test(`${r.description ?? ''}`);
 
 export function criterionFamilies(r: { name: string; description?: string; category?: string | null }): string[] {
   const cat = categoryFor(r.name, r.description ?? '', r.category);
@@ -621,7 +632,8 @@ export function postprocess(input: PostprocessInput): StoredResult {
     }
     // Full marks while citing a question the code check found wrong: the AI and the code disagree. Only for criteria that
     // judge results (final audit P1): readability, structure or documentation may rightly get full marks for a wrong query.
-    const wrong = judgesResults(r) ? kept.flatMap((e) => failedFor(e, qs, input.failedRefs ?? {})) : [];
+    // Round 12D #7: a method-only skill is not compared with output checks (its rubric sends a wrong output elsewhere).
+    const wrong = judgesResults(r) && !methodOnly(r) ? kept.flatMap((e) => failedFor(e, qs, input.failedRefs ?? {})) : [];
     if (marks === r.max_marks && wrong.length) {
       const list = [...new Set(wrong.map((w) => w.ref))].join(', ');
       notes.push(`full marks, but the code check found ${list} wrong`);
@@ -652,7 +664,10 @@ export function postprocess(input: PostprocessInput): StoredResult {
     // The student reads why the marks are lower than the AI's words suggest.
     const capWhy = capped ? notes.find((n) => n.startsWith('capped by code'))?.split(': ').slice(1).join(': ') : '';
     const body0 = capped ? `${got.reason} Marks capped at ${marks} of ${r.max_marks}: ${capWhy}.` : got.reason;
-    const body = input.samplesUnchecked && SAMPLE_CRITERION.test(`${r.name} ${r.description ?? ''}`) && !/not checked against the PDF/i.test(body0) ? `${body0} The answers were not checked against the PDF (PDF not submitted).` : body0;
+    // Round 12D #5: without the PDF, no claim that the samples were checked or show the app working.
+    const body = input.samplesUnchecked && SAMPLE_CRITERION.test(`${r.name} ${r.description ?? ''}`) && !/could not be checked because the source PDF/i.test(body0)
+      ? `${hedgeSampleClaims(body0)} ${samplesUncheckedLine(input.sampleFacts?.count, input.sampleFacts?.cited)}`
+      : body0;
     const level = levelFor(marks, r.levels);
     const reason = withLevel(body, level, r.levels);
     // The headline of a deduction (audit P1-9): the AI's own "lost because", or the code cap that took the marks.
@@ -792,7 +807,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
   }
   if (samplesCapped.length && confidence === 'high') {
     confidence = 'medium';
-    confidenceReasons.push('the sample answers were not checked against the PDF (PDF not submitted)');
+    confidenceReasons.push(SAMPLES_UNCHECKED_REASON);
   }
   if (staticDoubts.length && confidence === 'high') {
     confidence = 'medium';
@@ -815,8 +830,10 @@ export function postprocess(input: PostprocessInput): StoredResult {
     penalty_pct: pct,
     penalty_applied: penalty,
     total_after_penalty: round2(total - penalty),
-    strengths: ai.strengths,
+    // Round 12D #5: unchecked samples: the praise may not claim they were verified ("a correct refusal").
+    strengths: input.samplesUnchecked ? ai.strengths.map(hedgeSampleClaims) : ai.strengths,
     improvements: ai.improvements,
+    ...(input.samplesUnchecked ? { samples_unchecked: true } : {}),
     confidence,
     ai_confidence: ai.confidence,
     confidence_reasons: confidenceReasons,

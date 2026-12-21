@@ -38,8 +38,9 @@ export default function RequireRole({ role }: { role: Role }) {
 
   if (me.profile.role !== role) return <Navigate to={homePathFor(me.profile.role)} replace />
 
+  // Round 12D #9: a new person gets a fresh screen: no selection, open dialog or banner from the previous persona.
   return (
-    <AppShell>
+    <AppShell key={me.profile.id}>
       <Outlet />
     </AppShell>
   )

@@ -15,6 +15,7 @@ import { MiniTable, evidenceLabel, fmt } from '../faculty/SubmissionPanel'
 import { formatIst, formatIstDate } from '@/lib/deadline'
 import { lostMarks, matchImprovements, specificStrengths } from '@/lib/lostMarks'
 import { forStudent, reviewClosedText, studentCheckLabel } from '@/lib/studentWords'
+import { scorePct } from '@/lib/studentStatus'
 
 const day = (iso: string) => formatIstDate(iso)
 const initials = (name: string) =>
@@ -48,7 +49,8 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
   const crossKpi = r.checks_title === 'Dashboard numbers checked'
   // Round 6 §4: the top answers three questions from data already here: the score, the biggest gap (the
   // existing headline of the criterion with the lowest share of its marks) and how the code checks went.
-  const pct = r.max_total > 0 ? Math.round((r.total_after_penalty / r.max_total) * 100) : null
+  // Round 12D #3: from the raw marks shown beside it, one decimal at most (11.5/20 → 57.5%, never 58%).
+  const pct = scorePct(r.total_after_penalty, r.max_total)
   const gap = r.off_topic
     ? undefined
     : [...r.criteria].filter((c) => c.max_marks > 0 && c.marks < c.max_marks && c.reason).sort((a, b) => a.marks / a.max_marks - b.marks / b.max_marks)[0]
@@ -91,7 +93,7 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
             <span className="text-[44px] leading-none font-semibold tracking-tight tabular-nums sm:text-[48px]">{fmt(r.total_after_penalty)}</span>
             <span className="text-xl text-muted-foreground tabular-nums">/ {fmt(r.max_total)}</span>
           </div>
-          {pct !== null && <span className="text-[13px] font-medium text-muted-foreground tabular-nums">{pct}%</span>}
+          {pct !== null && <span className="text-[13px] font-medium text-muted-foreground tabular-nums" data-testid="score-pct">{pct}</span>}
         </div>
         <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -217,13 +219,19 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
               {form === c.criterion_id && <ConcernForm submissionId={s.id} criterionId={c.criterion_id} name={c.name} r={r} onDone={() => setForm(null)} />}
             </li>
           ))}
-          <li className="flex flex-col gap-1.5 border-t px-5 py-4 sm:px-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[13px] text-muted-foreground">Something else, or about the result as a whole?</span>
-            </div>
-            <ConcernSlot concern={latest(null)} canRaise={canRaise(null)} open={form === 'overall'} onOpen={() => setForm(form === 'overall' ? null : 'overall')} overall />
-            {form === 'overall' && <ConcernForm submissionId={s.id} criterionId={null} name="the overall result" r={r} onDone={() => setForm(null)} />}
-          </li>
+          {/* Round 12D #8: with the window closed and no overall request, the whole row goes (no orphan heading). */}
+          {(canRaise(null) || latest(null)) && (
+            <li className="flex flex-col gap-1.5 border-t px-5 py-4 sm:px-6" data-testid="overall-review">
+              {canRaise(null) && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[13px] text-muted-foreground">Something else, or about the result as a whole?</span>
+                </div>
+              )}
+              {!canRaise(null) && <span className="text-[13px] text-muted-foreground">About the result as a whole</span>}
+              <ConcernSlot concern={latest(null)} canRaise={canRaise(null)} open={form === 'overall'} onOpen={() => setForm(form === 'overall' ? null : 'overall')} overall />
+              {form === 'overall' && <ConcernForm submissionId={s.id} criterionId={null} name="the overall result" r={r} onDone={() => setForm(null)} />}
+            </li>
+          )}
         </ol>
       </section>
 
@@ -374,11 +382,14 @@ function SqlResults({ sql, answers, deadline }: { sql: NonNullable<StudentResult
   )
 }
 
+// Round 12D #6: five different states, never mixed up (absence of evidence is not "Passed").
 const MARK: Record<string, { kind: VerifyKind; label: string }> = {
   pass: { kind: 'passed', label: 'Passed' },
-  warn: { kind: 'warning', label: 'Check' },
+  warn: { kind: 'warning', label: 'Needs attention' },
   fail: { kind: 'failed', label: 'Failed' },
-  unverified: { kind: 'not_run', label: 'Unverified' },
+  unverified: { kind: 'not_run', label: 'Could not verify' },
+  skipped: { kind: 'not_run', label: 'Not checked' },
+  na: { kind: 'not_run', label: 'Not applicable' },
 }
 
 /** Round 5 P2-17: the "values open after the deadline" clause lives in one banner at the top, not in every reason. */
@@ -395,7 +406,7 @@ function ChecksList({ title, checks, deadline, kpi }: { title: string; checks: {
       {title && <h2 className="text-[15px] font-semibold">{title}</h2>}
       <ul className="flex flex-col">
         {checks.map((c, i) => {
-          const m = MARK[c.status] ?? { kind: 'not_run' as const, label: c.status }
+          const m = MARK[c.status] ?? { kind: 'not_run' as const, label: 'Not checked' }
           return (
             <li key={i} className="flex items-start gap-3 border-t py-2 text-sm first:border-t-0">
               <VerifyChip kind={m.kind} label={m.label} className="mt-0.5 shrink-0" />

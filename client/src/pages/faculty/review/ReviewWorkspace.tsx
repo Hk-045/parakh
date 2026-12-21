@@ -19,7 +19,7 @@ import ConfirmDialog from '@/components/ConfirmDialog'
 import { cn } from '@/lib/utils'
 import { TimelineDetails, fmt, needsReviewReason, type Detail, type Evidence } from '../SubmissionPanel'
 import EvidenceViewer, { type Focus, type Viewer } from './EvidenceViewer'
-import MarkingPanel, { initialMarking, type Marking, type ReviewData } from './MarkingPanel'
+import MarkingPanel, { ProtectedWarnings, initialMarking, useProtectedWarnings, type Marking, type ReviewData } from './MarkingPanel'
 import BulkRelease from './BulkRelease'
 import { closerLookReason } from './queueReason'
 import { AFTER_RELEASE, releaseMeans } from '@/lib/releasePolicy'
@@ -687,6 +687,7 @@ function SubmissionReview({
   // Before the deadline, a release asks first: feedback may hint at answers for students who haven't submitted (audit P0-3b).
   const [early, setEarly] = useState<{ next: boolean } | null>(null)
   const beforeDeadline = !!data && Date.now() < Date.parse(data.submission.deadline)
+  const earlyWarnings = useProtectedWarnings(data, marking, !!early)
 
   /** Release: unsaved edits (or a manual review never saved) are saved first, then the result goes to the student. */
   const release = useCallback(
@@ -930,6 +931,7 @@ function SubmissionReview({
             </span>
             {/* Round 12B #9: a released result closes resubmission. */}
             <span className="font-medium text-foreground">{data?.submission.student_name ?? 'The student'} can no longer resubmit after this.</span>
+            <ProtectedWarnings items={earlyWarnings.data?.protected_warnings} />
           </span>
         }
         confirmLabel="Release now"

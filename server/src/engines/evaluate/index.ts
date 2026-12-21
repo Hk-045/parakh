@@ -17,6 +17,7 @@ import { assignmentDatasetShape, cleaningCheck, datasetMismatch, differentDatase
 import { runStaticChecks, staticEventLine, staticFacts, type StaticReport } from '../static/index.js';
 import { safetyFacts, type SafetyReport } from '../../safety/index.js';
 import { formatIst } from '../../lib/time.js';
+import { sampleFacts } from './samples.js';
 
 /**
  * The evaluation job (CLAUDE.md §9): one AI call per submission, then code checks on the answer.
@@ -176,10 +177,12 @@ const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp
 /** PDF / screenshots the evaluator must see (dashboards; GenAI sample screenshots). */
 async function attachments(type: string, files: any[]): Promise<Anthropic.Beta.BetaContentBlockParam[]> {
   const blocks: Anthropic.Beta.BetaContentBlockParam[] = [];
-  const wanted = type === 'github' ? files.filter((f) => IMAGE_TYPES.has(f.mime)) : [];
+  // Round 12D #5: a GenAI repo may come with the PDF the student tested their app with: the samples are checked against it.
+  const wanted = type === 'github' ? files.filter((f) => IMAGE_TYPES.has(f.mime) || f.mime === 'application/pdf') : [];
   for (const [i, f] of wanted.slice(0, 20).entries()) {
     const data = (await downloadSubmissionFile(f.path)).toString('base64');
     if (f.mime === 'application/pdf') {
+      if (type === 'github') blocks.push({ type: 'text', text: `The PDF the student tested their app with (${f.name}). Check each sample answer and its page citation against it; say which ones match.` });
       blocks.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data }, title: f.name });
     } else if (IMAGE_TYPES.has(f.mime)) {
       blocks.push({ type: 'text', text: type === 'dashboard' ? `Page ${i + 1} (${f.name}):` : `Screenshot ${i + 1} (${f.name}):` });
@@ -479,6 +482,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     sqlFacts: answerFacts.length ? { answers: answerFacts, tables, columns: schemaColumns(a.sql_schema ?? '') } : undefined,
     // Round 5 P1-6: GenAI sample answers; the source PDF is not part of the submission, so nobody checks them against it.
     samplesUnchecked: s.type === 'github' && ((s.sample_outputs ?? []) as unknown[]).length > 0 && !files.some((f) => /\.pdf$/i.test(f.name ?? '')),
+    sampleFacts: sampleFacts(s.sample_outputs),
     runtimeErrors: !!(s.bundle?.errors?.length || sqlCheck?.results.some((r) => r.status === 'error' || r.status === 'dialect_error')),
     staticMissing: staticCheck ? staticCheck.checks.filter((c) => c.missing).map((c) => ({ id: c.id, label: c.label, detail: c.detail, topics: c.topics, refs: c.refs, check: c.label })) : undefined,
     vision: isVision ? { crossChecked: cross?.total ?? 0, allMatch: !!cross && cross.total > 0 && cross.matched === cross.total, matched: cross?.matched ?? 0 } : undefined,

@@ -1,4 +1,5 @@
 import { formatIst, relativeDeadline } from './deadline'
+import { studentStatus } from './studentStatus'
 import type { Tone } from '@/components/StatusBadge'
 import type { SubmissionType } from './assignments'
 
@@ -48,6 +49,8 @@ export interface HistoryItem {
   is_latest: boolean
   /** Released results only: when the concern window closes */
   concerns_close_at?: string | null
+  /** Round 12D #1: the faculty scheduled the release for this time (not out yet) */
+  release_at?: string | null
 }
 
 export interface StudentAssignment {
@@ -111,6 +114,11 @@ export interface Receipt {
   total_marks: number
   can_resubmit: boolean
   resubmit_request?: { reason: string; requested_at: string } | null
+  /** Round 12D #1: release scheduled by the faculty (not out yet) */
+  release_at?: string | null
+  /** Round 12D #2: the latest submission for this assignment (an earlier attempt links to it) */
+  latest_id?: string | null
+  latest_receipt?: string | null
   /** Only once the result is released; null before that (nothing of the AI draft or review leaks). */
   result: StudentResult | null
 }
@@ -259,28 +267,22 @@ export function formatWhen(iso: string) {
   return formatIst(iso)
 }
 
-const WITH_FACULTY = ['ai_draft_ready', 'under_review', 'reviewed']
-
 /** Round 11 #5: the next action on a home row. Start/Continue open the assignment; the others the submission. */
 export type RowAction = 'Start assignment' | 'Continue' | 'View submission' | 'View result' | 'View assignment'
 
-/** Status + next action for one row of the student home. `draft`: answers saved on this device, not submitted yet. */
+/**
+ * Status + next action for one row of the student home. `draft`: answers saved on this device, not submitted yet.
+ * Round 12D #1: a submitted row reads its words from the shared resolver (lib/studentStatus), like every other page.
+ */
 export function rowState(a: StudentListItem, now: number, draft = false): {
   label: string
   tone: Tone
   action: RowAction
 } {
   if (a.result) return { label: 'Released', tone: 'success', action: 'View result' }
-  if (a.latest?.status === 'needs_manual_review') return { label: 'Needs manual review', tone: 'error', action: 'View submission' }
-  if (a.latest && LIVE.includes(a.latest.status)) {
-    const label = 'Checking your work'
-    return { label: a.latest.is_late ? `${label} · Late` : label, tone: a.latest.is_late ? 'warning' : 'neutral', action: 'View submission' }
-  }
   if (a.latest) {
-    // AI draft ready, under review, reviewed (or release scheduled): the work is with the faculty now.
-    if (a.latest.release_at && WITH_FACULTY.includes(a.latest.status)) return { label: `Reviewed · results open on ${formatIst(a.latest.release_at)}`, tone: 'neutral', action: 'View submission' }
-    const label = WITH_FACULTY.includes(a.latest.status) ? 'Waiting for faculty review' : 'Submitted'
-    return { label: a.latest.is_late ? `${label} · Late` : label, tone: a.latest.is_late ? 'warning' : 'neutral', action: 'View submission' }
+    const st = studentStatus({ status: a.latest.status, is_latest: true, release_at: a.latest.release_at, is_late: a.latest.is_late })
+    return { label: st.label, tone: st.tone, action: st.key === 'released' ? 'View result' : 'View submission' }
   }
   if (a.closed) return { label: 'Closed', tone: 'neutral', action: 'View assignment' }
   const action = draft ? 'Continue' : 'Start assignment'

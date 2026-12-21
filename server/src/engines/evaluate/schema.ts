@@ -146,4 +146,6 @@ export interface StoredResult {
   static_checks?: { total: number; passed: number };
   /** Secrets found by code (masked), with advice for the student */
   security?: { label: string; at: string; masked: string; advice: string }[];
+  /** Round 12D #5: GenAI samples came without the source PDF, so nobody checked them (words only; marks unchanged) */
+  samples_unchecked?: boolean;
 }

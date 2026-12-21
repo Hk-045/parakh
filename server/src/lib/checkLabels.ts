@@ -1,0 +1,81 @@
+/**
+ * Round 12D #6: a code check's name must agree with its result. Stored names such as ".env committed" read as a
+ * finding even when the check passed ("no .env file committed"), so a chip said the opposite of its evidence. Names
+ * are shown from the check's state: "No .env file committed" / ".env file committed" / "Environment file check".
+ * Absence of evidence is never "passed": a check that found nothing to look at reads "Could not verify".
+ * Display only: stored results, marks and the facts the AI read are unchanged. One place for faculty and students.
+ */
+
+export interface CheckLike {
+  id?: string;
+  label: string;
+  status: string;
+  detail?: string;
+}
+
+/** Names that state a problem: on a pass they need "No …" (or a neutral name otherwise). */
+const POLARITY: Record<string, { pass: string; problem: string; neutral: string }> = {
+  '.env committed': { pass: 'No .env file committed', problem: '.env file committed', neutral: 'Environment file check' },
+  'data leakage': { pass: 'No data leakage found', problem: 'Possible data leakage', neutral: 'Data leakage check' },
+  'errors in outputs': { pass: 'No errors in outputs', problem: 'Errors in outputs', neutral: 'Errors in outputs check' },
+  'typed numbers': { pass: 'No typed numbers in formula columns', problem: 'Typed numbers in formula columns', neutral: 'Typed numbers check' },
+  'error cells': { pass: 'No error cells', problem: 'Error cells', neutral: 'Error cells check' },
+  'hardcoded numbers': { pass: 'No hardcoded numbers in formulas', problem: 'Hardcoded numbers in formulas', neutral: 'Hardcoded numbers check' },
+  'external links': { pass: 'No links to other workbooks', problem: 'Links to other workbooks', neutral: 'External links check' },
+  'prompt injection': { pass: 'No hidden instructions found', problem: 'Possible hidden instructions', neutral: 'Hidden instructions check' },
+  'secrets': { pass: 'No secrets found', problem: 'Possible secret found — value hidden', neutral: 'Secrets check' },
+  'hardcoded output': { pass: 'Answers read from the tables', problem: 'Answer entered manually', neutral: 'Hardcoded output check' },
+  'missing files': { pass: 'No files missing', problem: 'Files missing', neutral: 'Required files check' },
+};
+
+/** A "pass" whose detail only says nothing was found to look at: not a pass. */
+const NOTHING_TO_CHECK = /^(?:no fit before the split found|nothing to check|no (?:formulas|outputs|cells) to check)\b/i;
+
+const PASS = ['pass', 'ok', 'passed'];
+const PROBLEM = ['fail', 'warn', 'failed', 'warning'];
+
+/** The state a check is shown with: pass / fail / warn / unverified (could not verify) / skipped (not checked) / na. */
+export function presentStatus(c: CheckLike): string {
+  if (PASS.includes(c.status) && c.detail && NOTHING_TO_CHECK.test(c.detail.trim())) return 'unverified';
+  return c.status;
+}
+
+/** The name a check is shown with, agreeing with its state. Unknown names come back as stored. */
+export function presentLabel(c: CheckLike): string {
+  const p = POLARITY[c.label.trim().toLowerCase()];
+  if (!p) return c.label;
+  const st = presentStatus(c);
+  if (PASS.includes(st)) return p.pass;
+  if (PROBLEM.includes(st)) return p.problem;
+  return p.neutral;
+}
+
+export function presentCheck<T extends CheckLike>(c: T): T {
+  return { ...c, label: presentLabel(c), status: presentStatus(c) };
+}
+
+/**
+ * Evidence that cites a check by name ({ check: ".env committed" }) shows the same name as the check itself. Checks
+ * are looked up by their stored label; a check no list knows keeps its name unless the name alone is ambiguous
+ * (then the neutral name).
+ */
+export function presentEvidenceChecks<T extends { check?: string }>(evidence: T[] | undefined, checks: CheckLike[]): T[] {
+  if (!Array.isArray(evidence)) return evidence as unknown as T[];
+  const byLabel = new Map(checks.map((c) => [c.label.trim().toLowerCase(), c]));
+  return evidence.map((e) => {
+    if (!e || typeof e.check !== 'string') return e;
+    const key = e.check.trim().toLowerCase();
+    const c = byLabel.get(key);
+    if (c) return { ...e, check: presentLabel(c) };
+    const p = POLARITY[key];
+    return p ? { ...e, check: p.neutral } : e;
+  });
+}
+
+/** Every check a result can cite (Excel, static, safety), from the evidence bundle's checks. */
+export function allChecks(checks: any): CheckLike[] {
+  return [
+    ...((checks?.excel?.checks ?? []) as CheckLike[]),
+    ...((checks?.static?.checks ?? []) as CheckLike[]),
+  ].filter((c) => c && typeof c.label === 'string');
+}

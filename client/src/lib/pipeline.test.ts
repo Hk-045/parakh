@@ -46,7 +46,8 @@ check('released: every step done (or not run), none current', s4.every((s) => s 
   const b = simpleProgress('ai_draft_ready', [])
   check('simple: AI draft ready → Waiting for faculty review, no "AI draft" wording', cur(b) === 'review' && /checked\. Your faculty will review it before publishing/.test(b.line) && !/AI draft/.test(JSON.stringify(b)), b.line)
   const c = simpleProgress('reviewed', [], '2026-12-24T12:30:00Z')
-  check('simple: scheduled → Results scheduled step with the IST date', cur(c) === 'scheduled' && /Results scheduled · opens 24 Dec, 18:00 IST/.test(c.steps.find((x) => x.key === 'scheduled')!.label) && c.steps.find((x) => x.key === 'review')!.state === 'done', JSON.stringify(c.steps))
+  // Round 12D #1: Received ✓ → Checking ✓ → Faculty review ✓ → Result scheduled (current) → Result available.
+  check('simple: scheduled → Result scheduled step with the IST date', cur(c) === 'scheduled' && c.steps.find((x) => x.key === 'scheduled')!.label === 'Result scheduled' && /Opens 24 Dec, 18:00 IST/.test(c.steps.find((x) => x.key === 'scheduled')!.detail ?? '') && c.steps.find((x) => x.key === 'review')!.state === 'done' && c.line === 'Your work has been reviewed. Your result will be available on 24 Dec, 18:00 IST.', JSON.stringify(c))
   const d = simpleProgress('released', [])
   check('simple: released → every step done, no scheduled step', d.steps.every((x) => x.state === 'done') && !d.steps.some((x) => x.key === 'scheduled'))
   const e = simpleProgress('needs_manual_review', [])

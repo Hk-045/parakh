@@ -427,7 +427,8 @@ async function sqlChecks(a: AssignmentForCheck, answers: string[]): Promise<{ ch
 
 // ---------------------------------------------------------------------------
 /** GenAI repos may attach up to 3 screenshots of the app's output. */
-export const GENAI_SCREENSHOTS = { exts: ['png', 'jpg', 'jpeg'], maxFiles: 3, label: "up to 3 PNG/JPG screenshots of your app's output" };
+// Round 12D #5: plus, optionally, the PDF the student tested their app with (its samples are checked against it).
+export const GENAI_SCREENSHOTS = { exts: ['png', 'jpg', 'jpeg', 'pdf'], maxFiles: 4, label: "up to 3 PNG/JPG screenshots of your app's output, and the PDF you tested with (optional)" };
 
 /** GenAI evidence: how many sample input/output pairs the task, the form and the rubric ask for. */
 export const SAMPLE_PAIRS = 3;
@@ -509,9 +510,17 @@ export async function runQuickChecks(a: AssignmentForCheck, input: SubmissionInp
         result.repo = r.repo;
       }
       if (genai) {
-        const pairs = samplePairChecks(input.sample_outputs ?? [], files.length);
+        // Screenshots come first (samples point at them by index); the tested PDF, if any, comes last.
+        const pdfs = files.filter((f) => extOf(f.originalname) === 'pdf');
+        const images = files.length - pdfs.length;
+        const pairs = samplePairChecks(input.sample_outputs ?? [], images);
         checks.push(...pairs.checks);
         result.sample_outputs = pairs.pairs;
+        if (pdfs.length > 1) checks.push({ level: 'error', text: 'Attach one PDF: the one you tested your app with.' });
+        else if (images > 3) checks.push({ level: 'error', text: 'Attach at most 3 screenshots.' });
+        else if (pdfs.length === 1 && files[files.length - 1] !== pdfs[0]) checks.push({ level: 'error', text: "Couldn't read the order of your files. Remove the PDF and attach it again." });
+        else if (pdfs.length === 1) checks.push({ level: 'ok', text: `PDF you tested with attached (${pdfs[0].originalname}): your sample answers are checked against it.` });
+        else if (pairs.pairs.length) checks.push({ level: 'hint', text: 'Optional: attach the PDF you tested with, so your sample answers can be checked against it.' });
       }
     }
   }

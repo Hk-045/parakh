@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { hideTest } from '../lib/testData.js';
-import { answerSecrets, guardDeep, hideAnswers } from '../lib/answer-guard.js';
+import { answerSecrets, guardDeep, hideAnswers, type ProtectSource } from '../lib/answer-guard.js';
+import { hedgeSampleClaims, isSampleCriterion, presentUncheckedSamples, samplesWereUnchecked } from '../engines/evaluate/samples.js';
+import { allChecks, presentCheck, presentEvidenceChecks } from '../lib/checkLabels.js';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { datasetBytes, datasetMime, readTable } from '../assignments/dataset.js';
@@ -160,7 +162,9 @@ studentRouter.get('/student/assignments/:id', async (req, res) => {
     pool.query(`select id, name from public.cohorts where id = any($1) order by name`, [a.my_cohort_ids]),
     pool.query(
       `select s.id, s.receipt_code, s.submitted_at, s.is_late, s.late_penalty_pct::float as late_penalty_pct, s.status, s.is_latest,
-              (select e.concerns_close_at from public.evaluations e where e.submission_id = s.id and e.released_at is not null) as concerns_close_at
+              (select e.concerns_close_at from public.evaluations e where e.submission_id = s.id and e.released_at is not null) as concerns_close_at,
+              -- Round 12D #1: a release scheduled by the faculty (not out yet), so every page says the same thing.
+              (select e.release_at from public.evaluations e where e.submission_id = s.id and e.released_at is null and e.release_at is not null) as release_at
          from public.submissions s where s.assignment_id = $1 and s.student_id = $2 order by s.submitted_at desc`,
       [a.id, req.user!.id],
     ),
@@ -500,7 +504,11 @@ studentRouter.get('/student/submissions/:id', async (req, res) => {
             a.total_marks::float as total_marks, a.domain,
             (select c.name from public.cohorts c where c.id = s.cohort_id) as cohort_name,
             (select p.name from public.cohort_faculty cf join public.profiles p on p.id = cf.faculty_id
-              where cf.cohort_id = s.cohort_id order by (p.id = a.created_by) desc, p.name limit 1) as faculty_name
+              where cf.cohort_id = s.cohort_id order by (p.id = a.created_by) desc, p.name limit 1) as faculty_name,
+            -- Round 12D #1/#2: the scheduled release time, and (for an earlier attempt) where the latest one is.
+            (select e.release_at from public.evaluations e where e.submission_id = s.id and e.released_at is null and e.release_at is not null) as release_at,
+            (select l.id from public.submissions l where l.assignment_id = s.assignment_id and l.student_id = s.student_id and l.is_latest) as latest_id,
+            (select l.receipt_code from public.submissions l where l.assignment_id = s.assignment_id and l.student_id = s.student_id and l.is_latest) as latest_receipt
        from public.submissions s join public.assignments a on a.id = s.assignment_id
       where s.id = $1 and s.student_id = $2${hideTest('a')}`,
     [req.params.id, req.user!.id],
@@ -517,7 +525,7 @@ studentRouter.get('/student/submissions/:id', async (req, res) => {
       s.is_latest && s.status !== 'released' && (Date.now() <= new Date(s.deadline).getTime() || !!s.resubmit_requested_at),
     resubmit_request: s.is_latest && s.resubmit_requested_at && s.status !== 'released' ? { reason: s.resubmit_reason, requested_at: s.resubmit_requested_at } : null,
     // Nothing of the evaluation (AI draft or a saved review) before release.
-    result: s.status === 'released' ? await releasedResult(s.id, s.assignment_id, cohort_id, s.deadline, s.type) : null,
+    result: s.status === 'released' ? await releasedResult(s.id, s.assignment_id, cohort_id, s.deadline, s.type, s.sql_answers, s.sample_outputs) : null,
   });
 });
 
@@ -527,7 +535,7 @@ export const COHORT_AVERAGE_MIN = 5;
 type Check = { label: string; status: string; detail: string };
 
 /** The released result as the student sees it. Expected SQL rows and KPI values only after the deadline. */
-async function releasedResult(submissionId: string, assignmentId: string, cohortId: string | null, deadline: string, type: string) {
+async function releasedResult(submissionId: string, assignmentId: string, cohortId: string | null, deadline: string, type: string, ownSql: unknown, samples?: unknown) {
   const { rows } = await pool.query(
     `select e.id, e.final_result, e.ai_result, e.badge, e.released_at, e.concerns_close_at, e.total_final::float as total_final,
             e.reviewed_at, e.released_by, rp.name as reviewed_by_name, lp.name as released_by_name, e.rereleased_at, b.checks
@@ -542,12 +550,33 @@ async function releasedResult(submissionId: string, assignmentId: string, cohort
   if (!e?.final_result) return null;
   const open = !e.concerns_close_at || Date.now() <= new Date(e.concerns_close_at).getTime();
   // The cohort average, this result's concerns and the reply hint don't depend on each other: one wait, not three.
-  const [avg, concerns, replyHintText] = await Promise.all([
+  const [avg, concerns, replyHintText, protect] = await Promise.all([
     cohortAverage(assignmentId, cohortId),
     concernsForResult(e.id),
     open ? replyHint(e.released_by, e.released_by_name) : Promise.resolve(null),
+    Date.now() > new Date(deadline).getTime() ? Promise.resolve(undefined) : protectSource(assignmentId, ownSql),
   ]);
-  return studentResultView({ e, deadline, type, avg, concerns, replyHintText, open });
+  return studentResultView({ e, deadline, type, avg, concerns, replyHintText, open, protect, samples });
+}
+
+/**
+ * Round 12D #4: what this assignment protects until its deadline, read from the assignment itself (provenance):
+ * the value checks' expected values, the SQL reference queries, the student's own SQL (theirs to read) and the task
+ * text (values students are given are never secrets).
+ */
+export async function protectSource(assignmentId: string, ownSql: unknown): Promise<ProtectSource> {
+  const [a, qs] = await Promise.all([
+    pool.query(`select problem_statement, type_config from public.assignments where id = $1`, [assignmentId]),
+    pool.query(`select label, prompt, reference_query from public.sql_questions where assignment_id = $1 order by position`, [assignmentId]),
+  ]);
+  const tc = a.rows[0]?.type_config ?? {};
+  const own = Array.isArray(ownSql) ? (ownSql as { label?: string; query?: string }[]).map((x) => ({ label: String(x.label ?? ''), query: String(x.query ?? '') })) : [];
+  return {
+    value_checks: ((tc.value_checks ?? []) as { label: string; expected: string; percent?: boolean }[]).filter((v) => v && v.expected !== undefined),
+    reference_queries: qs.rows.map((q) => ({ label: q.label, query: q.reference_query ?? '' })),
+    own_sql: own,
+    public_text: [a.rows[0]?.problem_statement ?? '', ...qs.rows.map((q) => q.prompt ?? ''), ...((tc.questions ?? []) as { prompt?: string }[]).map((q) => q.prompt ?? '')].join('\n'),
+  };
 }
 
 /** Released results in the student's batch for this assignment (the page shows the average from 5 up). */
@@ -585,14 +614,25 @@ export function studentResultView(o: {
   concerns: Awaited<ReturnType<typeof concernsForResult>>;
   replyHintText: string | null;
   open: boolean;
+  /** Round 12D #4: the assignment's protected answers (before the deadline) */
+  protect?: ProtectSource;
+  /** Round 12D #5: the student's sample pairs (GenAI), for the "could not be checked" sentence */
+  samples?: unknown;
 }) {
   const { e, deadline, type, avg, concerns, replyHintText, open } = o;
-  const f = e.final_result;
   const ai = e.ai_result ?? {};
+  // Round 12D #5: without the source PDF, no claim that the samples were checked (the AI's words; the faculty's stay).
+  const unchecked = samplesWereUnchecked(ai);
+  const f = unchecked
+    ? (() => {
+        const shown = presentUncheckedSamples(e.final_result, o.samples, isSampleCriterion);
+        return { ...shown, strengths: ((e.final_result.strengths ?? []) as string[]).map((t) => (aiOwn(ai.strengths, t) ? hedgeSampleClaims(t) : t)) };
+      })()
+    : e.final_result;
   const afterDeadline = Date.now() > new Date(deadline).getTime();
   const checks = e.checks ?? {};
   // Before the deadline, the words never quote an expected value or spell out the SQL fix (audit P0-3a).
-  const secrets = afterDeadline ? null : answerSecrets(checks, ai.cross_check);
+  const secrets = afterDeadline ? null : answerSecrets(checks, ai.cross_check, o.protect ?? {});
   const guard = (t: string) => (secrets ? hideAnswers(t, secrets, type === 'sql') : t);
   // SQL: ✓/✗ per question and the student's own output; the expected rows only once the deadline has passed.
   const sql = checks.sql
@@ -619,10 +659,11 @@ export function studentResultView(o: {
     ? (checks.excel.checks as any[])
         // Round 7: with no formulas, "Typed numbers" checked nothing; it is not shown as passed (stored results too).
         .filter((c) => c.status !== 'skipped' && !(c.id === 'typed_numbers' && checks.excel.formula_count === 0 && c.status === 'pass'))
-        .map((c) => ({ label: c.label, status: c.status, detail: c.detail }))
+        // Round 12D #6: the name agrees with the result ("No typed numbers in formula columns" on a pass).
+        .map((c) => presentCheck({ label: c.label, status: c.status, detail: c.detail }))
     : null;
   const stat: Check[] | null = checks.static
-    ? (checks.static.checks as any[]).filter((c) => c.status !== 'na' && c.status !== 'info').map((c) => ({ label: c.label, status: c.status, detail: c.detail }))
+    ? (checks.static.checks as any[]).filter((c) => c.status !== 'na' && c.status !== 'info').map((c) => presentCheck({ label: c.label, status: c.status, detail: c.detail }))
     : null;
   const cross = ai.cross_check
     ? (ai.cross_check.results as any[]).filter((r) => r.status !== 'not_run').map((r) => ({
@@ -666,7 +707,7 @@ export function studentResultView(o: {
       max_marks: c.max_marks,
       reason: guard(c.reason),
       lost_because: c.lost_because || null,
-      evidence: c.evidence ?? [],
+      evidence: presentEvidenceChecks(c.evidence ?? [], allChecks(checks)),
       adjusted: !!c.edited,
       faculty_note: c.concern_note || c.faculty_note || null,
     })),
@@ -685,8 +726,9 @@ export function studentResultView(o: {
       marks_before: c.marks_before,
       marks_after: c.marks_after,
     })),
-    strengths: ((f.strengths ?? []) as string[]).map(guard),
-    improvements: ((f.improvements ?? []) as string[]).map(guard),
+    // Round 12D #4: a point the faculty wrote (not one of the AI's) is theirs, word for word; the AI's are guarded.
+    strengths: ((f.strengths ?? []) as string[]).map((t, i) => (aiOwn(ai.strengths, e.final_result.strengths?.[i]) ? guard(t) : t)),
+    improvements: ((f.improvements ?? []) as string[]).map((t) => (aiOwn(ai.improvements, t) ? guard(t) : t)),
     note_to_student: f.note_to_student || null,
     answers_hidden_until: afterDeadline ? null : deadline,
     cohort_average: avg.n >= COHORT_AVERAGE_MIN && avg.avg !== null ? Math.round(avg.avg * 10) / 10 : null,
@@ -704,8 +746,15 @@ export function studentResultView(o: {
   return secrets ? guardDeep(result, secrets, type === 'sql', STUDENT_OWN) : result;
 }
 
-/** Text in a released result that is the student's own: their output and their concern messages. */
-const STUDENT_OWN = new Set(['got_preview', 'got_rows', 'message']);
+const aiOwn = (list: unknown, t: string) => Array.isArray(list) && list.includes(t);
+
+/**
+ * Text in a released result that is not redacted: the student's own (their output, their concern messages) and,
+ * Round 12D #4, the faculty's own words (note to the student, notes on a skill, replies to review requests, and
+ * feedback points they wrote, which were guarded above only when they are the AI's). The faculty sees a warning
+ * at preview and release when their words name a protected value.
+ */
+const STUDENT_OWN = new Set(['got_preview', 'got_rows', 'message', 'note_to_student', 'faculty_note', 'faculty_reply', 'strengths', 'improvements']);
 
 /** My released results, newest first (the Results page). */
 studentRouter.get('/student/results', async (req, res) => {

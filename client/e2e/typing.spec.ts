@@ -42,7 +42,12 @@ async function token(page: Page): Promise<string> {
 
 test('SQL answer boxes: 300 characters, three ways, exact after save and reload', async ({ page }) => {
   await demoLogin(page, 'Student')
-  await page.getByRole('link', { name: /Joins and GROUP BY practice/ }).first().click()
+  // Straight to the assignment page: once the demo student has submitted it (shared data), the home row opens the
+  // receipt instead, and the form is still there for a resubmission.
+  const API = process.env.E2E_API ?? 'http://localhost:4000'
+  const list = (await (await fetch(`${API}/api/student/assignments`, { headers: { Authorization: `Bearer ${await token(page)}` } })).json()) as { assignments: { id: string; title: string }[] }
+  const target = list.assignments.find((x) => /Joins and GROUP BY practice/.test(x.title))!
+  await page.goto(`/student/assignments/${target.id}`)
   const ways: Way[] = ['keys', 'pipelined', 'script']
   const boxes = ways.map((_, i) => page.getByRole('textbox', { name: `Your query for Q${i + 1}` }))
   await expect(boxes[0]).toBeVisible({ timeout: 30_000 })

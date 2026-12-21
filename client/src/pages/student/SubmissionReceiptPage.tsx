@@ -8,6 +8,7 @@ import { MANUAL_REVIEW_TEXT, formatWhen, type Receipt } from '@/lib/student'
 import { buildPipeline, clock, elapsed, useSubmissionEvents, type Pipeline } from '@/lib/pipeline'
 import { plainWords, simpleProgress, type SimpleStep } from '@/lib/pipelineSteps'
 import { forStudent, reviewClosedText, reviewWindowOpen } from '@/lib/studentWords'
+import { REPLACED_BADGE, REPLACED_LINE, REPLACED_TITLE, studentStatus } from '@/lib/studentStatus'
 import PageHeader from '@/components/PageHeader'
 import PipelineTimeline from '@/components/PipelineTimeline'
 import StatusBadge from '@/components/StatusBadge'
@@ -59,7 +60,9 @@ export default function SubmissionReceiptPage() {
   const s = q.data
   const status = live.data?.status ?? s.status
   const reason = live.data?.manual_review_reason ?? s.manual_review_reason
-  const pipeline = buildPipeline(s.type, status, live.data?.events ?? [], live.data?.release_at)
+  // Round 12D #1: the receipt itself carries the scheduled time, so the page is right before (and without) polling.
+  const releaseAt = live.data ? live.data.release_at ?? null : s.release_at ?? null
+  const pipeline = buildPipeline(s.type, status, live.data?.events ?? [], releaseAt, s.is_latest)
   const meta = [s.cohort_name, TYPE_LABEL[s.type], `${s.total_marks} marks`].filter(Boolean).join(' · ')
   const showTimeline = params.get('view') === 'timeline'
   // Off-topic warning (the server adds it only before the deadline): no marks, just a nudge to check the link or file.
@@ -98,12 +101,12 @@ export default function SubmissionReceiptPage() {
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <StatusBadge label={meta} tone="neutral" />
         {s.is_late ? <StatusBadge status="late" label={`Late · −${s.late_penalty_pct}% at release`} /> : <StatusBadge status="on_time" />}
-        {!s.is_latest && <StatusBadge label="Replaced by a later submission" tone="neutral" />}
+        {!s.is_latest && <StatusBadge label={REPLACED_BADGE} tone="neutral" />}
       </div>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(300px,2fr)]">
         <div className="flex min-w-0 flex-col gap-4">
-          {status === 'needs_manual_review' && (
+          {status === 'needs_manual_review' && s.is_latest && (
             <section className="flex gap-3 rounded-xl bg-status-warning-bg px-4 py-4 text-status-warning-fg sm:px-5" role="status">
               <TriangleAlert className="mt-0.5 size-5 shrink-0" />
               <div className="flex flex-col gap-1 text-sm">
@@ -133,7 +136,7 @@ export default function SubmissionReceiptPage() {
               </div>
             </section>
           )}
-          <StepsCard status={status} pipeline={pipeline} events={live.data?.events ?? []} isLatest={s.is_latest} loading={!live.data && !live.error} error={live.error} />
+          <StepsCard status={status} pipeline={pipeline} releaseAt={releaseAt} events={live.data?.events ?? []} isLatest={s.is_latest} latestId={s.latest_id ?? null} loading={!live.data && !live.error} error={live.error} />
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4">
@@ -202,7 +205,7 @@ export default function SubmissionReceiptPage() {
  * Round 11 #4: simple steps first (mapped from the real status: no percentage, no time estimate) with one
  * next-step line; the detailed pipeline is behind "View processing details".
  */
-function StepsCard({ status, pipeline, events, isLatest, loading, error }: { status: string; pipeline: Pipeline; events: { id: number; stage: string; message: string; created_at: string }[]; isLatest: boolean; loading: boolean; error: Error | null }) {
+function StepsCard({ status, pipeline, releaseAt, events, isLatest, latestId, loading, error }: { status: string; pipeline: Pipeline; releaseAt: string | null; events: { id: number; stage: string; message: string; created_at: string }[]; isLatest: boolean; latestId: string | null; loading: boolean; error: Error | null }) {
   const running = pipeline.phase === 'running'
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -217,7 +220,9 @@ function StepsCard({ status, pipeline, events, isLatest, loading, error }: { sta
   // Round 6 §5: the count is of steps actually finished (real states, no estimate).
   const completed = pipeline.steps.filter((x) => x.state === 'done').length
   const pill =
-    pipeline.phase === 'done'
+    pipeline.phase === 'replaced'
+      ? `${REPLACED_TITLE} · ${completed} of ${n} steps done before it was replaced`
+      : pipeline.phase === 'done'
       ? 'All steps done'
       : pipeline.phase === 'stopped'
         ? `Stopped · ${completed} of ${n} completed`
@@ -228,22 +233,29 @@ function StepsCard({ status, pipeline, events, isLatest, loading, error }: { sta
           : pipeline.phase === 'review'
             ? `${completed} of ${n} completed · with your faculty`
           : `${completed} of ${n} completed${time ? ` · ${time}` : ''}`
-  const simple = simpleProgress(status, events, pipeline.releaseAt)
+  const simple = simpleProgress(status, events, releaseAt, isLatest)
+  const st = studentStatus({ status, is_latest: isLatest, release_at: releaseAt })
   return (
-    <section className="rounded-xl border bg-card px-4 py-5 sm:px-7 sm:py-6" aria-live="polite">
+    <section className="rounded-xl border bg-card px-4 py-5 sm:px-7 sm:py-6" aria-live={isLatest ? 'polite' : undefined} data-testid="progress-card">
       <div className="mb-4">
-        <h2 className="text-lg font-semibold">{isLatest ? 'Your progress' : 'Earlier submission'}</h2>
+        <h2 className="text-lg font-semibold">{isLatest ? 'Your progress' : REPLACED_TITLE}</h2>
         {/* On manual review the banner above already says it; the line is not repeated. */}
-        {(!isLatest || !simple.manual) && <p className="text-[15px] text-[#34403A]">{isLatest ? simple.line : 'Only your latest submission is evaluated.'}</p>}
+        {(!isLatest || !simple.manual) && <p className="text-[15px] text-[#34403A]">{simple.line}</p>}
+        {!isLatest && latestId && (
+          <Link to={`/student/submissions/${latestId}`} className="mt-1 inline-flex text-[13px] font-semibold text-primary hover:underline">
+            View latest submission →
+          </Link>
+        )}
       </div>
       {isLatest && <SimpleSteps steps={simple.steps} />}
-      {isLatest && !loading && pipeline.phase !== 'done' && pipeline.phase !== 'stopped' && (
+      {/* Round 12D #18: the notification is promised only where one is sent (the result's release). */}
+      {isLatest && !loading && st.notifies && pipeline.phase !== 'done' && pipeline.phase !== 'stopped' && (
         // Round 6 §5: said once, plainly, where it can't be missed.
         <p className="mt-4 flex items-center gap-2 rounded-lg bg-status-neutral-bg px-3 py-2 text-[13px] font-medium text-status-neutral-fg">
-          <Bell className="size-4 shrink-0" aria-hidden /> You can leave this page — we'll notify you.
+          <Bell className="size-4 shrink-0" aria-hidden /> You can leave this page. We'll notify you when your result is released.
         </p>
       )}
-      <details className="group mt-4 border-t pt-3" open={!isLatest}>
+      <details className="group mt-4 border-t pt-3">
         <summary className="w-fit cursor-pointer rounded text-[13px] font-medium text-link hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
           <span className="group-open:hidden">View processing details</span>
           <span className="hidden group-open:inline">Hide processing details</span>
@@ -371,7 +383,18 @@ function NextStep({ s }: { s: Receipt }) {
       </p>
     )
   }
-  if (!s.is_latest) return <p className={p}>This is an earlier submission. Only your latest submission is evaluated.</p>
+  if (!s.is_latest)
+    return (
+      <>
+        <p className={p}>{REPLACED_LINE}</p>
+        {s.latest_id && (
+          <Button asChild variant="outline" size="sm" className="self-start">
+            <Link to={`/student/submissions/${s.latest_id}`}>View latest submission{s.latest_receipt ? ` #${s.latest_receipt}` : ''}</Link>
+          </Button>
+        )}
+      </>
+    )
+  const st = studentStatus({ status: s.status, is_latest: true, release_at: s.release_at })
   const again = s.can_resubmit && (
     <Button asChild variant="outline" size="sm" className="self-start">
       <Link to={`/student/assignments/${s.assignment_id}`}>Submit again</Link>
@@ -380,12 +403,14 @@ function NextStep({ s }: { s: Receipt }) {
   return (
     <>
       {/* Round 11 #4: the progress card already says who has it and that we notify; only the new fact here. */}
-      <p className={p}>Your marks and full feedback open on this page once they are released.</p>
+      <p className={p}>{st.key === 'scheduled' ? `Your marks and full feedback open on this page on ${formatWhen(s.release_at!)}.` : 'Your marks and full feedback open on this page once they are released.'}</p>
       <p className={p}>
         {s.resubmit_request
           ? `Your faculty asked you to submit again: ${s.resubmit_request.reason} It won't count as late.`
           : s.can_resubmit
-            ? `Spotted a mistake? You can resubmit until ${formatWhen(s.deadline)}. Only your latest submission is evaluated.`
+            ? st.key === 'scheduled'
+              ? `You can still submit again until ${formatWhen(s.deadline)}, but that cancels this reviewed result and your new submission is checked and reviewed from the start.`
+              : `Spotted a mistake? You can resubmit until ${formatWhen(s.deadline)}. Only your latest submission is evaluated.`
             : 'The deadline has passed, so this is the submission that gets evaluated.'}
       </p>
       {again}

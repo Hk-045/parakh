@@ -11,6 +11,26 @@ export interface AnswerSecrets {
   words: string[];
   /** SQL questions the student got wrong: a sentence about one of these may not spell out the fix */
   failing?: string[];
+  /**
+   * Round 12D #4: what each protected value is (the value check's label: "Total revenue 2024"), so a sentence that
+   * praised a correct value can say so without the value ("Your submitted Total revenue 2024 matches …").
+   */
+  labels?: { value: number | string; label: string }[];
+  /** Round 12D #4: conditions of the reference solution (normalised, spaces removed) the student's own query lacks */
+  clauses?: { label: string; frag: string }[];
+}
+
+/**
+ * Round 12D #4: where the protected answers come from (provenance): what the assignment itself stores. Value checks
+ * (Excel and dashboards, computed by code from the dataset), the SQL reference queries, and the student's own SQL
+ * answers (a condition already in their query is theirs to read). Text the task itself shows is never protected.
+ */
+export interface ProtectSource {
+  value_checks?: { label: string; expected: string; percent?: boolean }[];
+  reference_queries?: { label: string; query: string }[];
+  own_sql?: { label: string; query: string }[];
+  /** Problem statement and question text: values students are given are not secrets */
+  public_text?: string;
 }
 
 
@@ -19,47 +39,177 @@ const toNumber = (v: unknown) => Number(String(v).replace(/,/g, ''));
 /** Numbers too common to hide: small counts, years and question numbers would make the text unreadable. */
 const tooCommon = (n: number) => (Number.isInteger(n) && Math.abs(n) < 10) || (Number.isInteger(n) && n >= 1900 && n <= 2100);
 
-/** The answer values that a student who got them wrong must not see before the deadline. */
-export function answerSecrets(checks: any, crossCheck: any): AnswerSecrets {
+/**
+ * The answer values a student must not see before the deadline. SQL: the expected rows of the questions they got
+ * wrong (their own output is on their screen anyway). Round 12D #4: Excel and dashboard values are protected whether
+ * the student got them right or not (the result page says "Expected values open after the deadline", so the words
+ * must not confirm them either), and the SQL reference's conditions are protected when the student's query lacks them.
+ */
+export function answerSecrets(checks: any, crossCheck: any, src: ProtectSource = {}): AnswerSecrets {
   const nums = new Set<number>();
   const words = new Set<string>();
   const mine = new Set<string>();
   const failing: string[] = [];
-  const add = (v: unknown) => {
+  const labels: { value: number | string; label: string }[] = [];
+  const add = (v: unknown, label?: string) => {
     if (v === null || v === undefined || v === '') return;
     if (isNumeric(v)) {
       const n = toNumber(v);
-      if (Number.isFinite(n) && !tooCommon(n)) nums.add(n);
-    } else if (typeof v === 'string' && v.trim().length >= 3) words.add(v.trim());
+      if (Number.isFinite(n) && !tooCommon(n)) {
+        nums.add(n);
+        if (label) labels.push({ value: n, label });
+      }
+    } else if (typeof v === 'string' && v.trim().length >= 3) {
+      words.add(v.trim());
+      if (label) labels.push({ value: v.trim(), label });
+    }
   };
   for (const r of (checks?.sql?.results ?? []) as any[]) {
     for (const row of (r.got_preview?.rows ?? []) as unknown[][]) for (const cell of row) mine.add(String(cell).toLowerCase());
     if (r.status === 'match') continue;
     failing.push(r.label);
-    for (const row of (r.expected_preview?.rows ?? []) as unknown[][]) row.forEach(add);
-    for (const row of (r.missing ?? []) as unknown[][]) row.forEach(add);
-    (r.first_diff?.expected ?? []).forEach(add);
+    for (const row of (r.expected_preview?.rows ?? []) as unknown[][]) row.forEach((v) => add(v));
+    for (const row of (r.missing ?? []) as unknown[][]) row.forEach((v) => add(v));
+    (r.first_diff?.expected ?? []).forEach((v: unknown) => add(v));
   }
-  for (const c of (checks?.excel?.checks ?? []) as any[]) if (c.status === 'fail') add(c.expected);
-  for (const r of (crossCheck?.results ?? []) as any[]) if (r.status !== 'match') add(r.expected);
-  // What the student's own output already shows is theirs to see.
-  const numbers = [...nums].filter((n) => !mine.has(String(n)) && !mine.has(n.toFixed(1)) && !mine.has(n.toFixed(2)));
-  return { numbers, words: [...words].filter((w) => !mine.has(w.toLowerCase())), failing };
+  for (const c of (checks?.excel?.checks ?? []) as any[]) if (c.kind === 'value' || c.expected !== undefined) add(c.expected, c.label);
+  for (const r of (crossCheck?.results ?? []) as any[]) add(r.expected, r.label);
+  for (const v of src.value_checks ?? []) {
+    add(v.expected, v.label);
+    // A share stored as 0.6 is also written 60 or 60%.
+    if (v.percent && isNumeric(v.expected)) add(Math.round(toNumber(v.expected) * 100 * 100) / 100, v.label);
+  }
+  // Values the task itself gives students (a threshold, a year, a city) are not secrets.
+  const pub = publicTokens(src.public_text ?? '');
+  // What the student's own SQL output already shows is theirs to see.
+  const numbers = [...nums].filter((n) => !mine.has(String(n)) && !mine.has(n.toFixed(1)) && !mine.has(n.toFixed(2)) && !pub.numbers.has(n));
+  const wordList = [...words].filter((w) => !mine.has(w.toLowerCase()) && !pub.words.has(w.toLowerCase()));
+  return {
+    numbers,
+    words: wordList,
+    failing,
+    labels: labels.filter((l) => (typeof l.value === 'number' ? numbers.includes(l.value) : wordList.includes(l.value))),
+    clauses: referenceClauses(src.reference_queries ?? [], src.own_sql ?? []),
+  };
+}
+
+function publicTokens(text: string): { numbers: Set<number>; words: { has(w: string): boolean } } {
+  const numbers = new Set<number>();
+  for (const m of text.matchAll(NUMBER)) {
+    const n = toNumber(m[0].replace(/^(?:₹|\$|Rs\.?|INR)\s?/, '').replace(/,+$/, ''));
+    if (Number.isFinite(n)) numbers.add(n);
+  }
+  const low = text.toLowerCase();
+  // A word value counts as public when the task text contains it as a whole word.
+  return { numbers, words: new PublicWords(low) };
+}
+
+/** Word values the task shows (checked lazily against the lower-cased task text). */
+class PublicWords {
+  constructor(private text: string) {}
+  has(w: string) {
+    return !!this.text && new RegExp(`(?<![\\w])${escape(w)}(?![\\w])`, 'i').test(this.text);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// SQL reference conditions (Round 12D #4): "HAVING COUNT(*) >= 3" spelled out before the deadline hands over the fix.
+// ---------------------------------------------------------------------------
+/** Lower case, no comments, no table qualifiers ("o.amount" → "amount"), one kind of quote, no spaces. */
+export function sqlKey(t: string): string {
+  return t
+    .toLowerCase()
+    .replace(/--[^\n]*/g, ' ')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/[`"‘’“”]/g, "'")
+    .replace(/\b[a-z_][a-z0-9_]*\.(?=[a-z_*])/g, '')
+    .replace(/\s+/g, '')
+    .replace(/;+$/, '');
+}
+
+const CLAUSE_START = /\b(where|having|limit|on|and|or|when|order\s+by|group\s+by|select|from|join|left\s+join|inner\s+join|right\s+join|union|then|else|end)\b/gi;
+/** A condition that decides the answer: a comparison, a range, a list, a pattern or a row limit. */
+const DECIDES = /(<=|>=|<>|!=|=|<|>|\bbetween\b|\bin\s*\(|\blike\b|^limit\b)/i;
+
+/** The conditions of each reference query that the student's own answer (any question) does not already contain. */
+export function referenceClauses(refs: { label: string; query: string }[], own: { label: string; query: string }[]): { label: string; frag: string }[] {
+  const mineAll = own.map((o) => sqlKey(o.query ?? '')).join('|');
+  const out: { label: string; frag: string }[] = [];
+  for (const r of refs) {
+    const q = (r.query ?? '').replace(/--[^\n]*/g, ' ');
+    const parts: string[] = [];
+    let last = 0;
+    let lastKw = '';
+    for (const m of q.matchAll(CLAUSE_START)) {
+      parts.push(`${lastKw} ${q.slice(last, m.index)}`.trim());
+      lastKw = /^(and|or|when|on|where|having|then|else|end)$/i.test(m[1]) ? '' : m[1];
+      last = m.index! + m[0].length;
+    }
+    parts.push(`${lastKw} ${q.slice(last)}`.trim());
+    for (const part of parts) {
+      const p = part.replace(/^\(+|\)+$/g, '').trim();
+      if (!DECIDES.test(p)) continue;
+      const frag = sqlKey(p);
+      // Too short to be a give-away ("x=1"), or already in the student's own query: not protected.
+      if (frag.length < 6 || mineAll.includes(frag)) continue;
+      if (!out.some((o) => o.frag === frag)) out.push({ label: r.label, frag });
+    }
+  }
+  return out;
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A number token, not part of a word or label ("Q4", "sk-2", "v1.2"): "3540", "3,540", "₹1,15,85,000", "54389.67". */
 const NUMBER = /(?:(?:₹|\$|Rs\.?|INR)\s?)?(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?![\w])/g;
 
+/** Dates, times and marks are never answers ("2024-03-15", "18:29", "8/10", "2 of 4 marks"): they are blanked before the scan. */
+const NOT_ANSWERS = /\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b|\b\d{1,2}:\d{2}(?::\d{2})?\b|\b\d+(?:\.\d+)?\s*(?:\/|of|out of)\s*\d+(?:\.\d+)?\s*marks?\b|\b\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?\b(?!\s*(?:%|\d))/gi;
+
+/** Indian and short scales: "1.16 Cr", "11.6 lakh", "54.4K". The display rounds, so a match within half a step counts. */
+const SCALED = /(?:(?:₹|\$|Rs\.?|INR)\s?)?(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s?(crores?|cr|lakhs?|lacs?|l|k|mn|million|bn|billion)\b/gi;
+const SCALE: Record<string, number> = { cr: 1e7, crore: 1e7, crores: 1e7, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, l: 1e5, k: 1e3, mn: 1e6, million: 1e6, bn: 1e9, billion: 1e9 };
+
+/** The protected values a sentence names (Round 12D #4: also used to say which value it was about). */
+function namedValues(sentence: string, s: AnswerSecrets): (number | string)[] {
+  const found: (number | string)[] = [];
+  const text = sentence.replace(NOT_ANSWERS, ' ');
+  if (s.numbers.length) {
+    for (const m of text.matchAll(NUMBER)) {
+      const n = toNumber(m[0].replace(/^(?:₹|\$|Rs\.?|INR)\s?/, '').replace(/,+$/, ''));
+      const hit = s.numbers.find((x) => Math.abs(x - n) < 0.005);
+      if (hit !== undefined) found.push(hit);
+    }
+    for (const m of text.matchAll(SCALED)) {
+      const digits = m[1].replace(/,/g, '');
+      const unit = SCALE[m[2].toLowerCase()] ?? 1;
+      const decimals = digits.includes('.') ? digits.split('.')[1].length : 0;
+      const value = Number(digits) * unit;
+      const half = (Math.pow(10, -decimals) * unit) / 2;
+      const hit = s.numbers.find((x) => Math.abs(x) >= 1000 && Math.abs(x - value) <= half + 1e-9);
+      if (hit !== undefined) found.push(hit);
+    }
+  }
+  for (const w of s.words) if (new RegExp(`(?<![\\w])${escape(w)}(?![\\w])`, 'i').test(sentence)) found.push(w);
+  return found;
+}
+
+/** A reference-query condition the sentence spells out (Round 12D #4). */
+function namedClause(sentence: string, s: AnswerSecrets): { label: string; frag: string } | undefined {
+  if (!s.clauses?.length) return undefined;
+  const key = sentence.toLowerCase().replace(/[`"‘’“”]/g, "'").replace(/\b[a-z_][a-z0-9_]*\.(?=[a-z_*])/g, '').replace(/\s+/g, '');
+  return s.clauses.find((c) => key.includes(c.frag));
+}
+
 /** True when the sentence names an expected value the student must not see yet. */
 function leaks(sentence: string, s: AnswerSecrets): boolean {
+  if (namedClause(sentence, s)) return true;
   if (s.numbers.length) {
-    for (const m of sentence.matchAll(NUMBER)) {
+    for (const m of sentence.replace(NOT_ANSWERS, ' ').matchAll(NUMBER)) {
       const n = toNumber(m[0].replace(/^(?:₹|\$|Rs\.?|INR)\s?/, '').replace(/,+$/, ''));
       if (s.numbers.some((x) => Math.abs(x - n) < 0.005)) return true;
     }
   }
-  return s.words.some((w) => new RegExp(`(?<![\\w])${escape(w)}(?![\\w])`, 'i').test(sentence));
+  return namedValues(sentence, s).length > 0;
 }
 
 const LEVEL = /^((?:[-•*]\s+)?(?:(?:Full|Partial|Missing|Partly met|Met|Not met)\s*[:.]\s*)?)/i;
@@ -69,10 +219,29 @@ const list = (xs: string[]) => (xs.length < 2 ? xs[0] : `${xs.slice(0, -1).join(
  * One clean sentence in place of a sentence that names an expected value (final audit P1): never a patched sentence
  * like "instead of a the right clause" or "misses the 'the expected value' row".
  */
-function cleanSentence(sentence: string, sql = true): string {
+const NEGATIVE = /\b(miss(?:es|ing)?|drops?|dropped|omits?|omitted|lacks?|leaves? out|left out|excluded?|excludes|instead of|should (?:be|return|show|give)|expected|differs?|different|wrong|incorrect|does(?:n't| not) match|mismatch|off by|rather than|but|however|error|fail(?:s|ed)?)\b/i;
+const POSITIVE = /\b(correct(?:ly)?|right|match(?:es|ed|ing)?|accurate(?:ly)?|exact(?:ly)?|well|good|clean|✓|spot on|as required|properly)\b|✓/i;
+
+function cleanSentence(sentence: string, sql = true, s?: AnswerSecrets): string {
   const prefix = sentence.match(LEVEL)?.[1] ?? '';
   const qs = [...new Set([...sentence.matchAll(/\bQ\d+\b/g)].map((m) => m[0]))];
   const who = qs.length ? list(qs) : '';
+  // Round 12D #4: the fix of a SQL question, spelled out from the reference solution.
+  const clause = s ? namedClause(sentence, s) : undefined;
+  if (clause) {
+    const q = who || clause.label;
+    return `${prefix}${q ? `${q}: a` : 'A'} filter, grouping or limit needs to change; the exact condition opens after the deadline.`;
+  }
+  // Round 12D #4: praise for a correct protected value keeps the praise, not the value.
+  if (s && POSITIVE.test(sentence) && !NEGATIVE.test(sentence)) {
+    const named = namedValues(sentence, s);
+    const names = [...new Set(named.map((v) => s.labels?.find((l) => l.value === v)?.label).filter((x): x is string => !!x))];
+    if (names.length) {
+      const what = list(names.map((n) => n.replace(/^(?:the|your)\s+/i, '')));
+      return `${prefix}Your submitted ${names.length > 1 ? `values for ${what} match` : `${what} figure matches`} the required calculation.`;
+    }
+    return `${prefix}${who ? `${who}: your` : 'Your'} submitted ${qs.length > 1 ? 'values match' : 'value matches'} the required ${sql ? 'result' : 'calculation'}.`;
+  }
   // Round 3 P2-11: workbooks and dashboards have values, not rows.
   if (!sql && /\b(miss(?:es|ing)?|drops?|dropped|omits?|omitted|lacks?|leaves? out|left out|excluded?|excludes|instead of|should (?:be|return|show|give)|expected|differs?|different|wrong|incorrect|does(?:n't| not) match|mismatch|off by|rather than)\b/i.test(sentence)) {
     return `${prefix}${who ? `${who}: one` : 'One'} or more expected values differ; the exact values open after the deadline.`;
@@ -92,7 +261,7 @@ function cleanSentence(sentence: string, sql = true): string {
  * `_sql` is kept for callers; SQL text is no longer rewritten.
  */
 export function hideAnswers(text: string, s: AnswerSecrets, sql = false): string {
-  if (!text || (!s.numbers.length && !s.words.length)) return text;
+  if (!text || (!s.numbers.length && !s.words.length && !s.clauses?.length)) return text;
   return text
     .split(/\n/)
     .map((line) => {
@@ -110,7 +279,7 @@ export function hideAnswers(text: string, s: AnswerSecrets, sql = false): string
       // sentence a removal left starting in lower case gets its capital back.
       const same = (x: string, y: string | undefined) => y !== undefined && x.replace(LEVEL, '').trim().toLowerCase() === y.replace(LEVEL, '').trim().toLowerCase();
       for (const sentence of bare.split(/(?<=[.!?])\s+(?=[A-Z0-9("'`•*-])/)) {
-        let next = leaks(sentence, s) ? cleanSentence(sentence, sql) : sentence;
+        let next = leaks(sentence, s) ? cleanSentence(sentence, sql, s) : sentence;
         if (bare !== line || next !== sentence) next = next.replace(/^(\s*)([a-z])(?=[a-z]*\b(?![._]))/, (_m, sp: string, ch: string) => sp + ch.toUpperCase());
         if (!same(next, out[out.length - 1])) out.push(next);
       }
@@ -159,4 +328,37 @@ export function guardDeep<T>(value: T, s: AnswerSecrets, sql: boolean, keep: Rea
     return v;
   };
   return walk(value) as T;
+}
+
+/**
+ * Round 12D #4: the protected values a piece of faculty-written text names (it is shown to the student word for word,
+ * so the faculty is warned at preview and release instead). Values as written in the answer key; a reference-query
+ * condition is reported by its question.
+ */
+export function protectedIn(text: string, s: AnswerSecrets): string[] {
+  if (!text) return [];
+  const out = new Set<string>();
+  for (const v of namedValues(text, s)) out.add(typeof v === 'number' ? String(v) : `"${v}"`);
+  for (const c of s.clauses ?? []) {
+    if (namedClause(text, { ...s, clauses: [c] })) out.add(`the ${c.label} reference condition`);
+  }
+  return [...out];
+}
+
+/** Where the faculty's own words name a protected value: [{ where: "Note to student", values: ["11585000"] }]. */
+export function facultyTextWarnings(
+  final: { note_to_student?: string | null; criteria?: { name?: string; faculty_note?: string | null }[]; strengths?: string[]; improvements?: string[] },
+  ai: { strengths?: string[]; improvements?: string[] } | null,
+  s: AnswerSecrets,
+): { where: string; values: string[] }[] {
+  const out: { where: string; values: string[] }[] = [];
+  const add = (where: string, text: string | null | undefined) => {
+    const values = protectedIn(text ?? '', s);
+    if (values.length) out.push({ where, values });
+  };
+  add('Note to the student', final.note_to_student);
+  for (const c of final.criteria ?? []) add(`Your note on ${c.name ?? 'a skill'}`, c.faculty_note);
+  (final.strengths ?? []).forEach((t, i) => !(ai?.strengths ?? []).includes(t) && add(`What they did well, point ${i + 1}`, t));
+  (final.improvements ?? []).forEach((t, i) => !(ai?.improvements ?? []).includes(t) && add(`What to improve, point ${i + 1}`, t));
+  return out;
 }

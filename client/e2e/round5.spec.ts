@@ -69,13 +69,16 @@ test('Empty queue clears the panel; scheduled release shows "results open on" to
     await expect(sp.getByText('Results scheduled').first()).toBeVisible({ timeout: 30_000 })
     await expect(sp.getByText('With faculty').first()).toBeVisible()
     await sp.goto(`/student/submissions/${fx.submission}`)
-    await expect(sp.getByText(/Reviewed · results open on \d{1,2} \w{3}, \d{2}:\d{2} IST/).first()).toBeVisible({ timeout: 30_000 })
+    // Round 12D #1: one status resolver; the receipt says it in a sentence (the home row keeps the short label).
+    await expect(sp.getByText(/^Your work has been reviewed\. Your result will be available on \d{1,2} \w{3}, \d{2}:\d{2} IST\.$/).first()).toBeVisible({ timeout: 30_000 })
     await expect(sp.getByText('Your faculty is reviewing it')).toHaveCount(0)
-    // Round 11: simple steps show the scheduled date; the detailed pipeline is behind "View processing details".
-    await expect(sp.getByText(/Results scheduled · opens \d{1,2} \w{3}, \d{2}:\d{2} IST/).first()).toBeVisible()
+    await expect(sp.getByText(/Waiting for faculty review|Your faculty will review it/)).toHaveCount(0)
+    // Round 11 / 12D: simple steps show the scheduled date: Received ✓ → Checking ✓ → Faculty review ✓ → Result scheduled (now).
+    const steps = sp.getByRole('list', { name: 'Progress' })
+    await expect(steps.getByRole('listitem')).toHaveText([/^Received/, /^Checking/, /^Faculty review/, /^Result scheduled.*Opens \d{1,2} \w{3}, \d{2}:\d{2} IST/, /^Result available/])
     await sp.getByText('View processing details').click()
     // Round 7: the last step is a date (calendar), not "In progress".
-    await expect(sp.getByText(/Scheduled · opens \d{1,2} \w{3}, \d{2}:\d{2} IST/).first()).toBeVisible()
+    await expect(sp.getByText(/^Your result will be available on \d{1,2} \w{3}, \d{2}:\d{2} IST\.$/).first()).toBeVisible()
     await expect(sp.getByText('In progress')).toHaveCount(0)
     // Round 7 #12: at 375px the "N of M completed · results open on …" chip wraps instead of running off screen.
     await sp.setViewportSize({ width: 375, height: 812 })

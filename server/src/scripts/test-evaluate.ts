@@ -92,8 +92,25 @@ function unitChecks() {
   const RAG = [{ id: 'e', name: 'Evidence it works', description: 'The 3 sample question/answer pairs are correct.', max_marks: 8 }, { id: 'r', name: 'Retrieval pipeline', max_marks: 10 }];
   const ragAi = ai({ criteria: [{ criterion_id: 'e', marks: 8, max_marks: 8, reason: 'Full: all three answers cite pages.', evidence: [{ sample: 1 }], confidence: 'high' }, { criterion_id: 'r', marks: 9, max_marks: 10, reason: 'Full: chunking and top-k.', evidence: [{ file: 'src/app.js', line_start: 1, line_end: 3 }], confidence: 'high' }] });
   const rag = pp(ragAi, { rubric: RAG, samplesUnchecked: true });
+  // Round 12D #5: the reason now says what is known, in one plain sentence (confidence policy unchanged).
   check('P1-6 samples not checked against the PDF: "Evidence it works" medium with the reason; overall not high',
-    rag.criteria[0].confidence === 'medium' && /not checked against the PDF \(PDF not submitted\)/.test(rag.criteria[0].reason) && rag.criteria[1].confidence === 'high' && rag.confidence !== 'high', `${rag.criteria[0].confidence} ${rag.confidence}`);
+    rag.criteria[0].confidence === 'medium' && /accuracy could not be checked because the source PDF was not included/.test(rag.criteria[0].reason) && rag.criteria[1].confidence === 'high' && rag.confidence !== 'high', `${rag.criteria[0].confidence} ${rag.confidence}`);
+  {
+    const claim = ai({ criteria: [{ criterion_id: 'e', marks: 8, max_marks: 8, reason: 'Full: exactly 3 samples. The off-topic question gets the exact refusal string, which shows the guardrail working.', evidence: [{ sample: 1 }], confidence: 'high' }, ragAi.criteria[1]], strengths: ['The sample set covers both grounded, cited answers and a correct out-of-document refusal.', 'Retries with backoff on API errors.'] });
+    const pairs = [{ input: 'a', output: 'x [page 2]' }, { input: 'b', output: 'y [page 4]' }, { input: 'c', output: 'no' }];
+    const noPdf = pp(claim, { rubric: RAG, samplesUnchecked: true, sampleFacts: { count: 3, cited: true } });
+    const text = JSON.stringify([noPdf.criteria[0].reason, noPdf.strengths, noPdf.confidence_reasons]);
+    check('12D #5 no PDF: "Three examples were submitted with citations. Their accuracy could not be checked because the source PDF was not included."',
+      noPdf.criteria[0].reason.endsWith('Three examples were submitted with citations. Their accuracy could not be checked because the source PDF was not included.'), noPdf.criteria[0].reason);
+    check('12D #5 no PDF: no execution / verification claim anywhere (reason, strengths, confidence reasons)',
+      !/shows the guardrail working|grounded|a correct out-of-document|verified|were checked against/i.test(text) && /is meant to show the guardrail working/.test(text) && /an out-of-document refusal/.test(text), text);
+    check('12D #5 no PDF: marks and the confidence policy unchanged (8/8, medium)', noPdf.criteria[0].marks === 8 && noPdf.criteria[0].confidence === 'medium' && noPdf.samples_unchecked === true);
+    check('12D #5 no PDF: other strengths stay as written', noPdf.strengths[1] === 'Retries with backoff on API errors.', noPdf.strengths[1]);
+    const withPdf = pp(claim, { rubric: RAG, samplesUnchecked: false, sampleFacts: { count: 3, cited: true } });
+    check('12D #5 with the PDF: no "could not be checked" line, words as the AI wrote them, confidence as before',
+      !/could not be checked/.test(withPdf.criteria[0].reason) && /which shows the guardrail working/.test(withPdf.criteria[0].reason) && !withPdf.samples_unchecked && withPdf.criteria[0].confidence === 'high', withPdf.criteria[0].reason);
+    void pairs;
+  }
 
   // Round 3 P1-7: different dataset → correctness criteria 0 (AI's marks kept for faculty), others as marked.
   {
@@ -346,6 +363,20 @@ CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER, order_da
   const readable = pp(ai({ criteria: [{ ...ai().criteria[0], marks: 2, evidence: [{ question: 'Q1' }] }, { ...ai().criteria[1], marks: 2, evidence: [{ question: 'Q2' }] }] }), { questionStatus: { Q1: 'mismatch', Q2: 'mismatch' } });
   check('full marks on Readability citing a wrong query → no "AI and code check disagree", confidence not low',
     !readable.flags.some((f) => f.type === 'ai_code_disagree') && readable.criteria[1].confidence !== 'low', JSON.stringify(readable.flags));
+  // Round 12D #7: the SQL template's method-only skills ("A wrong output is judged under Query correctness").
+  {
+    const SQL5 = [
+      { id: 'qc', name: 'Query correctness', category: 'correctness', description: 'Output: how many of your answers give the right result (we run them to check). Method mistakes are judged under Joins and filters or Aggregation logic.', max_marks: 4 },
+      { id: 'ag', name: 'Aggregation logic', category: 'correctness', description: 'Method only: the right GROUP BY, HAVING and aggregate functions. A wrong output is judged under Query correctness.', max_marks: 2 },
+    ];
+    const q5 = { Q1: 'match', Q5: 'mismatch' };
+    const methodFull = pp(ai({ criteria: [{ criterion_id: 'qc', marks: 3, max_marks: 4, reason: 'Partial: Q5 output differs (LIMIT).', evidence: [{ question: 'Q5' }], confidence: 'high' }, { criterion_id: 'ag', marks: 2, max_marks: 2, reason: 'Full: GROUP BY and HAVING are right in every query.', evidence: [{ question: 'Q5' }], confidence: 'high' }] }), { rubric: SQL5, questionStatus: q5, index: { ...INDEX, questions: ['Q1', 'Q5'] } });
+    check('12D #7 method-only skill with full marks + Q5 output mismatch → no "AI and code disagree"',
+      !methodFull.flags.some((f) => f.type === 'ai_code_disagree') && methodFull.criteria[1].confidence === 'high', JSON.stringify(methodFull.flags));
+    const corrFull = pp(ai({ criteria: [{ criterion_id: 'qc', marks: 4, max_marks: 4, reason: 'Full: every output matches.', evidence: [{ question: 'Q5' }], confidence: 'high' }, { criterion_id: 'ag', marks: 2, max_marks: 2, reason: 'Full.', evidence: [{ question: 'Q1' }], confidence: 'high' }] }), { rubric: SQL5, questionStatus: q5, index: { ...INDEX, questions: ['Q1', 'Q5'] } });
+    check('12D #7 correctness skill with full marks + a query that fails → disagreement still flagged',
+      corrFull.flags.some((f) => f.type === 'ai_code_disagree' && /Query correctness/.test(f.detail)) && corrFull.criteria[0].confidence === 'low' && !corrFull.auto_release_ok, JSON.stringify(corrFull.flags));
+  }
   const fine = pp(ai({ criteria: [{ ...ai().criteria[0], marks: 3, evidence: [{ question: 'Q2' }] }, ai().criteria[1]] }), { questionStatus: { Q2: 'mismatch' } });
   check('partial marks on a mismatched question → no disagreement', !fine.flags.length && fine.criteria[0].confidence === 'high');
   const depFlag = ai({ flags: [{ type: 'incomplete', detail: 'No deployed URL was supplied.' }] });

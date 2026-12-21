@@ -192,7 +192,19 @@ async function api() {
   // Round 3 P1-5: "Preview as student" goes through the same answer guard as the student API.
   const pv = await call(fa, 'POST', `/faculty/review/${ids.low}/preview`, { version: 0, criteria: rubric.map((c) => ({ criterion_id: c.id, marks: null, note: '' })), note_to_student: `Q2 should be ${SECRET}.`, strengths: [], improvements: [`Filter 2024 to get ${SECRET}`] });
   // Round 12B #4: the preview is the student's own result object ({ receipt, result, unmarked }); unmarked skills are listed.
-  check('preview as student before the deadline: no expected value anywhere (reasons, notes, feedback)', pv.status === 200 && !pv.text.includes(SECRET) && !/4,?970/.test(pv.text) && !!pv.json.result?.answers_hidden_until && pv.json.unmarked?.length === rubric.length, pv.text.slice(0, 200));
+  // Round 12D #4: the AI's words are guarded exactly as before; the faculty's own words (note, a point they wrote)
+  // go out verbatim, and the preview warns them, naming where and what.
+  {
+    const r = pv.json?.result ?? {};
+    const aiOnly = JSON.stringify({ ...r, note_to_student: null, improvements: (r.improvements ?? []).filter((t: string) => t !== `Filter 2024 to get ${SECRET}`) });
+    check('preview as student before the deadline: no expected value in any AI text (reasons, evidence, feedback, checks)',
+      pv.status === 200 && !aiOnly.includes(SECRET) && !/4,?970/.test(aiOnly) && !!r.answers_hidden_until && pv.json.unmarked?.length === rubric.length, aiOnly.slice(0, 200));
+    check('preview before the deadline: the faculty note and their own point are shown word for word',
+      r.note_to_student === `Q2 should be ${SECRET}.` && (r.improvements ?? []).includes(`Filter 2024 to get ${SECRET}`), JSON.stringify([r.note_to_student, r.improvements]));
+    const w = (pv.json?.protected_warnings ?? []) as { where: string; values: string[] }[];
+    check('preview before the deadline: a warning names each place the faculty text holds an expected value',
+      w.some((x) => x.where === 'Note to the student' && x.values.some((v) => v.includes(SECRET))) && w.some((x) => x.where.startsWith('What to improve') && x.values.some((v) => v.includes(SECRET))), JSON.stringify(w));
+  }
   check('bulk preview: 1 high-confidence result; flagged, low and medium are skipped', prev.json?.count === 1 && prev.json.ids[0] === ids.harish && prev.json.skipped.flagged === 1 && prev.json.skipped.low === 1 && prev.json.skipped.medium === 2, JSON.stringify(prev.json?.skipped));
   const sneaky = await call(fa, 'POST', `/faculty/review/assignments/${a.id}/release`, { mode: 'high_confidence', ids: [ids.harish, ids.flagged, ids.low, ids.medium] });
   check('bulk release: only the eligible one goes, even if the browser sends more ids', sneaky.json?.released === 1, JSON.stringify(sneaky.json));

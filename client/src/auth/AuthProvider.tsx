@@ -1,3 +1,4 @@
+import { toast } from 'sonner'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -68,13 +69,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   })
 
   async function signIn(email: string, password: string) {
-    // Clear the previous user's cached data before switching accounts.
+    // Clear the previous user's cached data before switching accounts, and (Round 12D #9) their toasts: a faculty
+    // "Result released to …" must never show on the next persona's screen.
     queryClient.clear()
+    toast.dismiss()
     const { data, error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Wrong email or password.' : error.message)
     setSession(data.session)
     const me = await api<MeResponse>('/me')
     queryClient.setQueryData(['me', data.user.id], me)
+    toast.dismiss()
     return me
   }
 
@@ -88,6 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await supabase.auth.signOut()
     setSession(null)
     queryClient.clear()
+    toast.dismiss()
   }
 
   const loading = !sessionReady || (!!userId && meQuery.isPending)

@@ -37,7 +37,9 @@
     "adversarial": "tsx src/scripts/record-fixtures.ts --adversarial",
     "test:adversarial": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-adversarial.ts",
     "eval:golden": "tsx src/scripts/test-guard.ts && tsx src/eval/golden.ts",
-    "deactivate:heads": "tsx src/scripts/deactivate-heads.ts"
+    "deactivate:heads": "tsx src/scripts/deactivate-heads.ts",
+    "test:redaction": "tsx src/scripts/test-redaction.ts",
+    "test:round12d": "tsx src/scripts/test-round12d.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

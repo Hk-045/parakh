@@ -18,7 +18,13 @@ export default function PipelineTimeline({ steps, mini = false }: { steps: Step[
             <div className={cn('min-w-0 flex-1', last ? '' : mini ? 'pb-2.5' : 'pb-4')}>
               <div className={cn('font-semibold', dim && 'text-[#475249]', s.state === 'stopped' && 'text-status-warning-fg')}>
                 {s.label}
-                {s.state === 'running' && !s.scheduled && !mini && <span className="ml-2 text-[12px] font-medium text-primary">In progress</span>}
+                {/* Round 12D #18: a real space, so the name and the state never read as one word ("AI evaluationIn progress"). */}
+                {s.state === 'running' && !s.scheduled && !mini && (
+                  <>
+                    {' '}
+                    <span className="ml-1.5 inline-flex rounded-full bg-status-neutral-bg px-2 py-px align-middle text-[12px] font-medium text-primary">In progress</span>
+                  </>
+                )}
                 <span className="sr-only"> ({s.scheduled ? 'scheduled' : STATE_TEXT[s.state]})</span>
               </div>
               {(s.detail || s.at) && !(mini && dim) && (

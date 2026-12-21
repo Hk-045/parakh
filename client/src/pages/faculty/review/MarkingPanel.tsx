@@ -782,11 +782,13 @@ interface PreviewResponse {
   receipt: { id: string; deadline: string; sql_answers: { label: string; query: string }[] | null }
   result: StudentResult
   unmarked: string[]
+  /** Round 12D #4: before the deadline, the faculty's own words that name a protected value (shown as written) */
+  protected_warnings?: { where: string; values: string[] }[]
 }
 
-function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking }) {
-  const [open, setOpen] = useState(false)
-  const body = {
+/** The preview request: the marks and text on this page (nothing is saved). */
+export function previewBody(data: ReviewData, marking: Marking) {
+  return {
     version: data.review.version,
     submission_id: data.submission.id,
     criteria: data.rubric.map((r) => {
@@ -797,6 +799,43 @@ function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking 
     strengths: marking.strengths.map((x) => x.trim()).filter(Boolean),
     improvements: marking.improvements.map((x) => x.trim()).filter(Boolean),
   }
+}
+
+/**
+ * Round 12D #4: before the deadline, the student's page hides expected values in the AI's words, but the faculty's own
+ * words go out as written. When they name one, the faculty is told where (preview and the early-release dialog).
+ */
+export function ProtectedWarnings({ items }: { items?: { where: string; values: string[] }[] }) {
+  if (!items?.length) return null
+  return (
+    <div className="rounded-lg bg-status-warning-bg px-3 py-2 text-[13px] text-status-warning-fg" role="alert" data-testid="protected-warning">
+      <p className="font-semibold">Your own words name an expected answer. Students see your text exactly as written:</p>
+      <ul className="mt-1 list-disc pl-5">
+        {items.map((w, i) => (
+          <li key={i}>
+            {w.where}: {w.values.join(', ')}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1">Edit it, or release after the deadline.</p>
+    </div>
+  )
+}
+
+/** Round 12D #4: the warnings for the early-release dialog (the same request as the preview). */
+export function useProtectedWarnings(data: ReviewData | undefined, marking: Marking | null | undefined, enabled: boolean) {
+  const body = data && marking ? previewBody(data, marking) : null
+  return useQuery({
+    queryKey: ['review', 'preview', data?.submission.id, JSON.stringify(body)],
+    queryFn: () => api<PreviewResponse>(`/faculty/review/${data!.submission.id}/preview`, { method: 'POST', body: JSON.stringify(body) }),
+    enabled: enabled && !!body,
+    staleTime: 60_000,
+  })
+}
+
+function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking }) {
+  const [open, setOpen] = useState(false)
+  const body = previewBody(data, marking)
   const view = useQuery({
     queryKey: ['review', 'preview', data.submission.id, JSON.stringify(body)],
     queryFn: () => api<PreviewResponse>(`/faculty/review/${data.submission.id}/preview`, { method: 'POST', body: JSON.stringify(body) }),
@@ -831,6 +870,7 @@ function StudentPreview({ data, marking }: { data: ReviewData; marking: Marking 
               <p className="text-meta">Loading the preview…</p>
             ) : (
               <div className="flex flex-col gap-3">
+                <ProtectedWarnings items={v.protected_warnings} />
                 {v.unmarked.length > 0 && (
                   <p className="rounded-lg bg-status-warning-bg px-3 py-2 text-[13px] text-status-warning-fg">
                     No marks yet for {v.unmarked.join(', ')}: shown as 0 here.

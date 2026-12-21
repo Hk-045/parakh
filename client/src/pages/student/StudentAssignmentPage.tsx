@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { ArrowLeft, Download, ImageIcon, Loader2, Plus, X } from 'lucide-react'
 import { ApiError, api, apiBlob, downloadText } from '@/lib/api'
 import { TYPE_LABEL } from '@/lib/assignments'
-import { MANUAL_REVIEW_TEXT, dueLabel, formatWhen, penaltyNow, withMime, type QuickCheck, type StudentAssignment, type SubmitResult } from '@/lib/student'
+import { dueLabel, formatWhen, penaltyNow, withMime, type QuickCheck, type StudentAssignment, type SubmitResult } from '@/lib/student'
 import PageHeader from '@/components/PageHeader'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
@@ -19,6 +19,7 @@ import ConfirmDialog from '@/components/ConfirmDialog'
 import FilePicker from './submit/FilePicker'
 import SqlAnswers from './submit/SqlAnswers'
 import { reviewClosedText, reviewWindowOpen } from '@/lib/studentWords'
+import { studentStatus } from '@/lib/studentStatus'
 
 const shortCohort = (name: string) => name.split(/\s+[–-]\s+/)[0]
 
@@ -294,6 +295,8 @@ function SubmitPanel({
   const [pasted, setPasted] = useState('')
   const genai = type === 'github' && a.domain === 'GenAI'
   const [pairs, setPairs] = useState<PairDraft[]>(threePairs)
+  // Round 12D #5: optional, the PDF the student tested their RAG app with (sent after the screenshots).
+  const [testPdf, setTestPdf] = useState<File | null>(null)
   const [checks, setChecks] = useState<QuickCheck[] | null>(null)
   const [checking, setChecking] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -302,6 +305,10 @@ function SubmitPanel({
   const past = now > new Date(a.deadline).getTime()
   const penalty = penaltyNow(a, now)
   const history = a.submissions.filter((s) => !s.is_latest)
+  const latestStatus = latest ? studentStatus({ status: latest.status, is_latest: true, release_at: latest.release_at, is_late: latest.is_late }) : null
+  // Round 12D #1: the backend drops a scheduled release when a newer submission arrives (releaseDue: "the student
+  // has submitted again"), and the new one is checked and reviewed from the start. Say so before the student submits.
+  const scheduledAt = latestStatus?.key === 'scheduled' ? latest!.release_at! : null
 
   const buildForm = useCallback(() => {
     const fd = new FormData()
@@ -317,12 +324,13 @@ function SubmitPanel({
       const out = used.map((p) => ({ input: p.input, output: p.output || undefined, image_index: p.image ? img++ : undefined }))
       fd.append('sample_outputs', JSON.stringify(out))
       for (const p of used) if (p.image) fd.append('files', p.image)
+      if (testPdf) fd.append('files', testPdf)
     }
     if (type === 'dashboard') fd.append('insights_text', insights)
     if (type === 'code' && pasted.trim()) fd.append('text_answer', pasted)
     for (const f of files) fd.append('files', f)
     return fd
-  }, [type, genai, sqlAnswers, githubUrl, deployedUrl, insights, pasted, files, pairs])
+  }, [type, genai, sqlAnswers, githubUrl, deployedUrl, insights, pasted, files, pairs, testPdf])
 
   // Audit P1-12: a file over its limit is refused the moment it is picked (the server refuses it too).
   const tooBig = files
@@ -390,13 +398,27 @@ function SubmitPanel({
   const [confirmLate, setConfirmLate] = useState(false)
   // Round 6 P0: hand the last keystrokes of every box up first, then run the submit of the render that has them.
   const submitNow = useRef<() => void>(() => undefined)
+  // Round 12D: a double click lands twice in the same render, where `submitting` is still false for both; refs
+  // change at once, so the second click is dropped (one request, one receipt).
+  const clicking = useRef(false)
+  const sending = useRef(false)
   async function submit() {
-    if (submitting) return
-    await flushStableTextareas()
-    submitNow.current()
+    if (submitting || clicking.current || sending.current) return
+    clicking.current = true
+    try {
+      await flushStableTextareas()
+      submitNow.current()
+    } finally {
+      clicking.current = false
+    }
   }
+  const [confirmScheduled, setConfirmScheduled] = useState(false)
   submitNow.current = () => {
     if (submitting) return
+    if (scheduledAt) {
+      setConfirmScheduled(true)
+      return
+    }
     if (past && penalty.pct > 0 && onTime && !a.resubmit_request) {
       setConfirmLate(true)
       return
@@ -405,7 +427,8 @@ function SubmitPanel({
   }
 
   async function send() {
-    if (submitting) return
+    if (submitting || sending.current) return
+    sending.current = true
     setSubmitting(true)
     try {
       // Audit P1-11: one click runs the checks on what is on screen now, then submits if nothing blocks.
@@ -422,6 +445,7 @@ function SubmitPanel({
       if (e instanceof ApiError && Array.isArray(e.body.checks)) setChecks(e.body.checks as QuickCheck[])
       toast.error((e as Error).message, { duration: 8000 })
     } finally {
+      sending.current = false
       setSubmitting(false)
     }
   }
@@ -440,7 +464,8 @@ function SubmitPanel({
       {latest && (
         <div className="flex flex-col gap-1 rounded-[10px] border bg-background px-4 py-3 text-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={latest.status} label={['ai_draft_ready', 'under_review', 'reviewed'].includes(latest.status) ? 'With faculty' : undefined} />
+            {/* Round 12D #1: the same words as the home row and the receipt (one resolver). */}
+            <StatusBadge label={latestStatus!.label.replace(/ · Late$/, '')} tone={latestStatus!.key === 'released' ? 'success' : latestStatus!.key === 'manual' ? 'error' : 'neutral'} className="h-auto min-h-[22px] py-0.5 whitespace-normal" />
             {latest.is_late && <StatusBadge label={`Late · −${latest.late_penalty_pct}%`} tone="warning" />}
             <span className="font-semibold">Receipt #{latest.receipt_code}</span>
           </div>
@@ -456,10 +481,8 @@ function SubmitPanel({
             </span>
           ) : (
             <>
-              <span className="text-meta">
-                {latest.status === 'needs_manual_review'
-                  ? `${MANUAL_REVIEW_TEXT} Submitted ${formatWhen(latest.submitted_at)}.`
-                  : `Submitted ${formatWhen(latest.submitted_at)}. Your faculty reviews it before marks are released.`}
+              <span className="text-meta" data-testid="latest-status-line">
+                {latestStatus!.line} Submitted {formatWhen(latest.submitted_at)}.
               </span>
               <Link to={`/student/submissions/${latest.id}`} className="text-[13px] font-semibold text-primary">
                 View receipt →
@@ -514,6 +537,7 @@ function SubmitPanel({
                 <p className="text-meta">Checked after you submit: we confirm it responds. Only public http(s) links are opened.</p>
               </div>
               {genai && <SamplePairs pairs={pairs} onChange={setPairs} disabled={submitting} />}
+              {genai && <TestedPdf file={testPdf} onChange={setTestPdf} disabled={submitting} />}
             </div>
           ) : type !== 'sql' ? (
             <FilePicker files={files} onChange={setFiles} exts={a.accepts.exts} maxFiles={a.accepts.maxFiles} label={a.accepts.label} disabled={submitting} />
@@ -553,6 +577,25 @@ function SubmitPanel({
 
           {/* Sticky so the main action stays on screen on short laptops and long forms (GenAI samples, insights). */}
           {/* The checks ride in the sticky bar, so the button can never cover a warning (audit P1-10). */}
+          {scheduledAt && (
+            <p className="rounded-lg bg-status-warning-bg px-3 py-2.5 text-sm text-status-warning-fg" data-testid="scheduled-resubmit-warning">
+              Your work has been reviewed and its result opens on {formatWhen(scheduledAt)}. If you submit again, that reviewed result is cancelled and your new
+              submission is checked and reviewed from the start.
+            </p>
+          )}
+          <ConfirmDialog
+            open={confirmScheduled}
+            onOpenChange={setConfirmScheduled}
+            title="Cancel your reviewed result?"
+            description={`Your faculty has already reviewed receipt #${latest?.receipt_code ?? ''}. Submitting again cancels that result; the new submission is checked and reviewed from the start.`}
+            confirmLabel="Submit again"
+            cancelFirst
+            onConfirm={async () => {
+              setConfirmScheduled(false)
+              if (past && penalty.pct > 0 && onTime && !a.resubmit_request) setConfirmLate(true)
+              else await send()
+            }}
+          />
           <ConfirmDialog
             open={confirmLate}
             onOpenChange={setConfirmLate}
@@ -607,6 +650,47 @@ function SubmitPanel({
 }
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`
+
+/**
+ * Round 12D #5: optional. Without the PDF the student tested with, nobody can check whether the sample answers are
+ * right; with it, the samples are checked against it. Same file checks as any PDF upload (type, size).
+ */
+function TestedPdf({ file, onChange, disabled }: { file: File | null; onChange: (f: File | null) => void; disabled: boolean }) {
+  return (
+    <div className="space-y-1.5">
+      <span className="text-sm font-medium" id="tested-pdf-label">
+        PDF you tested with <span className="font-normal text-muted-foreground">(optional)</span>
+      </span>
+      <p className="text-meta">It helps check your sample answers: without it, they can't be compared with the document.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-[13px] font-medium text-primary hover:bg-muted">
+          <Plus className="size-4" aria-hidden />
+          {file ? 'Change PDF' : 'Attach the PDF'}
+          <input
+            type="file"
+            accept=".pdf,application/pdf"
+            className="sr-only"
+            aria-labelledby="tested-pdf-label"
+            disabled={disabled}
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              e.target.value = ''
+              if (f) onChange(withMime(f))
+            }}
+          />
+        </label>
+        {file && (
+          <span className="text-meta flex items-center gap-1">
+            {file.name}
+            <button type="button" className="rounded p-0.5 hover:bg-muted" onClick={() => onChange(null)} aria-label="Remove the PDF">
+              <X className="size-3.5" />
+            </button>
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
 
 // ---------------------------------------------------------------------------
 // GenAI: 3 sample inputs with the app's output (text or a screenshot)

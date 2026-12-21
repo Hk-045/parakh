@@ -9,7 +9,10 @@ import { getVisibleCohortIds } from '../middleware/roles.js';
 import { notify } from '../lib/notify.js';
 import { env } from '../env.js';
 import { formatIst } from '../lib/time.js';
-import { cohortAverage, studentResultView } from './student.js';
+import { cohortAverage, protectSource, studentResultView } from './student.js';
+import { answerSecrets, facultyTextWarnings } from '../lib/answer-guard.js';
+import { isSampleCriterion, presentUncheckedSamples, samplesWereUnchecked } from '../engines/evaluate/samples.js';
+import { allChecks, presentEvidenceChecks } from '../lib/checkLabels.js';
 
 /**
  * Faculty review workspace (Step 20): the queue for one assignment, everything needed to review one
@@ -70,7 +73,7 @@ async function assignmentForReview(req: Request, id: string) {
 
 /** A submission the caller may review: its cohort is one they teach. Same 404 for "missing" and "not yours". */
 const SUB_FOR_REVIEW = `select s.id, s.assignment_id, s.student_id, s.cohort_id, s.type, s.status, s.is_latest, s.is_late,
-            s.late_penalty_pct::float as late_penalty_pct, s.submitted_at, s.manual_review_reason, s.sql_answers,
+            s.late_penalty_pct::float as late_penalty_pct, s.submitted_at, s.manual_review_reason, s.sql_answers, s.sample_outputs,
             s.github_url, s.deployed_url, s.commit_sha, s.file_paths, s.resubmit_requested_at, s.resubmit_reason,
             p.name as student_name, c.name as cohort_name, a.title as assignment_title, a.total_marks::float as total_marks,
             a.concern_window_days, a.deadline
@@ -229,6 +232,14 @@ function viewerOf(type: string, bundle: Bundle | null, s: { sql_answers?: unknow
   return { kind: 'none' as const };
 }
 
+/** Round 12D #6: evidence that cites a check by name shows the name that agrees with the check's result. */
+function shownResult<T>(result: T, checks: unknown): T {
+  const r = result as { criteria?: { evidence?: { check?: string }[] }[] } | null;
+  if (!r?.criteria) return result;
+  const list = allChecks(checks);
+  return { ...r, criteria: r.criteria.map((c) => ({ ...c, evidence: presentEvidenceChecks(c.evidence, list) })) } as T;
+}
+
 reviewRouter.get('/faculty/review/:id', async (req, res) => {
   const s = await submissionForReview(req, String(req.params.id));
   // Rubric, evaluation and my autosaved draft in parallel: one wait instead of three.
@@ -238,7 +249,7 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
     `select e.id, e.ai_result, e.final_result, e.review_version, e.reviewed_at, rp.name as reviewed_by_name,
             e.released_at, e.concerns_close_at, lp.name as released_by_name, e.release_at,
             e.rereleased_at, up.name as rereleased_by_name,
-            b.bundle, b.type as bundle_type
+            b.bundle, b.type as bundle_type, b.checks
        from public.submissions s
        left join public.evaluations e on e.submission_id = s.id
        left join public.profiles rp on rp.id = e.reviewed_by
@@ -253,7 +264,7 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
   const earlier = await earlierReview(s as any);
   const r = rows[0];
   const draft = draftQ.rows[0];
-  const { sql_answers: _sa, student_id: _st, file_paths, ...sub } = s;
+  const { sql_answers: _sa, student_id: _st, file_paths, sample_outputs: _so, ...sub } = s;
   // The original work is always reachable (also with no AI draft): files by index (signed URL on click), or the repo + locked commit.
   sub.files = ((file_paths ?? []) as { name: string; size: number; mime: string }[]).map((f, index) => ({ index, name: f.name, size: f.size, mime: f.mime }));
   res.json({
@@ -265,8 +276,9 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
       ? {
           evaluation_id: r.id,
           version: r.review_version,
-          ai_result: r.ai_result,
-          final_result: r.final_result,
+          // Round 12D #5: samples without their PDF read the same in every stored result (words only).
+          ai_result: shownResult(samplesWereUnchecked(r.ai_result) ? presentUncheckedSamples(r.ai_result, s.sample_outputs, isSampleCriterion) : r.ai_result, r.checks),
+          final_result: shownResult(r.final_result && samplesWereUnchecked(r.ai_result) ? presentUncheckedSamples(r.final_result, s.sample_outputs, isSampleCriterion) : r.final_result, r.checks),
           reviewed_at: r.reviewed_at,
           reviewed_by_name: r.reviewed_by_name,
           released_at: r.released_at,
@@ -741,6 +753,11 @@ reviewRouter.post('/faculty/review/:id/preview', async (req, res) => {
   // Round 12B #4: the student's own result builder (routes/student.ts), fed the marks on the faculty's screen.
   // No concerns and no "Ask for review" (concerns_open false); the answer guard applies before the deadline.
   const me = (await pool.query(`select name from public.profiles where id = $1`, [req.user!.id])).rows[0];
+  // Round 12D #4: the same protected answers as the student's page (preview == result), and a warning when the
+  // faculty's own words (shown as written) name one of them before the deadline.
+  const early = Date.now() <= new Date(s.deadline).getTime();
+  const protect = early ? await protectSource(s.assignment_id, s.sql_answers) : undefined;
+  const warnings = protect ? facultyTextWarnings(finalResult, ai, answerSecrets(rows[0]?.checks ?? {}, (ai as { cross_check?: unknown } | null)?.cross_check, protect)) : [];
   const result = studentResultView({
     e: {
       final_result: { ...finalResult, relevance: (ai as { relevance?: string } | null)?.relevance, relevance_note: (ai as { relevance_note?: string } | null)?.relevance_note },
@@ -760,10 +777,13 @@ reviewRouter.post('/faculty/review/:id/preview', async (req, res) => {
     concerns: [],
     replyHintText: null,
     open: false,
+    protect,
+    samples: s.sample_outputs,
   });
   res.json({
     receipt: { id: s.id, deadline: s.deadline, sql_answers: s.sql_answers ?? null, type: s.type, title: s.assignment_title },
     result,
+    protected_warnings: warnings,
     // Skills with no marks on the screen yet: shown as 0 in the preview, and said so.
     unmarked: rubric.filter((r) => given.get(r.id)?.marks === null || !given.has(r.id)).map((r) => r.name),
   });

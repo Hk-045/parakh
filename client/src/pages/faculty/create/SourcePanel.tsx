@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, FileText, Loader2, Upload, X } from 'lucide-react'
 import { api } from '@/lib/api'
 import { DOMAINS, type Domain } from '@/lib/types'
+import { domainOptions } from '@/lib/facultyDomains'
 import { MAX_UPLOAD_MB, SUBMISSION_TYPES, formatBytes, type SubmissionType, type TemplateSummary } from '@/lib/assignments'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -43,6 +44,9 @@ interface Props {
   onTemplate: (templateId: string) => void
   /** Round 5 P3-19: the picked type, so the page's empty state can speak about it */
   onTypeChange?: (t: SubmissionType) => void
+  /** Round 14.4: the domains of my batches (null while they load or when they failed to load) */
+  domains?: Domain[] | null
+  domainsState?: 'loading' | 'error' | 'ready'
 }
 
 const TABS: [SourceTab, string][] = [
@@ -72,9 +76,15 @@ const PROMPT_EXAMPLE: Record<SubmissionType, string> = {
 }
 
 /** Left panel: "Describe it" (AI), "Upload" (PDF/DOCX) or "Template". */
-export default function SourcePanel({ initial, initialTab = 'prompt', existing, busy, disabled, onGenerate, onUpload, onTemplate, onTypeChange }: Props) {
+export default function SourcePanel({ initial, initialTab = 'prompt', existing, busy, disabled, onGenerate, onUpload, onTemplate, onTypeChange, domains = null, domainsState = 'ready' }: Props) {
   const [tab, setTab] = useState<SourceTab>(initialTab)
   const [input, setInput] = useState<PromptInput>(initial)
+  // Round 14.4: a new assignment starts with the first domain of my batches once they are known (an existing draft
+  // keeps its own domain, even one outside my batches).
+  // Derived during render (no effect): a new assignment whose domain is not one of mine takes my first domain.
+  const domain = (existing || (input.domain && domains?.includes(input.domain)) ? input.domain : (domains?.[0] ?? '')) as Domain
+  const domainList = domainOptions(domains, domain, DOMAINS)
+  const domainOk = !!domain
   const [marksText, setMarksText] = useState(String(initial.total_marks))
   const [marksTouched, setMarksTouched] = useState(false)
   const [file, setFile] = useState<File | null>(null)
@@ -131,12 +141,12 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
         </div>
         <div className="w-28 space-y-1.5">
           <Label htmlFor="src-domain">Domain</Label>
-          <Select value={input.domain} onValueChange={(v) => setInput({ ...input, domain: v as Domain })}>
+          <Select value={domain || undefined} onValueChange={(v) => setInput({ ...input, domain: v as Domain })} disabled={!domainList.length}>
             <SelectTrigger id="src-domain" className="w-full bg-card">
-              <SelectValue />
+              <SelectValue placeholder={domainsState === 'loading' ? 'Loading…' : domainsState === 'error' ? 'Unavailable' : 'None'} />
             </SelectTrigger>
             <SelectContent>
-              {DOMAINS.map((d) => (
+              {domainList.map((d) => (
                 <SelectItem key={d} value={d}>
                   {d}
                 </SelectItem>
@@ -146,6 +156,8 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
         </div>
       </div>
       {!marksOk && <p className="text-meta text-status-warning-fg">Total marks must be a whole number from 1 to 200.</p>}
+      {!domainOk && domainsState === 'error' && <p className="text-meta text-status-warning-fg">Couldn't load your batches, so no domain can be picked. Reload the page.</p>}
+      {!domainOk && domainsState === 'ready' && <p className="text-meta text-status-warning-fg">You are not in any batch yet, so there is no domain to pick. Ask an admin to add you to a batch.</p>}
     </>
   )
 
@@ -176,7 +188,7 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault()
-            if (promptOk && marksOk && !isBusy) onGenerate({ ...input, total_marks: marks })
+            if (promptOk && marksOk && domainOk && !isBusy) onGenerate({ ...input, domain, total_marks: marks })
           }}
         >
           <div className="space-y-1.5">
@@ -192,7 +204,7 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
             {!promptOk && input.prompt.length > 0 && <p className="text-meta">Add a little more detail (at least 15 characters).</p>}
           </div>
           {settings}
-          <Button type="submit" variant={existing ? 'outline' : 'default'} disabled={!promptOk || !marksOk || isBusy || disabled}>
+          <Button type="submit" variant={existing ? 'outline' : 'default'} disabled={!promptOk || !marksOk || !domainOk || isBusy || disabled}>
             {busy === 'prompt' && <Loader2 className="size-4 animate-spin" />}
             {busy === 'prompt' ? 'Drafting…' : existing ? 'Regenerate draft' : 'Generate draft'}
           </Button>
@@ -205,7 +217,7 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault()
-            if (file && !problem && marksOk && !isBusy) onUpload({ ...input, total_marks: marks, total_marks_explicit: marksTouched, file, instruction: instruction.trim() })
+            if (file && !problem && marksOk && domainOk && !isBusy) onUpload({ ...input, domain, total_marks: marks, total_marks_explicit: marksTouched, file, instruction: instruction.trim() })
           }}
         >
           <div className="space-y-1.5">
@@ -274,7 +286,7 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
               className="bg-card"
             />
           </div>
-          <Button type="submit" variant={existing ? 'outline' : 'default'} disabled={!file || !!problem || !marksOk || isBusy || disabled}>
+          <Button type="submit" variant={existing ? 'outline' : 'default'} disabled={!file || !!problem || !marksOk || !domainOk || isBusy || disabled}>
             {busy === 'upload' && <Loader2 className="size-4 animate-spin" />}
             {busy === 'upload' ? 'Reading the document…' : existing ? 'Replace with this document' : 'Convert to draft'}
           </Button>

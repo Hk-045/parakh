@@ -1,13 +1,13 @@
 import { formatIst, istInputToIso } from '@/lib/deadline'
+import { defaultDomain as pickDefaultDomain, domainsFromBatches } from '@/lib/facultyDomains'
 import { plural } from '@/lib/plural'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { AlertTriangle, ArrowLeft, Check, CircleX, ExternalLink, FileText, Loader2, ShieldCheck, Trash2 } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import { problemField, showField } from '@/lib/draftField'
-import { useAuth } from '@/auth/AuthProvider'
 import {
   formatBytes,
   rubricTotal,
@@ -27,7 +27,7 @@ import {
   settleMarks,
   parseHint,
 } from '@/lib/assignments'
-import type { Domain } from '@/lib/types'
+import { DOMAINS, type Domain } from '@/lib/types'
 import PageHeader from '@/components/PageHeader'
 import SubmissionsCard from '../SubmissionsCard'
 import EmptyState from '@/components/EmptyState'
@@ -64,9 +64,10 @@ export default function AssignmentEditorPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { me } = useAuth()
 
   const cohorts = useQuery({ queryKey: ['faculty', 'cohorts'], queryFn: () => api<FacultyCohort[]>('/faculty/cohorts') })
+  const myDomains = useMemo(() => domainsFromBatches(cohorts.data, DOMAINS), [cohorts.data])
+  const domainsState: 'loading' | 'error' | 'ready' = cohorts.isPending ? 'loading' : cohorts.isError ? 'error' : 'ready'
   const detail = useQuery({
     queryKey: ['faculty', 'assignment', id],
     queryFn: () => api<AssignmentDetail>(`/faculty/assignments/${id}`),
@@ -356,7 +357,8 @@ export default function AssignmentEditorPage() {
     navigate('/faculty/assignments')
   }
 
-  const defaultDomain = (me?.cohorts[0]?.domain as Domain | undefined) ?? 'DA'
+  // Round 14.4: only the domains of my own batches (the publish picker's list); none while it loads or failed.
+  const defaultDomain = pickDefaultDomain(myDomains) as Domain
   const back = (
     <Link to="/faculty/assignments" className="text-meta mb-4 inline-flex items-center gap-1 font-medium hover:text-foreground">
       <ArrowLeft className="size-4" /> Assignments
@@ -373,6 +375,8 @@ export default function AssignmentEditorPage() {
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(320px,380px)_1fr]">
           <SourcePanel
             initial={{ prompt: '', submission_type: 'sql', total_marks: 10, domain: defaultDomain }}
+            domains={myDomains}
+            domainsState={domainsState}
             busy={busy}
             onGenerate={generateNew}
             onUpload={uploadDoc}
@@ -455,6 +459,8 @@ export default function AssignmentEditorPage() {
                 domain: doc.domain,
               }}
               initialTab={(doc.origin?.source ?? 'prompt') as SourceTab}
+              domains={myDomains}
+              domainsState={domainsState}
               existing
               busy={busy}
               disabled={publishing}
@@ -490,6 +496,7 @@ export default function AssignmentEditorPage() {
         ) : (
           <DraftCard
             doc={doc}
+            domains={myDomains}
             sourceFile={a.source_file ? <SourceFileLink assignmentId={a.id} file={a.source_file} /> : undefined}
             onChange={change}
             readOnly={readOnly}

@@ -3,6 +3,7 @@
 import { asksForFormulas, STUDENT_UPLOADS, tooBigText, uploadGuidance } from './uploadText'
 import { withoutOwnNumber } from './questionText'
 import { answerKeySummary } from './answerKey'
+import { defaultDomain, domainOptions, domainsFromBatches } from './facultyDomains'
 import { bandText, domainCells, scoreLine, NO_RESULTS } from './overviewText'
 import { outputsMatchText, typedInLine, typedInReason } from './typedIn'
 
@@ -69,4 +70,15 @@ const full = domainCells({ domain: 'DA', assignments: 5, expected: 53, submitted
 check('14.3 domain cells', full.name === 'Data Analytics' && full.submitted === '48 of 53 (91%)' && full.average === '83%' && full.weakest === 'Correctness', full)
 const empty = domainCells({ domain: 'GenAI', assignments: 0, expected: 0, submitted: 0, submission_rate: null, late: 0, waiting: 0, released: 0, average: null, weakest: null })
 check('14.3 no data → "–", never 0%', Object.entries(empty).every(([k, v]) => k === 'name' || v === '–') && empty.name === 'Generative AI', empty)
+
+// Round 14.4
+const ORDER = ['DA', 'DS', 'FSD', 'GenAI', 'Other'] as const
+const neha = domainsFromBatches([{ domain: 'DS' as const }, { domain: 'DA' as const }, { domain: 'DA' as const }], ORDER)
+check('14.4 Neha (DA + DS batches) sees DA, DS only, in the app order', JSON.stringify(neha) === '["DA","DS"]', neha)
+const adfar = domainsFromBatches([{ domain: 'GenAI' as const }, { domain: 'FSD' as const }], ORDER)
+check('14.4 Adfar sees FSD, GenAI', JSON.stringify(adfar) === '["FSD","GenAI"]', adfar)
+check('14.4 default is the first of the list; one domain stays picked', defaultDomain(neha) === 'DA' && defaultDomain(domainsFromBatches([{ domain: 'DS' as const }], ORDER)) === 'DS')
+check('14.4 loading or failed: no list and no default (never a wrong domain)', domainsFromBatches(undefined, ORDER) === null && defaultDomain(null) === '' && domainOptions(null, '', ORDER).length === 0)
+check('14.4 an older draft from another domain keeps its value and shows it', JSON.stringify(domainOptions(neha, 'FSD', ORDER)) === '["DA","DS","FSD"]' && JSON.stringify(domainOptions(neha, 'DS', ORDER)) === '["DA","DS"]')
+check('14.4 no batches: empty list', JSON.stringify(domainsFromBatches([], ORDER)) === '[]')
 process.exitCode = failures ? 1 : 0

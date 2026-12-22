@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { answerKeySummary } from '@/lib/answerKey'
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight, Loader2, Lock, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { DOMAINS, type Domain } from '@/lib/types'
+import { domainOptions } from '@/lib/facultyDomains'
 import { TYPE_LABEL, hasOuterOrderBy, type DraftDoc, type Question, type ValueCheck, type QuestionCheckState } from '@/lib/assignments'
 import StatusBadge from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
@@ -95,6 +96,8 @@ function Block({ title, tag, hint, action, field, children }: { title: string; t
 }
 
 interface Props {
+  /** Round 14.4: the domains of my batches (null while they load or failed: only the draft's own domain is listed) */
+  domains?: Domain[] | null
   doc: DraftDoc
   onChange: (patch: Partial<DraftDoc>) => void
   readOnly: boolean
@@ -113,7 +116,9 @@ interface Props {
 const HEADING: Record<string, string> = { template: 'Template draft', upload: 'Draft from your document' }
 
 /** The editable AI/template draft (design/Create: right card). */
-export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, checks, checking, onCheckQueries, sourceFile, datasetBlock }: Props) {
+export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, checks, checking, onCheckQueries, sourceFile, datasetBlock, domains = null }: Props) {
+  // Round 14.4: my batches' domains, plus this draft's own domain if it is another one (shown, never changed).
+  const domainList = domains ? domainOptions(domains, doc.domain, DOMAINS) : DOMAINS.filter((d) => d === doc.domain)
   const sql = doc.submission_type === 'sql'
   const origin = doc.origin
   const setQ = (i: number, patch: Partial<Question>) => onChange({ questions: doc.questions.map((q, j) => (j === i ? { ...q, ...patch } : q)) })
@@ -157,7 +162,7 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {DOMAINS.map((d) => (
+                  {domainList.map((d) => (
                     <SelectItem key={d} value={d}>
                       {d}
                     </SelectItem>

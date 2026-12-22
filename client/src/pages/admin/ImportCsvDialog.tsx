@@ -70,7 +70,7 @@ export default function ImportCsvDialog({ open, onOpenChange }: { open: boolean;
     try {
       const r = await api<ImportResult>('/admin/people/import', { method: 'POST', body: JSON.stringify({ csv }) })
       // Round 12 #1: the lists behind the dialog are fresh before the summary shows (Import stays busy until then).
-      await Promise.all([queryClient.invalidateQueries({ queryKey: ['admin'] }), queryClient.invalidateQueries({ queryKey: ['demo-personas'] })]).catch(() => undefined)
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ['admin'], refetchType: 'all' }), queryClient.invalidateQueries({ queryKey: ['demo-personas'], refetchType: 'all' })]).catch(() => undefined)
       setResult(r)
       toast.success(`${r.added} added`)
     } catch (e) {

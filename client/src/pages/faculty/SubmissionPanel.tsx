@@ -332,7 +332,7 @@ function PanelBody({ id, assignmentId }: { id: string; assignmentId: string }) {
                   <span className="text-muted-foreground tabular-nums"> / {fmt(ai.max_total)}</span>
                 </span>
                 <div className="flex flex-wrap gap-1.5">
-                  <CheckBadge kind={ai.badge} crossChecked={!!ai.cross_check?.total} staticChecks={ai.static_checks?.total} />
+                  <CheckBadge kind={ai.badge} crossChecked={!!ai.cross_check?.total} staticChecks={ai.static_checks?.total} excel={d.type === 'excel'} label={ai.badge === 'verified' && d.type === 'excel' ? 'Checked by code' : undefined} />
                   <StatusBadge status={`${ai.confidence}_confidence`} />
                   {ai.flags.length > 0 && <StatusBadge label={`${ai.flags.length} ${ai.flags.length === 1 ? 'flag' : 'flags'}`} tone="warning" />}
                 </div>

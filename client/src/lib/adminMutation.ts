@@ -40,7 +40,11 @@ export function useAdminMutation<TVars, TResult>(opts: {
     onSuccess: async (result, vars) => {
       opts.patch?.(qc, vars, result)
       // Refetch what is on screen now (and mark the rest stale); errors here keep the patched state.
-      await Promise.all([['admin'], ...(opts.alsoRefresh ?? [])].map((key) => qc.invalidateQueries({ queryKey: key }).catch(() => undefined)))
+      // Round 14 B2: every cached admin view (Overview, Batches, reports), not only the one on screen, plus the persona
+      // switcher, so a page opened next never shows a count from before the change.
+      await Promise.all(
+        [['admin'], ['demo-personas'], ...(opts.alsoRefresh ?? [])].map((key) => qc.invalidateQueries({ queryKey: key, refetchType: 'all' }).catch(() => undefined)),
+      )
       if (opts.success) toast.success(typeof opts.success === 'function' ? opts.success(result, vars) : opts.success)
       opts.onSuccess?.(result, vars)
     },

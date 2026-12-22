@@ -19,6 +19,8 @@ import StableTextarea, { flushStableTextareas } from '@/components/StableTextare
 import { Label } from '@/components/ui/label'
 import QuickChecks from './submit/QuickChecks'
 import ConfirmDialog from '@/components/ConfirmDialog'
+import { withoutOwnNumber } from '@/lib/questionText'
+import { asksForFormulas, tooBigText, uploadGuidance } from '@/lib/uploadText'
 import { blankConfirmText, blankLabels } from '@/lib/sqlBlank'
 import FilePicker from './submit/FilePicker'
 import SqlAnswers from './submit/SqlAnswers'
@@ -116,7 +118,7 @@ function AssignmentView({ a, back, studentId }: { a: StudentAssignment; back: Re
                   {a.questions.map((q) => (
                     <li key={q.label} className="flex gap-2 px-4 py-3 sm:px-5">
                       <span className="w-7 shrink-0 font-semibold tabular-nums">{q.label}</span>
-                      <span className="leading-relaxed">{q.prompt}</span>
+                      <span className="leading-relaxed">{withoutOwnNumber(q.label, q.prompt)}</span>
                     </li>
                   ))}
                 </ol>
@@ -384,7 +386,8 @@ function SubmitPanel({
     .map((f) => {
       const ext = f.name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? ''
       const max = a.accepts.max_bytes?.[ext]
-      return max && f.size > max ? `${f.name} is ${mb(f.size)}. The limit is ${mb(max)}. Make it smaller (for a notebook: clear large outputs), then pick it again.` : null
+      // Round 14 B9: what to do depends on the file (a ZIP is not a notebook).
+      return max && f.size > max ? tooBigText(f.name, f.size, max) : null
     })
     .filter((t): t is string => !!t)
   const sizeChecks: QuickCheck[] = tooBig.map((text) => ({ level: 'error', text }))
@@ -510,6 +513,7 @@ function SubmitPanel({
     }
   }
 
+  const guidance = uploadGuidance(type, a.accepts, { genai, asksFormulas: asksForFormulas(`${a.problem_statement}\n${a.type_notes ?? ''}\n${a.questions.map((q) => q.prompt).join('\n')}`) })
   const hasInput =
     type === 'sql' ? sqlAnswers.some((s) => s.trim()) : type === 'github' ? !!githubUrl.trim() : type === 'code' ? files.length > 0 || !!pasted.trim() : files.length > 0
   const shown = tooBig.length ? sizeChecks : checks
@@ -582,13 +586,19 @@ function SubmitPanel({
         </p>
       ) : (
         <>
+          {/* Round 14 B8: one line on what to upload, above the picker or link box (formats from the assignment's own rules). */}
+          {guidance && (
+            <p className="text-[13px] leading-relaxed" data-testid="upload-guidance">
+              {guidance}
+            </p>
+          )}
           {type === 'github' ? (
             <div className="flex flex-col gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="gh-url">GitHub repository link</Label>
                 {/* Round 6 P0: uncontrolled, so a re-render (quick checks) can never drop a typed character. */}
                 <StableInput id="gh-url" inputMode="url" placeholder="https://github.com/your-name/your-project" value={githubUrl} onValue={setGithubUrl} />
-                <p className="text-meta">The repo must be public. We evaluate the latest commit at the time you submit.</p>
+
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="gh-deployed">
@@ -601,10 +611,8 @@ function SubmitPanel({
               {genai && <TestedPdf file={testPdf} onChange={setTestPdf} disabled={submitting} />}
             </div>
           ) : type !== 'sql' ? (
-            <FilePicker files={files} onChange={setFiles} exts={a.accepts.exts} maxFiles={a.accepts.maxFiles} label={a.accepts.label} disabled={submitting} />
-          ) : (
-            <p className="text-meta">Write a query for each question on the left, then submit them together.</p>
-          )}
+            <FilePicker files={files} onChange={setFiles} exts={a.accepts.exts} maxFiles={a.accepts.maxFiles} label={a.accepts.label} disabled={submitting} hideLabel={!!guidance} />
+          ) : null}
 
           {type === 'dashboard' && (
             <div className="space-y-1.5">
@@ -748,8 +756,6 @@ function SubmitPanel({
   )
 }
 
-const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`
-
 /**
  * Round 12D #5: optional. Without the PDF the student tested with, nobody can check whether the sample answers are
  * right; with it, the samples are checked against it. Same file checks as any PDF upload (type, size).
@@ -760,7 +766,7 @@ function TestedPdf({ file, onChange, disabled }: { file: File | null; onChange: 
       <span className="text-sm font-medium" id="tested-pdf-label">
         PDF you tested with <span className="font-normal text-muted-foreground">(optional)</span>
       </span>
-      <p className="text-meta">It helps check your sample answers: without it, they can't be compared with the document.</p>
+      {/* Round 14 B8: why it helps is said once, in the guidance line at the top of the panel. */}
       <div className="flex flex-wrap items-center gap-2">
         <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-[13px] font-medium text-primary hover:bg-muted">
           <Plus className="size-4" aria-hidden />

@@ -44,6 +44,8 @@ interface QueueItem {
   confidence_reasons?: string[]
   /** Round 12B #9: an earlier submission of this student was already reviewed; that review isn't applied to this one. */
   resubmitted_after_review?: boolean
+  /** Round 14 B4: "Inactive student" / "No longer in this batch" (label only) */
+  student_note?: string | null
   /** Round 12B #3, from the server's bulk-release rule: exactly what a bulk release would send, or waiting for a person */
   bucket: 'ready' | 'closer_look' | null
   rank: number
@@ -474,6 +476,7 @@ function QueuePanel({
                   <StatusBadge label={b.label} tone={b.tone} />
                   {r.is_late && <StatusBadge status="late" />}
                   {r.resubmitted_after_review && <StatusBadge label="Resubmitted after your review" tone="neutral" />}
+                  {r.student_note && <StatusBadge label={r.student_note} tone="neutral" />}
                 </span>
                 {r.injection ? (
                   <span className="line-clamp-2 text-[12px] text-muted-foreground" title={why ? `Needs your review: ${sentence(why)}` : undefined}>
@@ -881,7 +884,10 @@ function SubmissionReview({
       <section aria-label="Student work" className="flex min-w-0 flex-1 flex-col gap-4 px-6 py-5 lg:h-full lg:overflow-y-auto">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-base font-semibold">{s.student_name}</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-base font-semibold">{s.student_name}</span>
+              {s.student_note && <StatusBadge label={s.student_note} tone="neutral" />}
+            </div>
             <div className="text-[13px] text-muted-foreground">
               Submitted {formatWhen(s.submitted_at)} · {s.is_late ? `late (−${s.late_penalty_pct}%)` : 'on time'}
               {s.cohort_name ? ` · ${s.cohort_name}` : ''}

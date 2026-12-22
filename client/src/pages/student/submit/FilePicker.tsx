@@ -10,11 +10,13 @@ interface Props {
   exts: string[]
   maxFiles: number
   label: string
+  /** Round 14 B8: the guidance line above already names the formats, so the drop zone doesn't repeat them */
+  hideLabel?: boolean
   disabled?: boolean
 }
 
 /** Pick or drop files; shows each as a row with size and Replace / Remove. */
-export default function FilePicker({ files, onChange, exts, maxFiles, label, disabled }: Props) {
+export default function FilePicker({ files, onChange, exts, maxFiles, label, disabled, hideLabel }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const accept = exts.map((e) => `.${e}`).join(',')
   const add = (list: FileList | null) => {
@@ -69,7 +71,7 @@ export default function FilePicker({ files, onChange, exts, maxFiles, label, dis
         >
           <Upload className="size-5 text-link" />
           <span className="font-medium">{files.length ? 'Add another file' : 'Choose a file'}</span>
-          <span className="text-meta">or drop it here · {label}</span>
+          <span className="text-meta">{hideLabel ? 'or drop it here' : <>or drop it here · {label}</>}</span>
         </button>
       )}
     </div>

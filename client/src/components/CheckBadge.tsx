@@ -5,6 +5,8 @@ import { cn } from '@/lib/utils'
 /** Plain-language meaning of each badge (shown in tooltips everywhere). */
 export const VERIFIED_TIP = 'We ran your answer and compared it with the correct output.'
 export const AI_READ_TIP = 'The AI read your work; nothing was run.'
+/** Round 14 B5: a workbook is read, not run: code checked its formulas and saved values. */
+export const EXCEL_CHECKED_TIP = 'Code read the formulas and the values saved in the workbook and compared them with the expected values. Nothing was recalculated.'
 const CROSS_TIP = `${AI_READ_TIP} Code then compared the numbers the AI read with the numbers worked out from the dataset.`
 const STATIC_TIP = `${AI_READ_TIP} Before that, code read the files for common problems (for example a missing error handler, or data leakage). These are hints, not proof.`
 
@@ -19,8 +21,11 @@ export default function CheckBadge({
   crossChecked,
   staticChecks,
   label,
+  excel,
 }: {
   kind: keyof typeof INFO
+  /** Round 14 B5: an Excel workbook (checked by code, not run): the tooltip says so */
+  excel?: boolean
   className?: string
   /** Text override, e.g. "Verified · 5 queries run" (the tooltip still explains the kind) */
   label?: string
@@ -30,7 +35,7 @@ export default function CheckBadge({
   staticChecks?: number
 }) {
   const info = INFO[kind]
-  const tip = kind === 'ai_read' && crossChecked ? CROSS_TIP : kind === 'ai_read' && staticChecks ? STATIC_TIP : info.tip
+  const tip = kind === 'verified' && excel ? EXCEL_CHECKED_TIP : kind === 'ai_read' && crossChecked ? CROSS_TIP : kind === 'ai_read' && staticChecks ? STATIC_TIP : info.tip
   const Icon = info.icon
   return (
     <Tooltip>

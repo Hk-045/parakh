@@ -138,7 +138,8 @@ function ResultBody({ s, r, preview }: { s: Pick<Receipt, 'id' | 'deadline' | 's
             {/* Round 12D #11: "Released" is said once (the line below); the badge names only how it was checked. */}
             <CheckBadge
               kind={r.badge}
-              label={r.badge === 'verified' ? 'Verified' : 'Read by AI'}
+              label={r.badge === 'verified' ? (r.badge_label.startsWith('Checked by code') ? 'Checked by code' : 'Verified') : 'Read by AI'}
+              excel={r.badge_label.startsWith('Checked by code')}
               crossChecked={r.badge_label.includes('numbers checked')}
               staticChecks={r.badge_label.includes('code checks') ? 1 : undefined}
             />

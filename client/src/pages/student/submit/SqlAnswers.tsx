@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { withoutOwnNumber } from '@/lib/questionText'
 import { Loader2, Play } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -70,7 +71,7 @@ function SqlQuestion({ assignmentId, label, prompt, value: initial, onChange, di
     <li className="flex flex-col gap-2 px-4 py-4 sm:px-5">
       <div className="flex gap-2">
         <span className="w-7 shrink-0 font-semibold tabular-nums">{label}</span>
-        <p className="leading-relaxed">{prompt}</p>
+        <p className="leading-relaxed">{withoutOwnNumber(label, prompt)}</p>
       </div>
       <StableTextarea
         aria-label={`Your query for ${label}`}

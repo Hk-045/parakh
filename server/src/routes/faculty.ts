@@ -237,7 +237,10 @@ facultyRouter.get('/faculty/cohorts', async (req, res) => {
   const { rows } = await pool.query(
     `select c.id, c.name, c.domain,
             coalesce(array_agg(s.student_id) filter (where s.student_id is not null), '{}') as student_ids
-       from public.cohorts c left join public.cohort_students s on s.cohort_id = c.id and s.removed_at is null
+       from public.cohorts c
+       -- Round 14 B3: only active students count ("Publish to N students" = who gets it; the toast counts the same).
+       left join public.cohort_students s on s.cohort_id = c.id and s.removed_at is null
+             and exists (select 1 from public.profiles sp where sp.id = s.student_id and sp.deactivated_at is null)
       where c.id = any($1)
       group by c.id order by c.start_date nulls last, c.name`,
     [ids],

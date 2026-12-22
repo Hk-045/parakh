@@ -117,6 +117,36 @@ export const TYPE_FILES: Record<SubmissionType, { exts: string[]; maxFiles: numb
 const extOf = (name: string) => name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? '';
 const sizeLabel = (n: number) => (n < MB ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / MB).toFixed(1)} MB`);
 
+/**
+ * Round 14 B9: what to do about a file that is too big, by its kind (the limit comes from KINDS):
+ * "This ZIP is 32 MB. The limit is 10 MB. Remove node_modules, build files or datasets and upload again."
+ */
+export function tooBigText(name: string, ext: string, size: number, max: number): string {
+  const mb = (n: number) => (n < MB ? sizeLabel(n) : `${String(Math.round((n / MB) * 10) / 10)} MB`);
+  const head = (what: string) => `This ${what} is ${mb(size)}. The limit is ${mb(max)}.`;
+  if (ext === 'zip') return `${head('ZIP')} Remove node_modules, build files or datasets and upload again.`;
+  if (ext === 'ipynb') return `${head('notebook')} Clear very large outputs, but keep the ones your answers need.`;
+  if (ext === 'pdf') return `${head('PDF')} Export a smaller PDF or smaller screenshots.`;
+  if (['png', 'jpg', 'jpeg'].includes(ext)) return `${head('image')} Export a smaller PDF or smaller screenshots.`;
+  if (ext === 'xlsx') return `${head('workbook')} Remove extra sheets or pasted data you don't need, then upload again.`;
+  return `${name} is ${sizeLabel(size)}. The limit is ${sizeLabel(max)}.`;
+}
+
+/** What the assignment needs, in a sentence ("an .ipynb notebook"), from the type's accepted extensions. */
+function neededText(rule: { exts: string[]; label: string }): string {
+  const e = rule.exts;
+  if (e.length === 1 && e[0] === 'ipynb') return 'an .ipynb notebook';
+  if (e.length === 1 && e[0] === 'xlsx') return 'an .xlsx workbook';
+  if (e.includes('pdf') && e.includes('png') && !e.includes('py')) return rule.label.startsWith('up to 3') ? rule.label : 'a PDF or PNG/JPG screenshots';
+  if (e.includes('py') || e.includes('js') || e.includes('zip')) return `${e.filter((x) => x !== 'jpeg').map((x) => `.${x}`).join(', ').replace(/, ([^,]*)$/, ' or $1')} ${e.length === 1 ? 'file' : 'files'}`;
+  return rule.label;
+}
+
+/** Round 14 B9: "This assignment needs an .ipynb notebook. You selected a .py file." */
+export function wrongTypeText(rule: { exts: string[]; label: string }, ext: string): string {
+  return `This assignment needs ${neededText(rule)}. You selected ${ext ? `${/^[aeiou]/i.test(ext) ? 'an' : 'a'} .${ext} file` : 'a file with no extension'}.`;
+}
+
 /** Checks each file's type and size. Returns errors for bad files. */
 function checkFileTypes(rule: { exts: string[]; maxFiles: number; label: string }, files: IncomingFile[]): QuickCheck[] {
   const out: QuickCheck[] = [];
@@ -129,7 +159,7 @@ function checkFileTypes(rule: { exts: string[]; maxFiles: number; label: string 
       continue;
     }
     if (!kind || !rule.exts.includes(ext)) {
-      out.push({ level: 'error', text: `${f.originalname}: wrong file type. Upload ${rule.label}.` });
+      out.push({ level: 'error', text: wrongTypeText(rule, ext) });
       continue;
     }
     if (!kind.mimes.includes(f.mimetype)) {
@@ -137,7 +167,7 @@ function checkFileTypes(rule: { exts: string[]; maxFiles: number; label: string 
       continue;
     }
     if (f.size === 0) out.push({ level: 'error', text: `${f.originalname} is empty.` });
-    else if (f.size > kind.maxBytes) out.push({ level: 'error', text: `${f.originalname} is ${sizeLabel(f.size)}. The limit is ${sizeLabel(kind.maxBytes)}.` });
+    else if (f.size > kind.maxBytes) out.push({ level: 'error', text: tooBigText(f.originalname, ext, f.size, kind.maxBytes) });
     else if (ext === 'xlsx' && isOle(f.buffer)) out.push({ level: 'error', text: `${f.originalname} is password-protected or an old .xls file. Remove the password and save as .xlsx.` });
     else if (!kind.magic(f.buffer)) out.push({ level: 'error', text: `${f.originalname} is named .${ext} but its content isn't. Save or export it again, then upload.` });
   }
@@ -316,6 +346,8 @@ async function pdfPages(buf: Buffer): Promise<number | 'locked' | 'broken'> {
 
 async function dashboardChecks(files: IncomingFile[], insights: string): Promise<QuickCheck[]> {
   const pdfs = files.filter((f) => extOf(f.originalname) === 'pdf');
+  // Round 14 B9: two PDFs say exactly that.
+  if (pdfs.length > 1) return [{ level: 'error', text: 'Upload one PDF only. Remove the extra file.' }];
   if (pdfs.length > 0 && files.length > 1) return [{ level: 'error', text: 'Upload either one PDF or up to 5 screenshots, not both.' }];
   const out: QuickCheck[] = [];
   if (pdfs.length === 1) {

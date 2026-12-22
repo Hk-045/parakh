@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { STUDENT_UPLOADS } from '@/lib/uploadText'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, FileText, Loader2, Upload, X } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -112,6 +113,7 @@ export default function SourcePanel({ initial, initialTab = 'prompt', existing, 
               ))}
             </SelectContent>
           </Select>
+          <p className="text-meta" data-testid="type-uploads">{STUDENT_UPLOADS[input.submission_type]}</p>
         </div>
         <div className="w-24 space-y-1.5">
           <Label htmlFor="src-marks">Total marks</Label>

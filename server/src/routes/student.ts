@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { hideTest } from '../lib/testData.js';
 import { answerSecrets, guardDeep, hideAnswers, type ProtectSource } from '../lib/answer-guard.js';
 import { hedgeSampleClaims, isSampleCriterion, presentUncheckedSamples, samplesWereUnchecked } from '../engines/evaluate/samples.js';
-import { allChecks, presentCheck, presentEvidenceChecks } from '../lib/checkLabels.js';
+import { allChecks, presentCheck, presentEvidenceChecks, uniqueEvidence } from '../lib/checkLabels.js';
 import { applicableStaticReport, taskText } from '../engines/static/applicable.js';
 import { studentRubricText, withoutLevelPrefix } from '../lib/studentText.js';
 import { judgesResults, methodOnly } from '../engines/evaluate/postprocess.js';
@@ -716,7 +716,7 @@ export function studentResultView(o: {
             return `Verified · ${ran} ${ran === 1 ? 'query' : 'queries'} run`;
           })()
         : checks.excel
-          ? `Verified · ${checks.excel.total} checks`
+          ? `Checked by code · ${checks.excel.total} checks` // Round 14 B5: a workbook is read, not run
           : 'Verified'
       : ai.cross_check?.total
         ? 'Read by AI · numbers checked'
@@ -749,7 +749,7 @@ export function studentResultView(o: {
       // Round 13.3: no level name in front of the reason (the level has its own line on the result).
       reason: withoutLevelPrefix(studentRubricText(guard(c.reason)), levelNames(o.rubric, c.criterion_id, c.level)),
       lost_because: withoutLevelPrefix(studentRubricText(c.lost_because || null), levelNames(o.rubric, c.criterion_id, c.level)),
-      evidence: presentEvidenceChecks(c.evidence ?? [], allChecks(checks), { lostMarks: Number(c.marks) < Number(c.max_marks) }),
+      evidence: uniqueEvidence(presentEvidenceChecks(c.evidence ?? [], allChecks(checks), { lostMarks: Number(c.marks) < Number(c.max_marks) })),
       adjusted: !!c.edited,
       faculty_note: c.concern_note || c.faculty_note || null,
       // Round 12D #15: the rubric's own levels (descriptions guarded like any text before the deadline), and, for the

@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import StatusBadge from '@/components/StatusBadge'
-import { AI_READ_TIP, VERIFIED_TIP } from '@/components/CheckBadge'
+import { AI_READ_TIP, VERIFIED_TIP, EXCEL_CHECKED_TIP } from '@/components/CheckBadge'
 import { reasonHeadline } from '@/lib/sentence'
 import { Button } from '@/components/ui/button'
 import StableTextarea from '@/components/StableTextarea'
@@ -64,6 +64,8 @@ export interface ReviewData {
     resubmit_requested_at?: string | null
     resubmit_reason?: string | null
     student_name: string
+    /** Round 14 B4: "Inactive student" / "No longer in this batch" (label only) */
+    student_note?: string | null
     cohort_name: string | null
     assignment_title: string
     deadline: string
@@ -291,7 +293,7 @@ export default function MarkingPanel({
           {flagChips(ai.flags).map((label) => (
             <StatusBadge key={label} label={label} tone="warning" />
           ))}
-          <MethodNote verified={ai.badge === 'verified'} />
+          <MethodNote verified={ai.badge === 'verified'} excel={data.submission.type === 'excel'} />
         </div>
       )}
       {ai && reviewReason && (
@@ -977,17 +979,17 @@ function reasonPlace(reason: string): { label: string; evidence: Evidence } | nu
 /** Flag order for the chips: hidden instruction first, then off-topic, disagreement, then any other. */
 const FLAG_ORDER = ['prompt_injection', 'off_topic', 'different_dataset', 'ai_code_disagree', 'ungrounded_claim', 'hardcoded_output', 'unreadable', 'external_links', 'dialect']
 
-/** "Checked by running" / "Read by AI" as plain text with an ⓘ, not another badge. */
-function MethodNote({ verified }: { verified: boolean }) {
+/** "Checked by running" (SQL) / "Checked by code" (Excel) / "Read by AI" as plain text with an ⓘ, not another badge. */
+function MethodNote({ verified, excel }: { verified: boolean; excel?: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <button type="button" className="inline-flex items-center gap-1 rounded text-meta hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-          {verified ? 'Checked by running' : 'Read by AI'}
+          {verified ? (excel ? 'Checked by code' : 'Checked by running') : 'Read by AI'}
           <Info className="size-3.5" aria-hidden />
         </button>
       </TooltipTrigger>
-      <TooltipContent className="max-w-64 text-[12px] leading-snug">{verified ? VERIFIED_TIP : AI_READ_TIP}</TooltipContent>
+      <TooltipContent className="max-w-64 text-[12px] leading-snug">{verified ? (excel ? EXCEL_CHECKED_TIP : VERIFIED_TIP) : AI_READ_TIP}</TooltipContent>
     </Tooltip>
   )
 }

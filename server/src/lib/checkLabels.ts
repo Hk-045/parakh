@@ -91,8 +91,35 @@ export function presentResultChecks<T>(result: T, checks: unknown): T {
   const list = allChecks(checks);
   const lost = (x: { marks?: number; max_marks?: number; status?: string }) => (typeof x.marks === 'number' && typeof x.max_marks === 'number' && x.marks < x.max_marks) || x.status === 'missing';
   const fix = <X extends { evidence?: { check?: string }[]; marks?: number; max_marks?: number; status?: string }>(xs: X[] | undefined) =>
-    Array.isArray(xs) ? xs.map((x) => (x && Array.isArray(x.evidence) ? { ...x, evidence: presentEvidenceChecks(x.evidence, list, { lostMarks: lost(x) }) } : x)) : xs;
+    Array.isArray(xs) ? xs.map((x) => (x && Array.isArray(x.evidence) ? { ...x, evidence: uniqueEvidence(presentEvidenceChecks(x.evidence, list, { lostMarks: lost(x) })) } : x)) : xs;
   return { ...r, ...(r.criteria ? { criteria: fix(r.criteria) } : {}), ...(r.requirements ? { requirements: fix(r.requirements) } : {}) } as T;
+}
+
+/**
+ * Round 14 B6: one chip per place. Evidence that points at the same place (file and lines, question, sheet and cell,
+ * page and visual, sample, check) is shown once; the first quote is kept (or the later one when the first has none).
+ * Different places are never merged. Display only.
+ */
+export function uniqueEvidence<T>(evidence: T[]): T[] {
+  if (!Array.isArray(evidence)) return evidence;
+  const norm = (v: unknown) => (v === undefined || v === null ? '' : String(v).trim().toLowerCase());
+  const keyOf = (e: any) =>
+    ['file', 'line', 'line_start', 'line_end', 'cell', 'question', 'sheet', 'page', 'visual', 'sample', 'check'].map((k) => norm(e?.[k])).join('|');
+  const out: T[] = [];
+  const at = new Map<string, number>();
+  for (const e of evidence) {
+    if (!e || typeof e !== 'object') {
+      out.push(e);
+      continue;
+    }
+    const k = keyOf(e);
+    const i = at.get(k);
+    if (i === undefined) {
+      at.set(k, out.length);
+      out.push(e);
+    } else if (!(out[i] as any).quote && (e as any).quote) out[i] = { ...(out[i] as any), quote: (e as any).quote };
+  }
+  return out;
 }
 
 /** Every check a result can cite (Excel, static, safety), from the evidence bundle's checks. */

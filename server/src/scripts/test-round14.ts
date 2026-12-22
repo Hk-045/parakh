@@ -8,10 +8,10 @@ const { workHash } = await import('../ingest/hash.js');
 const { checkRepo, checkNotebook, dsChecks, insideTry, missingRunFiles, LEAKAGE_NOTHING_FOUND, webTask } = await import('../engines/static/checks.js');
 const { runStaticChecks } = await import('../engines/static/index.js');
 const { applicableStaticReport } = await import('../engines/static/applicable.js');
-const { presentEvidenceChecks, presentResultChecks, presentLabel } = await import('../lib/checkLabels.js');
+const { presentEvidenceChecks, presentResultChecks, presentLabel, uniqueEvidence } = await import('../lib/checkLabels.js');
 const { hideAnswers, answerSecrets, withoutDerived } = await import('../lib/answer-guard.js');
-const { runQuickChecks, blankQuestionsText } = await import('../submissions/checks.js');
-const { checkSqlAnswers, eventLine } = await import('../engines/sql/compare.js');
+const { runQuickChecks, blankQuestionsText, tooBigText, wrongTypeText } = await import('../submissions/checks.js');
+const { checkSqlAnswers, eventLine, roundingMissing } = await import('../engines/sql/compare.js');
 const { missingSheets, sheetWarnings, DATASET_SHEETS } = await import('../assignments/sheets.js');
 
 let failures = 0;
@@ -307,6 +307,55 @@ type Ai = import('../engines/evaluate/schema.js').AiEvaluation;
   check('A6 sheets: "sheet named Orders" is caught too', missingSheets(['Open the sheet named Orders and clean it.'], DATASET_SHEETS).includes('Orders'));
   check('A6 sheets: "create a new sheet Pivot" is not a warning', missingSheets(['Create a new Pivot sheet with a pivot table.'], DATASET_SHEETS).length === 0);
   check('A6 sheets: correct instructions → no warning', sheetWarnings(['On the Data sheet, enter formulas in E2.'], DATASET_SHEETS).length === 0);
+}
+
+// ================================================================ PART B
+// ---------------------------------------------------------------- B1: rounding asked for, not found
+{
+  check('B1: "rounded to 2 decimals" + no ROUND → fact', roundingMissing('Average order value per region, rounded to 2 decimals.', 'SELECT region, AVG(amount) FROM orders GROUP BY region'));
+  check('B1: ROUND present → no fact', !roundingMissing('Average per region, rounded to 2 decimal places.', 'SELECT region, ROUND(AVG(amount), 2) FROM orders GROUP BY region'));
+  check('B1: printf present → no fact', !roundingMissing('Show it to 2 decimal places.', "SELECT printf('%.2f', AVG(amount)) FROM orders"));
+  check('B1: no rounding asked → no fact', !roundingMissing('Total revenue per region.', 'SELECT region, SUM(amount) FROM orders GROUP BY region'));
+  const schema = 'CREATE TABLE t (id INTEGER, v REAL);';
+  const seed = 'INSERT INTO t VALUES (1, 10.0), (2, 20.0);';
+  const qs = [{ label: 'Q1', prompt: 'Average v, rounded to 2 decimals.', reference_query: 'SELECT ROUND(AVG(v), 2) FROM t', order_matters: false, expected_output: null }];
+  const rep = await checkSqlAnswers(schema, seed, qs as never, [{ label: 'Q1', query: 'SELECT AVG(v) FROM t' }]);
+  const r = rep.results[0];
+  check('B1 engine: the output still matches (no automatic deduction)', r.status === 'match' && rep.matched === 1, r);
+  check('B1 engine: the fact is in the summary the AI and faculty read', r.rounding_missing === true && r.summary.includes('Rounding asked for, not found in Q1.'), r.summary);
+  const rep2 = await checkSqlAnswers(schema, seed, qs as never, [{ label: 'Q1', query: 'SELECT ROUND(AVG(v), 2) FROM t' }]);
+  check('B1 engine: a rounded query gets no fact', !rep2.results[0].rounding_missing && !rep2.results[0].summary.includes('Rounding'), rep2.results[0].summary);
+}
+
+// ---------------------------------------------------------------- B6: the same evidence chip once
+{
+  const ev = [
+    { page: 2, visual: 'Key insights text box', quote: '' },
+    { page: 2, visual: 'Key insights text box', quote: 'Revenue grew 12%' },
+    { page: 3, visual: 'Key insights text box', quote: 'other' },
+    { file: 'app.py', line_start: 4, line_end: 4, quote: 'a' },
+    { file: 'app.py', line_start: 9, line_end: 9, quote: 'b' },
+  ];
+  const u = uniqueEvidence(ev) as typeof ev;
+  check('B6: the repeated page 2 chip is shown once (keeps the quote)', u.filter((e) => e.page === 2).length === 1 && u.find((e) => e.page === 2)!.quote === 'Revenue grew 12%', u);
+  check('B6: different findings are not merged (page 3, two lines)', u.length === 4, u);
+}
+
+// ---------------------------------------------------------------- B9: file errors from the real limits
+{
+  const MB = 1024 * 1024;
+  check('B9: big ZIP', tooBigText('project.zip', 'zip', 32 * MB, 10 * MB) === 'This ZIP is 32 MB. The limit is 10 MB. Remove node_modules, build files or datasets and upload again.', tooBigText('project.zip', 'zip', 32 * MB, 10 * MB));
+  check('B9: big notebook', tooBigText('a.ipynb', 'ipynb', 12 * MB, 10 * MB).endsWith('Clear very large outputs, but keep the ones your answers need.'));
+  check('B9: big PDF / image', tooBigText('d.pdf', 'pdf', 30 * MB, 20 * MB).endsWith('Export a smaller PDF or smaller screenshots.') && tooBigText('s.png', 'png', 30 * MB, 20 * MB).endsWith('Export a smaller PDF or smaller screenshots.'));
+  check('B9: wrong type', wrongTypeText({ exts: ['ipynb'], label: 'one .ipynb notebook' }, 'py') === 'This assignment needs an .ipynb notebook. You selected a .py file.', wrongTypeText({ exts: ['ipynb'], label: 'x' }, 'py'));
+  const MIME: Record<string, string> = { pdf: 'application/pdf', zip: 'application/zip', py: 'text/x-python' };
+  const f = (name: string, size = 100) => ({ originalname: name, mimetype: MIME[name.split('.').pop()!] ?? 'application/octet-stream', size, buffer: Buffer.from(name.endsWith('.pdf') ? '%PDF-1.4\n%%EOF' : 'x') });
+  const nb = await runQuickChecks({ submission_type: 'notebook' } as never, { files: [f('model.py')] } as never);
+  check('B9 server: a .py on a notebook assignment says what is needed', nb.checks.some((c) => c.level === 'error' && c.text.includes('This assignment needs an .ipynb notebook. You selected a .py file.')), nb.checks);
+  const two = await runQuickChecks({ submission_type: 'dashboard' } as never, { files: [f('a.pdf'), f('b.pdf')], insights_text: 'x' } as never);
+  check('B9 server: two PDFs → "Upload one PDF only. Remove the extra file."', two.checks.some((c) => c.level === 'error' && c.text === 'Upload one PDF only. Remove the extra file.'), two.checks);
+  const big = await runQuickChecks({ submission_type: 'code' } as never, { files: [f('project.zip', 500 * MB)] } as never);
+  check('B9 server: a big ZIP gets the ZIP advice, not the notebook advice', big.checks.some((c) => c.level === 'error' && c.text.includes('Remove node_modules')) && !big.checks.some((c) => /notebook/i.test(c.text)), big.checks);
 }
 
 console.log(`\n${passes} passed, ${failures} failed`);

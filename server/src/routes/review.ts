@@ -83,6 +83,15 @@ const SUB_FOR_REVIEW = `select s.id, s.assignment_id, s.student_id, s.cohort_id,
        left join public.cohorts c on c.id = s.cohort_id
       where s.id = $1`;
 
+/**
+ * Round 14 B4: a short label when the student was deactivated or left the batch after submitting. Display only:
+ * the submission stays in the queue and review with the same counts and rules.
+ */
+const STUDENT_NOTE = `case
+    when exists (select 1 from public.profiles np where np.id = s.student_id and np.deactivated_at is not null) then 'Inactive student'
+    when s.cohort_id is not null and not exists (select 1 from public.cohort_students ncs where ncs.cohort_id = s.cohort_id and ncs.student_id = s.student_id and ncs.removed_at is null) then 'No longer in this batch'
+  end`;
+
 async function submissionForReview(req: Request, id: string) {
   if (!isUuid(id)) throw new HttpError(404, "This submission isn't available, or you don't have access.");
   const mine = await getVisibleCohortIds(req.user!);
@@ -155,7 +164,7 @@ reviewRouter.get('/faculty/review/assignments/:id/queue', async (req, res) => {
             e.release_at, (e.ai_result is not null) as has_ai, coalesce(e.ai_result->'confidence_reasons', '[]'::jsonb) as confidence_reasons,
             (select json_build_object('at', i->>'at', 'snippet', i->>'snippet')
                from jsonb_array_elements(coalesce(b.checks->'safety'->'injection', '[]'::jsonb)) i limit 1) as injection,
-            exists (${EARLIER_REVIEW_WHERE}) as resubmitted_after_review
+            exists (${EARLIER_REVIEW_WHERE}) as resubmitted_after_review, ${STUDENT_NOTE} as student_note
        from public.submissions s
        join public.profiles p on p.id = s.student_id
        left join public.cohorts c on c.id = s.cohort_id
@@ -247,7 +256,7 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
     `select e.id, e.ai_result, e.final_result, e.review_version, e.reviewed_at, rp.name as reviewed_by_name,
             e.released_at, e.concerns_close_at, lp.name as released_by_name, e.release_at,
             e.rereleased_at, up.name as rereleased_by_name,
-            b.bundle, b.type as bundle_type, b.checks
+            b.bundle, b.type as bundle_type, b.checks, ${STUDENT_NOTE} as student_note
        from public.submissions s
        left join public.evaluations e on e.submission_id = s.id
        left join public.profiles rp on rp.id = e.reviewed_by
@@ -264,6 +273,7 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
   const draft = draftQ.rows[0];
   const { sql_answers: _sa, student_id: _st, file_paths, sample_outputs: _so, ...sub } = s;
   // The original work is always reachable (also with no AI draft): files by index (signed URL on click), or the repo + locked commit.
+  sub.student_note = r.student_note ?? null;
   sub.files = ((file_paths ?? []) as { name: string; size: number; mime: string }[]).map((f, index) => ({ index, name: f.name, size: f.size, mime: f.mime }));
   res.json({
     submission: sub,

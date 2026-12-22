@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { withoutOwnNumber } from '@/lib/questionText'
 import StatusBadge from '@/components/StatusBadge'
 import { VerifyChip, type VerifyKind } from '@/components/CheckBadge'
 import { cn } from '@/lib/utils'
@@ -317,7 +318,7 @@ function SqlViewer({ viewer, focus, checks }: { viewer: Extract<Viewer, { kind: 
       {q && (
         <div className="flex flex-col gap-3 p-4">
           <p className="text-[13px] text-muted-foreground">
-            {q.label} · {q.prompt}
+            {q.label} · {withoutOwnNumber(q.label, q.prompt)}
           </p>
           <pre className="rounded-lg bg-[#17221D] px-4 py-3 font-mono text-[13px] leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere] text-[#DCE5DD]">
             {q.query.trim() ? <SqlText text={q.query} /> : <span className="text-[#7C8A82]">No answer</span>}

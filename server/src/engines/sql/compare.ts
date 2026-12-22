@@ -36,7 +36,17 @@ export interface QuestionCheck {
   order_matters: boolean;
   /** The query reads no table of the assignment: its values are typed in (SELECT 'East', 4970 UNION ...). */
   hardcoded?: boolean;
+  /** Round 14 B1: the question asks for rounding but the matching query has no ROUND/printf. A fact only, no deduction. */
+  rounding_missing?: boolean;
 }
+
+const ASKS_ROUNDING = /\b(?:round(?:ed|ing)?\b[^.?!\n]{0,40}?\b(?:\d+|one|two|three|four)\s+decimal|(?:\d+|one|two|three|four)\s+decimal (?:places?|points?|digits?))/i;
+const ROUNDS = /\b(?:round|printf|format)\s*\(/i;
+/** "Rounding asked for, not found in Q3." when the question asks to round and the query never does. */
+export function roundingMissing(prompt: string | null | undefined, query: string): boolean {
+  return !!prompt && ASKS_ROUNDING.test(prompt) && !ROUNDS.test(query);
+}
+export const roundingFact = (label: string) => `Rounding asked for, not found in ${label}.`;
 
 export interface SqlCheckReport {
   checked_at: string;
@@ -196,6 +206,8 @@ export interface CompareQuestion {
   label: string;
   reference_query: string;
   order_matters: boolean;
+  /** The question text (used only for the rounding fact). */
+  prompt?: string | null;
   expected_output: { columns: string[]; rows: unknown[][] } | null;
 }
 
@@ -242,6 +254,10 @@ export async function checkSqlAnswers(
           ...common, ...compared, got_preview, hardcoded: true, status: 'mismatch', chip: '× hardcoded',
           summary: `hardcoded output: the query reads none of the tables (${tables.join(', ')}), so its values are typed in${compared.status === 'match' ? ', even though they match the expected output' : ''}. No correctness credit.`,
         };
+      }
+      if (compared.status === 'match' && roundingMissing(q.prompt, query)) {
+        // The output matches (values are compared to 2 decimals), so no deduction here: the fact goes to the AI and faculty.
+        return { ...common, ...compared, got_preview, rounding_missing: true, summary: `${compared.summary} ${roundingFact(q.label)} No marks were taken for this by code.` };
       }
       return { ...common, ...compared, got_preview };
     }),

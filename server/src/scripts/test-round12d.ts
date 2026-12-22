@@ -16,7 +16,8 @@ const env = (status: string, detail: string) => presentCheck({ id: 'env_committe
 check('.env pass → "No .env file committed" (chip agrees with "no .env file committed; .env.example present")', env('pass', 'no .env file committed; .env.example present').label === 'No .env file committed');
 check('.env fail → ".env file committed"', env('fail', '.env is in the repository').label === '.env file committed');
 check('.env not run → neutral "Environment file check"', env('na', '').label === 'Environment file check');
-check('leakage pass with a real check → "No data leakage found"', presentCheck({ label: 'Data leakage', status: 'pass', detail: 'no leakage pattern: preprocessing and models are fitted after the split' }).label === 'No data leakage found');
+// Round 14 A2: the pass name says what the check looked at, never "No data leakage found".
+check('leakage pass with a real check → "No leakage pattern found by this check"', presentCheck({ label: 'Data leakage', status: 'pass', detail: 'no leakage pattern: preprocessing and models are fitted after the split' }).label === 'No leakage pattern found by this check');
 const absent = presentCheck({ label: 'Data leakage', status: 'pass', detail: 'no fit before the split found' });
 check('absence of evidence is never "passed": nothing fitted → "Could not verify" + neutral name', absent.status === 'unverified' && absent.label === 'Data leakage check', JSON.stringify(absent));
 check('leakage warn/fail → "Possible data leakage"', presentLabel({ label: 'Data leakage', status: 'fail' }) === 'Possible data leakage' && presentLabel({ label: 'Data leakage', status: 'warn' }) === 'Possible data leakage');

@@ -19,6 +19,7 @@ import StableTextarea, { flushStableTextareas } from '@/components/StableTextare
 import { Label } from '@/components/ui/label'
 import QuickChecks from './submit/QuickChecks'
 import ConfirmDialog from '@/components/ConfirmDialog'
+import { blankConfirmText, blankLabels } from '@/lib/sqlBlank'
 import FilePicker from './submit/FilePicker'
 import SqlAnswers from './submit/SqlAnswers'
 import { reviewClosedText, reviewWindowOpen } from '@/lib/studentWords'
@@ -460,8 +461,17 @@ function SubmitPanel({
     }
   }
   const [confirmScheduled, setConfirmScheduled] = useState(false)
+  // Round 14 A5: blank SQL questions are allowed after one confirm (Go back / Submit anyway), which also carries
+  // the resubmit warning, so the student sees one dialog, not two.
+  const blanks = type === 'sql' ? blankLabels(a.questions.map((q) => q.label), sqlAnswers) : []
+  const [confirmBlank, setConfirmBlank] = useState(false)
+  const lateReplace = past && penalty.pct > 0 && onTime && !a.resubmit_request
   submitNow.current = () => {
     if (submitting) return
+    if (blanks.length) {
+      setConfirmBlank(true)
+      return
+    }
     if (scheduledAt) {
       setConfirmScheduled(true)
       return
@@ -650,6 +660,16 @@ function SubmitPanel({
               if (past && penalty.pct > 0 && onTime && !a.resubmit_request) setConfirmLate(true)
               else await send()
             }}
+          />
+          <ConfirmDialog
+            open={confirmBlank}
+            onOpenChange={setConfirmBlank}
+            title="Submit with blank questions?"
+            description={blankConfirmText(blanks, { scheduledReceipt: scheduledAt ? latest?.receipt_code ?? '' : null, lateReplace: lateReplace ? { receipt: onTime?.receipt_code ?? '', pct: penalty.pct } : null })}
+            confirmLabel="Submit anyway"
+            cancelLabel="Go back"
+            cancelFirst
+            onConfirm={send}
           />
           <ConfirmDialog
             open={confirmLate}

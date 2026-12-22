@@ -394,6 +394,12 @@ async function codeChecks(files: IncomingFile[], pasted: string): Promise<QuickC
 // ---------------------------------------------------------------------------
 // SQL answers: empty and multi-statement answers block; a query that doesn't run is only a warning.
 // ---------------------------------------------------------------------------
+/** Round 14 A5: "Q3, Q4 and Q5 are blank. You can still submit; blank questions get no marks." (same words on the client) */
+export function blankQuestionsText(labels: string[]): string {
+  const list = labels.length < 2 ? labels[0] : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+  return `${list} ${labels.length === 1 ? 'is' : 'are'} blank. You can still submit; blank questions get no marks.`;
+}
+
 async function sqlChecks(a: AssignmentForCheck, answers: string[]): Promise<{ checks: QuickCheck[]; answers: { label: string; query: string }[] }> {
   const out: QuickCheck[] = [];
   const list = Array.from({ length: a.question_count }, (_, i) => ({ label: `Q${i + 1}`, query: (answers[i] ?? '').trim() }));
@@ -401,14 +407,18 @@ async function sqlChecks(a: AssignmentForCheck, answers: string[]): Promise<{ ch
   let runs = 0;
   const notRun: QuickCheck[] = [];
   const hints: QuickCheck[] = [];
+  // Round 14 A5: a blank question is allowed (it gets no marks); all blank is not a submission.
+  const blank = list.filter((q) => !q.query).map((q) => q.label);
+  if (blank.length === list.length) return { checks: [{ level: 'error', text: 'Answer at least one question.' }], answers: list };
   const runnable = list.filter((q) => guardQuery(q.query).ok);
   // Round 2 P2: every runnable answer in one worker on one loaded sample database.
   const results = await runSqlMany({ schema: a.sql_schema ?? '', seed: a.sql_seed ?? '', queries: runnable.map((q) => q.query) });
   const resultOf = new Map(runnable.map((q, i) => [q.label, results[i]]));
   for (const q of list) {
+    if (!q.query) continue;
     const g = guardQuery(q.query);
     if (!g.ok) {
-      out.push({ level: 'error', text: q.query ? `${q.label}: ${g.error}` : `${q.label} has no answer. Write a query for it.` });
+      out.push({ level: 'error', text: `${q.label}: ${g.error}` });
       continue;
     }
     const r = resultOf.get(q.label)!;
@@ -417,12 +427,14 @@ async function sqlChecks(a: AssignmentForCheck, answers: string[]): Promise<{ ch
     // Only the student's own output: an empty result may be right, so this is a question, not a warning.
     if (r.ok && r.rowCount === 0) hints.push({ level: 'hint', text: `${q.label} returned no rows. Is that expected?` });
   }
+  const answered = list.length - blank.length;
   if (!out.some((c) => c.level === 'error')) out.push({
       level: 'ok',
       // A query that runs is not a correct answer: say only what was checked.
-      text: `${runs === list.length ? `All ${runs}` : `${runs} of ${list.length}`} ${list.length === 1 ? 'query' : 'queries'} ran on sample data. Correctness is checked after submission.`,
+      text: `${runs === answered && !blank.length ? `All ${runs}` : `${runs} of ${answered}`} ${answered === 1 ? 'query' : 'queries'} ran on sample data. Correctness is checked after submission.`,
     });
-  return { checks: [...out, ...notRun, ...hints], answers: list };
+  const blankLine: QuickCheck[] = blank.length ? [{ level: 'warning', text: blankQuestionsText(blank) }] : [];
+  return { checks: [...out, ...blankLine, ...notRun, ...hints], answers: list };
 }
 
 // ---------------------------------------------------------------------------

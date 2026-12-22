@@ -218,7 +218,8 @@ export async function checkSqlAnswers(
       const expected_preview = { columns: expected.columns, rows: expected.rows.slice(0, PREVIEW) };
       const common = { label: q.label, expected_preview, order_matters: q.order_matters, expected_rows: expected.rows.length };
       const query = answers.find((a) => a.label === q.label)?.query?.trim() ?? '';
-      if (!query) return { ...common, status: 'empty', chip: 'empty', summary: 'no answer.', got_rows: null, got_preview: null };
+      // Round 14 A5: a blank question is not run and is not a failure: "Not answered" (no marks in any criterion).
+      if (!query) return { ...common, status: 'empty', chip: 'not answered', summary: 'not answered (left blank), so it was not run and gets no marks.', got_rows: null, got_preview: null };
       const run = await runSql({ schema, seed, query });
       if (!run.ok) {
         const dialect = isDialectError(query, run.error);
@@ -251,7 +252,7 @@ export async function checkSqlAnswers(
 /** One pipeline event line per question (faculty only before release): "Q1 ✓", "Q4 × revenue_2024 differs" */
 export function eventLine(r: QuestionCheck): string {
   if (r.status === 'match') return `${r.label} ✓`;
-  if (r.status === 'empty') return `${r.label} · no answer`;
+  if (r.status === 'empty') return `${r.label} · not answered`;
   if (r.status === 'error') return `${r.label} × error`;
   if (r.status === 'dialect_error') return `${r.label} × dialect error`;
   return `${r.label} × ${shortReason(r)}`;

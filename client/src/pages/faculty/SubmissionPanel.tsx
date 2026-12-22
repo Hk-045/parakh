@@ -170,6 +170,7 @@ export function flagReason(f: { type: string; detail: string }): string {
     case 'different_dataset': return 'different dataset'
     case 'check_failed': return 'code check failed'
     case 'not_relevant': return 'may not match'
+    case 'same_file': return 'same file as another student'
     default:
       if (/secret|api key|\.env|credential/i.test(f.detail)) return 'secret in code'
       if (/not run|no outputs|no cells run/i.test(f.detail)) return 'not run'

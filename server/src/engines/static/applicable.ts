@@ -11,6 +11,12 @@
  * and old evaluations are not changed.
  */
 
+/**
+ * Round 14 A2: the task asks for a web app or an API (task, rubric, grader notes or requirements). Then routes, HTTP
+ * validation, error middleware and auth are judged even if the submission has none (missing is a real finding).
+ */
+export const WEB_TASK_RE = /\b(?:rest(?:ful)?(?:\s+apis?)?|web\s+apis?|apis?\s+(?:routes?|endpoints?|server|backend)|(?:build|create|expose|design|write|develop)\s+(?:a|an|the|your)?\s*(?:\w+\s+)?apis?|endpoints?|routes?|routing|express(?:\.js)?|flask|fastapi|django|back[\s-]?end|web[\s-]?(?:app|application|server|site)s?|website|full[\s-]?stack|crud|http|middleware|log[\s-]?in|sign[\s-]?up|authenticat\w*|jwt|front[\s-]?end|react|node(?:\.js)?\s+server)\b/i;
+
 export const ML_CHECK_IDS = new Set(['split', 'leakage', 'cv', 'random_state', 'metrics', 'interpretation']);
 
 /** Words that mean a modelling task. "precision" alone is not one (it also means decimal places). */
@@ -84,8 +90,16 @@ export function applicableStaticReport<T extends object | null | undefined>(inpu
   if (!report || !Array.isArray(report.checks)) return input;
   const notebook = report.kind === 'notebook' || report.project === 'notebook';
   const modelling = !notebook || modellingTask(task) || modelInReport(report);
+  // Round 14 A2: a code upload stored before this round as a "web app" only because nothing else was detected, for
+  // a task that never asked for one: the web checks (routes, CRUD, auth, HTTP validation, middleware, README) are
+  // hidden and not counted. Display only; marks are unchanged.
+  const oldScript = report.kind === 'code' && report.project === 'web' && /no CLI or library signals/.test(String(report.project_reason ?? '')) && !WEB_TASK_RE.test(task);
+  const webOnly = (c: StoredCheck) =>
+    ['routes', 'crud', 'auth', 'password_hashing', 'structure'].includes(c.id ?? '') ||
+    (['validation', 'error_handling', 'readme'].includes(c.id ?? '') && c.status !== 'pass' && /400 responses|error middleware|no README/i.test(c.detail ?? ''));
   const checks = report.checks
     .filter((c) => modelling || !ML_CHECK_IDS.has(c.id ?? ''))
+    .filter((c) => !oldScript || !webOnly(c))
     .map((c) => ({ ...c, ...(Array.isArray(c.refs) ? { refs: uniqueRefs(c.refs) } : {}), ...(!modelling && c.id === 'eda' ? { status: 'info' } : {}) }));
   const counted = checks.filter((c) => c.status !== 'na');
   return { ...report, checks, total: counted.length, passed: counted.filter((c) => c.status === 'pass').length } as unknown as T;

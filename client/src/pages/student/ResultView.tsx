@@ -556,7 +556,7 @@ function noDeadlineLine(text: string): string {
     .trim()
 }
 
-function ChecksList({ title, note, checks, deadline, kpi, back, onBack }: { title: string; note?: string | null; checks: { label: string; status: string; detail: string }[]; deadline: string; kpi: boolean; back?: Back | null; onBack?: () => void }) {
+function ChecksList({ title, note, checks, deadline, kpi, back, onBack }: { title: string; note?: string | null; checks: { label: string; status: string; detail: string; verified?: boolean }[]; deadline: string; kpi: boolean; back?: Back | null; onBack?: () => void }) {
   const nav = useContext(EvidenceNav)
   return (
     <section className="flex flex-col gap-2 rounded-xl border bg-card px-5 py-4 sm:px-6" aria-label={title}>
@@ -566,7 +566,8 @@ function ChecksList({ title, note, checks, deadline, kpi, back, onBack }: { titl
       {back && onBack && <BackLink back={back} onBack={onBack} />}
       <ul className="flex flex-col">
         {checks.map((c, i) => {
-          const m = MARK[c.status] ?? { kind: 'not_run' as const, label: 'Not checked' }
+          // Round 14 A2: a pattern check that found what it looks for says "Found"; "Passed" is for values code compared.
+          const m = c.status === 'pass' && c.verified === false ? { kind: 'passed' as const, label: 'Found' } : (MARK[c.status] ?? { kind: 'not_run' as const, label: 'Not checked' })
           return (
             <li
               key={i}

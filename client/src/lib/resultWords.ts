@@ -14,7 +14,8 @@ export function checksSummary(r: Pick<StudentResult, 'sql' | 'checks' | 'checks_
     const wrong = r.sql.results.filter((q) => q.status !== 'match' && q.status !== 'empty').length
     const empty = r.sql.results.filter((q) => q.status === 'empty').length
     return {
-      what: `${n(r.sql.total, 'query', 'queries')} run by code`,
+      // Round 14 A5: with blank questions, "5 questions · 2 answered · 2 matched · 3 not answered".
+      what: empty ? `${n(r.sql.total, 'question', 'questions')} · ${r.sql.total - empty} answered` : `${n(r.sql.total, 'query', 'queries')} run by code`,
       parts: [
         { text: `${r.sql.matched} matched`, tone: 'ok' as const },
         ...(wrong ? [{ text: `${wrong} ${wrong === 1 ? 'needs' : 'need'} attention`, tone: 'warn' as const }] : []),
@@ -25,6 +26,8 @@ export function checksSummary(r: Pick<StudentResult, 'sql' | 'checks' | 'checks_
   const list = r.checks ?? []
   if (!list.length) return null
   const passed = list.filter((c) => c.status === 'pass').length
+  // Round 14 A2: patterns the code found are "found", not "passed" (only compared values pass).
+  const found = list.filter((c) => c.status === 'pass' && c.verified === false).length
   const attention = list.filter((c) => c.status === 'warn' || c.status === 'fail').length
   const notChecked = list.length - passed - attention
   const how =
@@ -38,7 +41,8 @@ export function checksSummary(r: Pick<StudentResult, 'sql' | 'checks' | 'checks_
   return {
     what: how,
     parts: [
-      { text: `${passed} passed`, tone: 'ok' as const },
+      ...(passed - found || !found ? [{ text: `${passed - found} passed`, tone: 'ok' as const }] : []),
+      ...(found ? [{ text: `${found} found`, tone: 'ok' as const }] : []),
       ...(attention ? [{ text: `${attention} ${attention === 1 ? 'needs' : 'need'} attention`, tone: 'warn' as const }] : []),
       ...(notChecked ? [{ text: `${notChecked} could not be checked`, tone: 'muted' as const }] : []),
     ],

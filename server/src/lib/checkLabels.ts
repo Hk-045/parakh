@@ -16,7 +16,10 @@ export interface CheckLike {
 /** Names that state a problem: on a pass they need "No …" (or a neutral name otherwise). */
 const POLARITY: Record<string, { pass: string; problem: string; neutral: string }> = {
   '.env committed': { pass: 'No .env file committed', problem: '.env file committed', neutral: 'Environment file check' },
-  'data leakage': { pass: 'No data leakage found', problem: 'Possible data leakage', neutral: 'Data leakage check' },
+  // Round 14 A2: a pattern check that found nothing has not proved there is no leakage.
+  'data leakage': { pass: 'No leakage pattern found by this check', problem: 'Possible data leakage', neutral: 'Data leakage check' },
+  // Round 14 A2: run order only; never read as "the outputs are right".
+  'execution order': { pass: 'Run order: top to bottom', problem: 'Cells ran out of order', neutral: 'Execution order check' },
   'errors in outputs': { pass: 'No errors in outputs', problem: 'Errors in outputs', neutral: 'Errors in outputs check' },
   'typed numbers': { pass: 'No typed numbers in formula columns', problem: 'Typed numbers in formula columns', neutral: 'Typed numbers check' },
   'error cells': { pass: 'No error cells', problem: 'Error cells', neutral: 'Error cells check' },
@@ -61,13 +64,16 @@ export function presentCheck<T extends CheckLike>(c: T): T {
  * are looked up by their stored label; a check no list knows keeps its name unless the name alone is ambiguous
  * (then the neutral name).
  */
-export function presentEvidenceChecks<T extends { check?: string }>(evidence: T[] | undefined, checks: CheckLike[]): T[] {
+export function presentEvidenceChecks<T extends { check?: string }>(evidence: T[] | undefined, checks: CheckLike[], opts: { lostMarks?: boolean } = {}): T[] {
   if (!Array.isArray(evidence)) return evidence as unknown as T[];
   const byLabel = new Map(checks.map((c) => [c.label.trim().toLowerCase(), c]));
   return evidence.map((e) => {
     if (!e || typeof e.check !== 'string') return e;
     const key = e.check.trim().toLowerCase();
     const c = byLabel.get(key);
+    // Round 14 A2: a skill that lost marks never shows a passing check's name (e.g. "No leakage pattern found" under
+    // a leakage deduction): the chip names the check neutrally.
+    if (c && opts.lostMarks && PASS.includes(presentStatus(c))) return { ...e, check: POLARITY[key]?.neutral ?? `${c.label} check` };
     if (c) return { ...e, check: presentLabel(c) };
     const p = POLARITY[key];
     return p ? { ...e, check: p.neutral } : e;
@@ -80,11 +86,12 @@ export function presentEvidenceChecks<T extends { check?: string }>(evidence: T[
  * Display only, at read time, for old stored results too; nothing is regraded.
  */
 export function presentResultChecks<T>(result: T, checks: unknown): T {
-  const r = result as { criteria?: { evidence?: { check?: string }[] }[]; requirements?: { evidence?: { check?: string }[] }[] } | null;
+  const r = result as { criteria?: { evidence?: { check?: string }[]; marks?: number; max_marks?: number }[]; requirements?: { evidence?: { check?: string }[]; status?: string }[] } | null;
   if (!r || typeof r !== 'object') return result;
   const list = allChecks(checks);
-  const fix = <X extends { evidence?: { check?: string }[] }>(xs: X[] | undefined) =>
-    Array.isArray(xs) ? xs.map((x) => (x && Array.isArray(x.evidence) ? { ...x, evidence: presentEvidenceChecks(x.evidence, list) } : x)) : xs;
+  const lost = (x: { marks?: number; max_marks?: number; status?: string }) => (typeof x.marks === 'number' && typeof x.max_marks === 'number' && x.marks < x.max_marks) || x.status === 'missing';
+  const fix = <X extends { evidence?: { check?: string }[]; marks?: number; max_marks?: number; status?: string }>(xs: X[] | undefined) =>
+    Array.isArray(xs) ? xs.map((x) => (x && Array.isArray(x.evidence) ? { ...x, evidence: presentEvidenceChecks(x.evidence, list, { lostMarks: lost(x) }) } : x)) : xs;
   return { ...r, ...(r.criteria ? { criteria: fix(r.criteria) } : {}), ...(r.requirements ? { requirements: fix(r.requirements) } : {}) } as T;
 }
 

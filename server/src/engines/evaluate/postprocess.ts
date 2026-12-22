@@ -104,6 +104,8 @@ export interface WorkFacts {
   unreadableDetail?: string;
   /** SQL: questions whose output is typed in (reads no table), out of how many questions. They earn nothing anywhere. */
   hardcoded?: { labels: string[]; total: number };
+  /** Round 14 A5: SQL questions left blank, out of how many. Like typed-in output, they earn nothing anywhere. */
+  blank?: { labels: string[]; total: number };
   /** Round 3 P1-7: the workbook uses another dataset ("213 rows vs 40"). Correctness criteria get 0; the rest stay. */
   differentDataset?: string;
   /** Round 4: what was built on it, for the student's reason (a dashboard gets the same policy as a workbook). */
@@ -220,13 +222,20 @@ export function capForWork(r: { name: string; description?: string; max_marks: n
       : 'part of the work could not be read clearly, so its values cannot be credited as correct';
   }
   // Typed-in SQL output earns no credit in ANY criterion: only the real queries count (their share of max).
-  if (work.hardcoded?.labels.length && work.hardcoded.total > 0) {
-    const real = work.hardcoded.total - work.hardcoded.labels.length;
-    const share = (r.max_marks * real) / work.hardcoded.total;
+  // Round 14 A5: the same rule for blank questions, over the whole question set (2 right answers out of 5 never
+  // earn full Joins, Aggregation or Readability marks).
+  const typedIn = work.hardcoded?.labels ?? [];
+  const blankQs = (work.blank?.labels ?? []).filter((l) => !typedIn.includes(l));
+  const setSize = work.hardcoded?.total || work.blank?.total || 0;
+  if ((typedIn.length || blankQs.length) && setSize > 0) {
+    const real = setSize - typedIn.length - blankQs.length;
+    const share = (r.max_marks * Math.max(0, real)) / setSize;
     if (share < cap) {
       cap = share;
-      const list = work.hardcoded.labels.join(' and ');
-      why = `${list} ${work.hardcoded.labels.length === 1 ? 'returns' : 'return'} typed-in values instead of reading the tables, so ${work.hardcoded.labels.length === 1 ? 'it earns' : 'they earn'} nothing here; only the other ${real} of ${work.hardcoded.total} queries count`;
+      const parts: string[] = [];
+      if (typedIn.length) parts.push(`${typedIn.join(' and ')} ${typedIn.length === 1 ? 'returns' : 'return'} typed-in values instead of reading the tables`);
+      if (blankQs.length) parts.push(`${blankQs.join(', ')} ${blankQs.length === 1 ? 'was' : 'were'} not answered`);
+      why = `${parts.join('; ')}, so ${typedIn.length + blankQs.length === 1 ? 'it earns' : 'they earn'} nothing here; only the other ${Math.max(0, real)} of ${setSize} queries count`;
     }
   }
   if (work.staleResults?.length && RESULT_DEPENDENT.test(text) && r.max_marks * 0.75 < cap) {
@@ -553,7 +562,18 @@ export function withLevel(reason: string, level: string | undefined, levels?: { 
 const CHART_CRITERION = /\b(charts?|plots?|graphs?|figures?|visuali[sz]\w*|bar chart|histogram)\b/i;
 
 export function postprocess(input: PostprocessInput): StoredResult {
-  const { ai, rubric, index } = input;
+  const { rubric, index } = input;
+  // Round 14 A5: SQL questions left blank are "Not answered": no credit anywhere (capForWork), never off-topic or
+  // suspicious on their own. When an answered query ran on the assignment's tables, the work is on topic.
+  const blank = input.work?.blank;
+  const ranOnTables = !!blank?.labels.length && Object.entries(input.questionStatus ?? {}).some(([q, st]) => !blank.labels.includes(q) && (st === 'match' || st === 'mismatch'));
+  const ai: AiEvaluation = ranOnTables
+    ? {
+        ...input.ai,
+        relevance: input.ai.relevance === 'off_topic' || input.ai.relevance === 'partial' ? 'relevant' : input.ai.relevance,
+        flags: input.ai.flags.filter((f) => !(f.type === 'suspicious' && /blank|unanswered|not answered|no answer|left empty|empty answer|missing (?:answer|quer)/i.test(f.detail))),
+      }
+    : input.ai;
   // Deployment optional: the AI may suggest it in improvements, but it is never a flag.
   // Relevance is decided by the relevance field (code adds its own flag), so the AI's not_relevant flag would be a duplicate.
   // Missing parts are not a flag either: they lose marks, show as "missing" in the requirements, and a largely
@@ -641,7 +661,10 @@ export function postprocess(input: PostprocessInput): StoredResult {
     // Full marks while citing a question the code check found wrong: the AI and the code disagree. Only for criteria that
     // judge results (final audit P1): readability, structure or documentation may rightly get full marks for a wrong query.
     // Round 12D #7: a method-only skill is not compared with output checks (its rubric sends a wrong output elsewhere).
-    const wrong = judgesResults(r) && !methodOnly(r) ? kept.flatMap((e) => failedFor(e, qs, input.failedRefs ?? {})) : [];
+    // Round 14 A1: outside SQL, a value wrong only because of a root cause another skill already lost marks for
+    // ("same root cause as <skill>") is not a disagreement (one root cause, one deduction).
+    const rootElsewhere = !input.questionStatus && /same root cause as/i.test(`${got.reason} ${got.lost_because ?? ''}`) && ai.criteria.some((o) => o.criterion_id !== r.id && o.marks < o.max_marks);
+    const wrong = judgesResults(r) && !methodOnly(r) && !rootElsewhere ? kept.flatMap((e) => failedFor(e, qs, input.failedRefs ?? {})) : [];
     if (marks === r.max_marks && wrong.length) {
       const list = [...new Set(wrong.map((w) => w.ref))].join(', ');
       notes.push(`full marks, but the code check found ${list} wrong`);

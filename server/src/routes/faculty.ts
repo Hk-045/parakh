@@ -1,3 +1,4 @@
+import { DATASET_SHEETS, sheetWarnings } from '../assignments/sheets.js';
 import { hintProblems } from '../assignments/hints.js';
 import { categoryFor } from '../lib/categories.js';
 import { hideTest } from '../lib/testData.js';
@@ -598,6 +599,12 @@ function editorProblems(draft: DraftDoc, sqlCheck: unknown): string[] {
       ? [`${NO_DATASET} the task talks about a dataset, but students have no file to download. Add one under Dataset.`]
       : [];
   // Round 8: the stored-draft limits too, so a green list means publish really works.
+  // Round 14 A6: the task names a sheet the downloaded workbook doesn't have (a warning; publish goes ahead).
+  const sheets =
+    draft.submission_type === 'excel' && draft.dataset
+      ? sheetWarnings([draft.problem_statement, draft.type_notes ?? '', ...draft.questions.map((q) => q.prompt)], DATASET_SHEETS)
+      : [];
+  missing.push(...sheets);
   const limits = schemaProblems(draft);
   if (limits.length) return [...conflict, ...limits, ...missing];
   try {

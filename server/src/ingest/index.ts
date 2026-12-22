@@ -8,6 +8,7 @@ import { ingestNotebook } from './notebook.js';
 import { ingestRepo, repoEventLines, type SampleOutput } from './repo.js';
 import { ingestSql } from './sql.js';
 import { addEvent, downloadSubmissionFile, IngestError } from './util.js';
+import { workHash } from './hash.js';
 import { maskDeep, runSafety, safetyEventLines } from '../safety/index.js';
 
 /** What a student sees when the safety stage found something (the details are for faculty). */
@@ -39,7 +40,9 @@ export async function runIngest(submissionId: string): Promise<{ type: string; s
   await addEvent(s.id, 'ingest_started', 'Reading your work');
 
   const files = (s.file_paths ?? []) as StoredFile[];
-  const download = () => Promise.all(files.map(async (f) => ({ ...f, buffer: await downloadSubmissionFile(f.path) })));
+  // Downloaded once: the engine reads the files and the work hash (Round 14 A4) is taken from the same bytes.
+  let downloaded: Promise<(StoredFile & { buffer: Buffer })[]> | null = null;
+  const download = () => (downloaded ??= Promise.all(files.map(async (f) => ({ ...f, buffer: await downloadSubmissionFile(f.path) }))));
   let bundle: unknown;
   let lines: Line[] = [];
 
@@ -100,6 +103,9 @@ export async function runIngest(submissionId: string): Promise<{ type: string; s
       throw new IngestError(`Unknown submission type "${s.type}".`, true);
   }
 
+  // Round 14 A4: the work's own fingerprint (files or repo + commit), for "same file as another student" (faculty only).
+  const work = workHash(s.type, s, s.type === 'github' || s.type === 'sql' ? [] : await download());
+
   // Safety stage: scan for prompt injection and secrets, then mask, BEFORE anything is stored or sent.
   const safety = runSafety(s.type, bundle, { sampleOutputs: s.sample_outputs ?? undefined, insights: s.type === 'dashboard' ? null : s.insights_text });
   bundle = safety.bundle;
@@ -107,10 +113,10 @@ export async function runIngest(submissionId: string): Promise<{ type: string; s
   const size = Buffer.byteLength(json, 'utf8');
   const ms = Date.now() - started;
   await pool.query(
-    `insert into public.evidence_bundles (submission_id, type, bundle, size_bytes, ms, checks) values ($1, $2, $3, $4, $5, jsonb_build_object('safety', $6::jsonb))
+    `insert into public.evidence_bundles (submission_id, type, bundle, size_bytes, ms, checks) values ($1, $2, $3, $4, $5, jsonb_build_object('safety', $6::jsonb, 'hash', $7::jsonb))
      on conflict (submission_id) do update set type = excluded.type, bundle = excluded.bundle, size_bytes = excluded.size_bytes, ms = excluded.ms, created_at = now(),
-       checks = coalesce(public.evidence_bundles.checks, '{}'::jsonb) || jsonb_build_object('safety', $6::jsonb)`,
-    [s.id, s.type, json, size, ms, JSON.stringify(safety.report)],
+       checks = coalesce(public.evidence_bundles.checks, '{}'::jsonb) || jsonb_build_object('safety', $6::jsonb, 'hash', $7::jsonb)`,
+    [s.id, s.type, json, size, ms, JSON.stringify(safety.report), JSON.stringify({ work })],
   );
   // The student's own text fields on the submission row are masked too (the raw secret is stored nowhere we control).
   const maskedRow = maskDeep({ text_answer: s.text_answer, insights_text: s.insights_text, sql_answers: s.sql_answers, sample_outputs: s.sample_outputs });

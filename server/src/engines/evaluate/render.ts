@@ -99,10 +99,10 @@ export function renderBundle(type: string, b: Any, extra: { sampleOutputs?: Any[
   switch (type) {
     case 'sql': {
       for (const a of (b.answers ?? []) as Any[]) {
-        const body = a.query ? numberText(a.query) : '(no answer)';
+        const body = a.query ? numberText(a.query) : '(not answered: left blank)';
         parts.push({
           name: a.label,
-          text: `### ${a.label}: ${a.prompt}\n\`\`\`sql\n${body}\n\`\`\`${a.parsed ? '' : `\nNote from code: ${a.problem ?? 'not a single SELECT query'}`}`,
+          text: `### ${a.label}: ${a.prompt}\n\`\`\`sql\n${body}\n\`\`\`${a.parsed || !a.query ? '' : `\nNote from code: ${a.problem ?? 'not a single SELECT query'}`}`,
           onSent: () => index.questions.push(a.label),
         });
       }

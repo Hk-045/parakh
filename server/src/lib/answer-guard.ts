@@ -18,6 +18,12 @@ export interface AnswerSecrets {
   labels?: { value: number | string; label: string }[];
   /** Round 12D #4: conditions of the reference solution (normalised, spaces removed) the student's own query lacks */
   clauses?: { label: string; frag: string }[];
+  /**
+   * Round 14 A3: numbers that give the answer away with the student's own value: the difference ("too high by
+   * 221,400" next to their 11,806,400) and the ratio or percentage gap. A phrase with one is cut out of the sentence;
+   * the rest of the sentence stays.
+   */
+  derived?: number[];
 }
 
 /**
@@ -72,8 +78,27 @@ export function answerSecrets(checks: any, crossCheck: any, src: ProtectSource =
     for (const row of (r.missing ?? []) as unknown[][]) row.forEach((v) => add(v));
     (r.first_diff?.expected ?? []).forEach((v: unknown) => add(v));
   }
-  for (const c of (checks?.excel?.checks ?? []) as any[]) if (c.kind === 'value' || c.expected !== undefined) add(c.expected, c.label);
-  for (const r of (crossCheck?.results ?? []) as any[]) add(r.expected, r.label);
+  const derived = new Set<number>();
+  // Round 14 A3: the gap between the student's value and the expected one, which gives the answer away with their own number.
+  const gap = (got: unknown, expected: unknown) => {
+    if (!isNumeric(expected)) return;
+    const g = typeof got === 'string' ? got.replace(/^(?:₹|\$|Rs\.?|INR)\s?/, '').trim() : got;
+    if (!isNumeric(g)) return;
+    const a = toNumber(g);
+    const e = toNumber(expected);
+    if (!Number.isFinite(a) || !Number.isFinite(e) || Math.abs(a - e) < 1e-9) return;
+    for (const d of [Math.abs(a - e)]) if (!tooCommon(Math.round(d * 100) / 100)) derived.add(Math.round(d * 100) / 100);
+    if (e !== 0) derived.add(Math.round((Math.abs(a - e) / Math.abs(e)) * 100 * 100) / 100); // percentage gap
+    if (e !== 0 && a !== 0) for (const r of [a / e, e / a]) if (r > 0 && Math.abs(r - 1) > 1e-6) derived.add(Math.round(r * 10000) / 10000);
+  };
+  for (const c of (checks?.excel?.checks ?? []) as any[]) {
+    if (c.kind === 'value' || c.expected !== undefined) add(c.expected, c.label);
+    if (c.kind === 'value' && c.found?.value !== undefined) gap(c.found.value, c.expected);
+  }
+  for (const r of (crossCheck?.results ?? []) as any[]) {
+    add(r.expected, r.label);
+    if (r.shown) gap(r.shown, r.expected);
+  }
   for (const v of src.value_checks ?? []) {
     add(v.expected, v.label);
     // A share stored as 0.6 is also written 60 or 60%.
@@ -90,7 +115,31 @@ export function answerSecrets(checks: any, crossCheck: any, src: ProtectSource =
     failing,
     labels: labels.filter((l) => (typeof l.value === 'number' ? numbers.includes(l.value) : wordList.includes(l.value))),
     clauses: referenceClauses(src.reference_queries ?? [], src.own_sql ?? []),
+    derived: [...derived].filter((n) => !pub.numbers.has(n)),
   };
+}
+
+/** A derived number as written: "221,400", "₹2.2 lakh" is not attempted; "1.9%" matches within its own rounding. */
+function isDerived(token: string, derived: number[]): boolean {
+  const digits = token.replace(/^(?:₹|\$|Rs\.?|INR)\s?/, '').replace(/,+$/, '').replace(/,/g, '');
+  const n = Number(digits);
+  if (!Number.isFinite(n)) return false;
+  const decimals = digits.includes('.') ? digits.split('.')[1].length : 0;
+  const half = Math.max(0.005, Math.pow(10, -decimals) / 2);
+  return derived.some((d) => Math.abs(d - n) <= half + 1e-9 && !(Number.isInteger(n) && Math.abs(n) < 10));
+}
+
+const DERIVED_PHRASE = /\s*(?:\b(?:by|of|about|around|roughly|nearly|approximately|approx\.?|some|an extra|extra)\s+|~\s*)?((?:₹|\$|Rs\.?|INR)?\s?(?<![\w.])-?\d[\d,]*(?:\.\d+)?)(?![\w])(\s*(?:%|percent|x|times))?(\s+(?:too high|too low|too many|too few|more|less|extra|higher|lower|over|under)\b)?/gi;
+
+/** Round 14 A3: the sentence with every phrase that states a derived number cut out ("inflating revenue by 221,400" → "inflating revenue"). */
+export function withoutDerived(sentence: string, derived: number[] | undefined): string {
+  if (!derived?.length) return sentence;
+  const out = sentence.replace(DERIVED_PHRASE, (m, num: string, unit: string | undefined, tail: string | undefined) => {
+    if (!isDerived(num, derived)) return m;
+    // "2% too high" keeps its direction ("too high"); "by 221,400" goes whole.
+    return tail ? ` ${tail.trim()}` : '';
+  });
+  return out === sentence ? sentence : out.replace(/\s+([.,;:!?)])/g, '$1').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ');
 }
 
 function publicTokens(text: string): { numbers: Set<number>; words: { has(w: string): boolean } } {
@@ -212,7 +261,7 @@ function leaks(sentence: string, s: AnswerSecrets): boolean {
   return namedValues(sentence, s).length > 0;
 }
 
-const LEVEL = /^((?:[-•*]\s+)?(?:(?:Full|Partial|Missing|Partly met|Met|Not met)\s*[:.]\s*)?)/i;
+const LEVEL = /^((?:[-•*]\s+)?(?:(?:Full|Partial|Missing|Partly met|Met|Not met|Incorrect number)\s*[:.]\s*)?)/i;
 const list = (xs: string[]) => (xs.length < 2 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
 /**
@@ -261,7 +310,7 @@ function cleanSentence(sentence: string, sql = true, s?: AnswerSecrets): string 
  * `_sql` is kept for callers; SQL text is no longer rewritten.
  */
 export function hideAnswers(text: string, s: AnswerSecrets, sql = false): string {
-  if (!text || (!s.numbers.length && !s.words.length && !s.clauses?.length)) return text;
+  if (!text || (!s.numbers.length && !s.words.length && !s.clauses?.length && !s.derived?.length)) return text;
   return text
     .split(/\n/)
     .map((line) => {
@@ -279,7 +328,7 @@ export function hideAnswers(text: string, s: AnswerSecrets, sql = false): string
       // sentence a removal left starting in lower case gets its capital back.
       const same = (x: string, y: string | undefined) => y !== undefined && x.replace(LEVEL, '').trim().toLowerCase() === y.replace(LEVEL, '').trim().toLowerCase();
       for (const sentence of bare.split(/(?<=[.!?])\s+(?=[A-Z0-9("'`•*-])/)) {
-        let next = leaks(sentence, s) ? cleanSentence(sentence, sql, s) : sentence;
+        let next = guardSentence(sentence, s, sql);
         if (bare !== line || next !== sentence) next = next.replace(/^(\s*)([a-z])(?=[a-z]*\b(?![._]))/, (_m, sp: string, ch: string) => sp + ch.toUpperCase());
         if (!same(next, out[out.length - 1])) out.push(next);
       }
@@ -289,6 +338,40 @@ export function hideAnswers(text: string, s: AnswerSecrets, sql = false): string
       return balanceBrackets(bare === line ? joined : joined.replace(/\s+([.,;:!?])/g, '$1').replace(/^\s+/, line.match(/^\s*/)![0]));
     })
     .join('\n');
+}
+
+/**
+ * Round 14 A3: one sentence made safe while keeping as much of its meaning as possible: a phrase stating a derived
+ * number is cut out; then, when the sentence has clauses ("…; no top 3 churn drivers given."), only a clause that
+ * names an expected value is replaced; otherwise the whole sentence gets the clean line (as before).
+ */
+function guardSentence(sentence: string, s: AnswerSecrets, sql: boolean): string {
+  const trimmed = withoutDerived(sentence, s.derived);
+  if (trimmed !== sentence && !leaks(trimmed, s) && !(s.derived?.length && derivedIn(trimmed, s.derived))) return trimmed;
+  const base = trimmed;
+  const isLeak = (t: string) => leaks(t, s) || (!!s.derived?.length && derivedIn(t, s.derived));
+  if (!isLeak(base)) return base;
+  const prefix = base.match(LEVEL)?.[1] ?? '';
+  const body = base.slice(prefix.length);
+  const parts = body.split(/;\s+/);
+  if (parts.length > 1 && parts.some((p) => !isLeak(p))) {
+    const end = /[.!?]$/.test(body) ? body.slice(-1) : '';
+    const fixed = parts.map((p, i) => {
+      const bareP = i === parts.length - 1 && end ? p.slice(0, -1) : p;
+      if (!isLeak(bareP)) return bareP;
+      const clean = i === 0 && /incorrect number/i.test(prefix)
+        ? 'the number stated does not match the expected result (the exact value opens after the deadline)'
+        : cleanSentence(bareP, sql, s).replace(/[.!?]$/, '');
+      return i === 0 ? clean : clean.charAt(0).toLowerCase() + clean.slice(1);
+    });
+    return `${prefix}${fixed.join('; ')}${end}`;
+  }
+  return cleanSentence(base, sql, s);
+}
+
+function derivedIn(t: string, derived: number[]): boolean {
+  for (const m of t.replace(NOT_ANSWERS, ' ').matchAll(NUMBER)) if (isDerived(m[0], derived)) return true;
+  return false;
 }
 
 /** Drops any bracket left without its partner (a last guard: redacted text never shows "(" or ")" alone). */

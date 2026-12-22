@@ -413,7 +413,7 @@ export default function AssignmentEditorPage() {
   const firstError = checks.findIndex((c) => c.status === 'error')
   // The rubric total is checked here from the current values (totalOk); the server's own "add up to" line can be
   // from an older save, so it never blocks or shows next to a tick. Publish still runs the server's full check.
-  const blocking = problems.filter((p) => !p.startsWith(NO_DATASET) && !p.startsWith(HINT_PREFIX) && !ADDS_UP.test(p))
+  const blocking = problems.filter((p) => !p.startsWith(NO_DATASET) && !p.startsWith(SHEET_WARNING) && !p.startsWith(HINT_PREFIX) && !ADDS_UP.test(p))
   const blockedReason = !totalOk
     ? 'Rubric marks must add up to the total.'
     : firstError !== -1
@@ -802,6 +802,9 @@ function ChecksPanel({
 
 /** Must match the server's "no dataset" warning (routes/faculty.ts NO_DATASET): shown, but publishing goes ahead. */
 const NO_DATASET = 'No dataset attached:'
+
+/** Round 14 A6: must match server/src/assignments/sheets.ts SHEET_WARNING_PREFIX (a warning; publishing goes ahead). */
+const SHEET_WARNING = 'Your instructions mention a sheet called'
 
 /** Must match the server's marker (server/src/assignments/draft.ts LEAK_PREFIX). */
 const LEAK_PREFIX = 'Answer shown to students:'

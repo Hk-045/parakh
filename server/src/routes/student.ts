@@ -692,15 +692,17 @@ export function studentResultView(o: {
         // Round 7: with no formulas, "Typed numbers" checked nothing; it is not shown as passed (stored results too).
         .filter((c) => c.status !== 'skipped' && !(c.id === 'typed_numbers' && checks.excel.formula_count === 0 && c.status === 'pass'))
         // Round 12D #6: the name agrees with the result ("No typed numbers in formula columns" on a pass).
-        .map((c) => presentCheck({ label: c.label, status: c.status, detail: c.detail }))
+        // Round 14 A2: "Passed" only for a value the code compared; a structure check that found something says "Found".
+        .map((c) => ({ ...presentCheck({ label: c.label, status: c.status, detail: c.detail }), verified: c.kind === 'value' }))
     : null;
   const stat: Check[] | null = checks.static
-    ? (checks.static.checks as any[]).filter((c) => c.status !== 'na' && c.status !== 'info').map((c) => notebookWords(presentCheck({ id: c.id, label: c.label, status: c.status, detail: c.detail })))
+    ? (checks.static.checks as any[]).filter((c) => c.status !== 'na' && c.status !== 'info').map((c) => ({ ...notebookWords(presentCheck({ id: c.id, label: c.label, status: c.status, detail: c.detail })), verified: false }))
     : null;
   const cross = ai.cross_check
     ? (ai.cross_check.results as any[]).filter((r) => r.status !== 'not_run').map((r) => ({
         label: r.label,
         status: r.status === 'match' ? 'pass' : r.status === 'mismatch' ? 'fail' : 'warn',
+        verified: true,
         detail: afterDeadline ? r.line : r.status === 'not_shown' ? 'not shown on the dashboard' : `read as ${r.shown}${r.page ? ` on page ${r.page}` : ''}${r.status === 'match' ? ' ✓' : ' ✗'}`,
       }))
     : null;
@@ -708,7 +710,11 @@ export function studentResultView(o: {
   const badge =
     e.badge === 'verified'
       ? type === 'sql' && checks.sql
-        ? `Verified · ${checks.sql.total} ${checks.sql.total === 1 ? 'query' : 'queries'} run`
+        ? (() => {
+            // Round 14 A5: blank questions are not run.
+            const ran = (checks.sql.results as any[]).filter((x) => x.status !== 'empty').length;
+            return `Verified · ${ran} ${ran === 1 ? 'query' : 'queries'} run`;
+          })()
         : checks.excel
           ? `Verified · ${checks.excel.total} checks`
           : 'Verified'
@@ -743,7 +749,7 @@ export function studentResultView(o: {
       // Round 13.3: no level name in front of the reason (the level has its own line on the result).
       reason: withoutLevelPrefix(studentRubricText(guard(c.reason)), levelNames(o.rubric, c.criterion_id, c.level)),
       lost_because: withoutLevelPrefix(studentRubricText(c.lost_because || null), levelNames(o.rubric, c.criterion_id, c.level)),
-      evidence: presentEvidenceChecks(c.evidence ?? [], allChecks(checks)),
+      evidence: presentEvidenceChecks(c.evidence ?? [], allChecks(checks), { lostMarks: Number(c.marks) < Number(c.max_marks) }),
       adjusted: !!c.edited,
       faculty_note: c.concern_note || c.faculty_note || null,
       // Round 12D #15: the rubric's own levels (descriptions guarded like any text before the deadline), and, for the

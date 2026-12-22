@@ -214,7 +214,8 @@ const pandasCells = [cell(1, 'import pandas as pd'), cell(2, "df = pd.read_csv('
     },
     { static: { checks: [{ id: 'leakage', label: 'Data leakage', status: 'pass', detail: 'scaler fitted after the split' }] } },
   ) as any;
-  check('13.3 #2 no leakage: skill and requirement chips say "No data leakage found"', harish.criteria[0].evidence[0].check === 'No data leakage found' && harish.requirements[0].evidence[1].check === 'No data leakage found', harish);
+  // Round 14 A2: a clean leakage check is named for what it looked at ("No leakage pattern found by this check").
+  check('13.3 #2 no leakage: skill and requirement chips say "No leakage pattern found by this check"', harish.criteria[0].evidence[0].check === 'No leakage pattern found by this check' && harish.requirements[0].evidence[1].check === 'No leakage pattern found by this check', harish);
   const leak = presentResultChecks({ requirements: [{ evidence: [{ check: 'Data leakage' }] }] }, { static: { checks: [{ label: 'Data leakage', status: 'fail', detail: 'scaler fitted before the split' }] } }) as any;
   check('13.3 #2 real leakage keeps a problem name ("Possible data leakage")', leak.requirements[0].evidence[0].check === 'Possible data leakage', leak);
   const old = presentResultChecks({ criteria: [{ evidence: [{ check: '.env committed' }] }], requirements: [{ evidence: [{ check: 'Data leakage' }] }] }, null) as any;

@@ -141,6 +141,8 @@ export interface ResultCheck {
   label: string
   status: 'pass' | 'warn' | 'fail' | string
   detail: string
+  /** Round 14 A2: false = a pattern the code read (shown as "Found"), true = a value the code compared ("Passed") */
+  verified?: boolean
 }
 export interface StudentSqlResult {
   label: string

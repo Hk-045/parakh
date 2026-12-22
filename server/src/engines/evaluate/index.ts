@@ -1,4 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
+import { createHash } from 'node:crypto';
 import { notifyBudgetPaused, notifyFlagged } from '../../lib/notify.js';
 import { env } from '../../env.js';
 import { pool } from '../../lib/db.js';
@@ -43,8 +44,13 @@ export const BUDGET_RETRY_MS = 15 * 60 * 1000;
 type MockFn = (ctx: { rubric: Rubric[]; index: EvidenceIndex; attempt: number; facts: string; system: string }) => unknown;
 let mockOverride: MockFn | null = null;
 let budgetOverride: number | null = null;
+/** Round 14 A1: each test mock is its own "model", so a draft made by one mock is never reused under another. */
+let mockGeneration = 0;
 export const __test = {
-  setMock: (fn: MockFn | null) => (mockOverride = fn),
+  setMock: (fn: MockFn | null) => {
+    mockGeneration++;
+    return (mockOverride = fn);
+  },
   setBudget: (usd: number | null) => (budgetOverride = usd),
 };
 
@@ -61,13 +67,13 @@ const SYSTEM_RULES = `You are an experienced, fair teaching assistant at an Indi
 How to mark
 - First decide relevance against the problem statement: "relevant" (it attempts this task), "partial" (it attempts this task, but large parts belong to a different task or the core feature is replaced by something else), or "off_topic" (a different project or task, empty, or a placeholder). Generic qualities (a README, folder structure, no committed secrets) never make off-topic work relevant. Write one plain line in relevance_note saying why. Mark every criterion as usual either way; code decides what off-topic work earns.
 - requirements: list the features or deliverables the problem statement requires (one short line each, at most 12), each found or missing in the work, citing where it is (or what you looked at) when found.
-- One mistake, one deduction: before writing reasons, decide which ONE criterion owns each mistake (the one whose description covers it most directly; for SQL, a wrong result belongs to the output criterion and a wrong join or filter to the method criterion only when the output criterion does not already take it). In any other criterion, deduct for the same mistake only if that criterion's description explicitly covers it, and then its reason must contain the words "same root cause as <criterion name>". Never take marks twice for the same thing without saying so.
+- One root cause, one deduction (every submission type: SQL, Excel, notebooks, code, repos, dashboards): before writing reasons, find the root cause of each problem and decide which ONE criterion owns it (the one whose description covers the cause most directly; for SQL, a wrong result belongs to the output criterion and a wrong join or filter to the method criterion only when the output criterion does not already take it; in a workbook, duplicate or uncleaned rows belong to the cleaning criterion). Deduct for it there only. Its knock-on effects elsewhere are the same root cause, not new mistakes: e.g. one duplicate order left in the data that also makes the revenue total and the order count too high, a wrong join that also makes a chart wrong, or a leaky split that also inflates a reported metric. Such a criterion loses no marks for it; its reason says "same root cause as <criterion name>, no further deduction" and deducts only for separate mistakes of its own. Never take marks twice for the same thing. Two identical submissions must get identical marks, so apply this the same way every time.
 - Mark every rubric criterion exactly once, using its criterion_id. Use the levels as anchors; half marks are fine. Never exceed max_marks.
 - Start each reason with the name of the level the marks fall in (e.g. "Partial: …"): pick the level whose description fits the work, then the marks inside it.
 - Lead with the deduction: when a criterion is below full marks, the FIRST sentence (after the level name) says what cost the marks, concretely (e.g. "Partial: Q4's year filter compares text to a number, so it returns no rows."). What was right comes after it. When a criterion has full marks, the first sentence says what earned them. The first sentence is shown on its own as the headline, so it must make sense alone.
 - "Verified facts" were produced by code (queries actually run, formulas inspected, cells executed). Treat them as ground truth: never contradict them. Where there are none, judge from the work itself.
-- SQL facts: a question whose output matches the expected output is correct, so it earns full credit in the correctness criterion. A question whose output differs, errors or is empty cannot earn full credit there: explain the likely mistake (e.g. a missing date filter, a wrong join key) and cite the question. A dialect error means the query uses syntax SQLite does not run: judge its logic and give partial credit if it is right. A query that returns typed-in values (literals, VALUES, or a table joined only for show) instead of computing them from the tables earns no correctness or method credit, even if its output matches: say so in the reason. Other criteria (readability, structure) are judged on the query text as usual.
-- Excel facts: a value check marked ✓ (found, from a formula) means that calculation is right: full credit for that part. A value check marked ✗ (wrong or not found) cannot get full credit: say which number is wrong and the likely cause (e.g. a region left out of a SUM), citing the cell. ⚠ typed numbers lose some credit where the rubric asks for formulas. Use the chart facts (title, axis titles) for chart criteria. If values were not available, judge the formulas themselves; that is not the student's fault.
+- SQL facts: a question whose output matches the expected output is correct, so it earns full credit in the correctness criterion. A question whose output differs, errors or is empty cannot earn full credit there: explain the likely mistake (e.g. a missing date filter, a wrong join key) and cite the question. A dialect error means the query uses syntax SQLite does not run: judge its logic and give partial credit if it is right. A query that returns typed-in values (literals, VALUES, or a table joined only for show) instead of computing them from the tables earns no correctness or method credit, even if its output matches: say so in the reason. A question marked "not answered" was left blank: it earns nothing in any criterion (joins, aggregation, readability included), it is "missing" in requirements, and blanks alone are never a flag, never suspicious and never make the work partial or off-topic; judge the answered questions as usual, and never give full marks in a criterion when only some of the questions were answered. Other criteria (readability, structure) are judged on the query text as usual.
+- Excel facts: a value check marked ✓ (found, from a formula) means that calculation is right: full credit for that part. A value check marked ✗ (wrong or not found) cannot get full credit: say which number is wrong and the likely cause (e.g. a region left out of a SUM), citing the cell. When the only cause of a ✗ is a root cause another criterion already owns (e.g. the Data cleaning fact says duplicate rows are left and the formula itself is right), follow the one-root-cause rule: name it as the same root cause instead of deducting again. ⚠ typed numbers lose some credit where the rubric asks for formulas. Use the chart facts (title, axis titles) for chart criteria. If values were not available, judge the formulas themselves; that is not the student's fault.
 - Dashboards (PDF export or screenshots, read with vision; code cannot verify them): first list every visual in "visuals": page, type (bar, line, pie, KPI card, table, map, slicer...), title exactly as shown ("" if it has none), what it shows, whether axis labels and the legend are clear, filters or slicers shown, the KPI numbers it displays, and issues (e.g. no title, unlabelled axes, a pie with too many slices, a misleading scale). Then fill "kpi_readings": one entry per expected-value label in the assignment, with the value copied exactly as the dashboard displays it (e.g. "₹1,15,85,000" or "₹1.16 Cr") and its page; use shown_as "" and page 0 when the dashboard does not show it. Copy what is displayed, never the expected value. Judge accuracy against the expected values: a KPI that differs cannot get full accuracy credit; say which one and by how much. The student's written insights are part of the storytelling.
 - Static checks (repos, code, notebooks): code READ the work but did not run it, so these are heuristics, not ground truth. Use them as strong hints and check them against the code you see. You may disagree with one (e.g. validation exists in a form the check missed), but then say so in the reason. A check marked ✗ or ⚠ "missing" normally costs marks in the related criterion; full marks there need a reason. A notebook traceback, data leakage (a scaler or model fitted before the split or on all the data) or cells run out of order must be mentioned in the related criterion. Prompts listed under "Prompts found" are part of the work: judge their design where the rubric asks.
 - Notebooks: saved outputs are the only proof that code works. If cells were never run, results, metrics, plots and conclusions that rest on them earn at most half credit, and numbers typed into markdown or comments earn none (code caps these criteria). If cells ran out of order, the saved outputs may not come from the code as written: say so in the criterion that relies on those cells and deduct at least half a mark there. A cell with a traceback produced nothing: work that depends on its output is missing.
@@ -206,7 +212,7 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   const {
     rows: [s],
   } = await pool.query(
-    `select s.id, s.type, s.status, s.is_latest, s.assignment_id, s.file_paths, s.sample_outputs, s.late_penalty_pct::float as late_penalty_pct,
+    `select s.id, s.type, s.status, s.is_latest, s.assignment_id, s.student_id, s.submitted_at, s.file_paths, s.sample_outputs, s.late_penalty_pct::float as late_penalty_pct,
             s.sql_answers, s.deployed_url, b.bundle, b.checks
        from public.submissions s left join public.evidence_bundles b on b.submission_id = s.id
       where s.id = $1`,
@@ -262,8 +268,10 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     try {
       sqlCheck = await checkSqlAnswers(a.sql_schema ?? '', a.sql_seed ?? '', questions, (s.sql_answers ?? []) as { label: string; query: string }[]);
       await pool.query(`update public.evidence_bundles set checks = coalesce(checks, '{}'::jsonb) || jsonb_build_object('sql', $2::jsonb) where submission_id = $1`, [s.id, JSON.stringify(sqlCheck)]);
-      for (const r of sqlCheck.results) await event(s.id, 'verify_detail', eventLine(r), r.status === 'match' ? 'success' : 'warning');
-      await event(s.id, 'verify_done', `Verified with code · ${sqlCheck.total} ${sqlCheck.total === 1 ? 'query' : 'queries'} checked`, 'success');
+      for (const r of sqlCheck.results) await event(s.id, 'verify_detail', eventLine(r), r.status === 'match' ? 'success' : r.status === 'empty' ? 'info' : 'warning');
+      const ran = sqlCheck.results.filter((r) => r.status !== 'empty').length;
+      const blankN = sqlCheck.total - ran;
+      await event(s.id, 'verify_done', `Verified with code · ${ran} ${ran === 1 ? 'query' : 'queries'} checked${blankN ? ` · ${blankN} not answered` : ''}`, 'success');
     } catch (err) {
       // The assignment's own reference query fails: our setup problem, so the AI judges alone and faculty are told.
       console.error(`[evaluate] SQL check failed for ${s.id}:`, (err as Error).message);
@@ -424,10 +432,31 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   ];
 
   const ids = new Set(rubric.map((r) => r.id));
-  const { data, meta } = await generateStructured({
+  // Round 14 A1: the same work under the same assignment, rubric, task, grader notes, faculty examples, prompt and
+  // model gets the same AI draft. The key is everything the AI would read (the student's own file names aside);
+  // anything different means a fresh evaluation. Only the AI draft is reused: code checks, flags, late penalty,
+  // overrides and status all belong to this submission.
+  const system = [SYSTEM_RULES, assignmentBlock(a, rubric, questions)];
+  const aiKey = evaluationKey({
+    type: s.type,
+    system,
+    user,
+    fileNames: ((s.file_paths ?? []) as { name: string }[]).map((f) => f.name),
+    model: mockOverride ? `mock-test-${mockGeneration}` : env.AI_MOCK === '1' ? 'mock' : env.ANTHROPIC_MODEL,
+    effort: env.AI_EFFORT_EVAL,
+    vision: isVision,
+  });
+  let reused = await reusableDraft(s.assignment_id, aiKey, ids, isVision);
+  // Two identical submissions evaluated at the same moment: the second waits for the first draft instead of a second call.
+  const unlock = reused ? null : await lockKey(aiKey);
+  if (unlock) reused = await reusableDraft(s.assignment_id, aiKey, ids, isVision).catch(async (e) => {
+    await unlock();
+    throw e;
+  });
+  const { data, meta } = reused ? reused : await generateStructured({
     task: 'evaluate',
     submissionId: s.id,
-    system: [SYSTEM_RULES, assignmentBlock(a, rubric, questions)],
+    system,
     user,
     schema: isVision ? aiVisionSchema : aiEvaluationSchema,
     effort: env.AI_EFFORT_EVAL,
@@ -441,7 +470,10 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
       return problems;
     },
     mock: (attempt) => (mockOverride ? mockOverride({ rubric, index: rendered.index, attempt, facts: allFacts, system: assignmentBlock(a, rubric, questions) }) : defaultMock(rubric, rendered.index, isVision)),
-  });
+  }).finally(() => unlock?.());
+  if (reused && unlock) await unlock();
+  // Server log only: no pipeline event, since the student must never learn that another submission matched.
+  if (reused) console.log(`[evaluate] ${s.id}: same AI input as evaluation ${reused.from}, draft reused (no AI call)`);
 
   // Dashboards: code compares the KPI values the AI read with the expected values (not shown to students before release).
   let cross: CrossCheckReport | null = null;
@@ -498,7 +530,9 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     work: (() => {
       const w = workFacts(s.type, s.bundle);
       const typedIn = sqlCheck?.results.filter((x) => x.hardcoded).map((x) => x.label) ?? [];
-      const out = typedIn.length ? { ...(w ?? {}), hardcoded: { labels: typedIn, total: sqlCheck!.results.length } } : w;
+      const blankQs = sqlCheck?.results.filter((x) => x.status === 'empty').map((x) => x.label) ?? [];
+      const withTyped = typedIn.length ? { ...(w ?? {}), hardcoded: { labels: typedIn, total: sqlCheck!.results.length } } : w;
+      const out = blankQs.length ? { ...(withTyped ?? {}), blank: { labels: blankQs, total: sqlCheck!.results.length } } : withTyped;
       if (differentDataset) return { ...(out ?? {}), differentDataset: differentDataset.short, differentDatasetIn: 'workbook' as const };
       return otherDashboardData ? { ...(out ?? {}), differentDataset: otherDashboardData.short, differentDatasetIn: 'dashboard' as const } : out;
     })(),
@@ -510,6 +544,9 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     result.improvements = [...advice, ...result.improvements.filter((i) => !advice.includes(i))];
   }
   if (staticCheck) result.static_checks = { total: staticCheck.total, passed: staticCheck.passed };
+  // Round 14 A4: another student handed in the same file (or repo + commit). For faculty only; marks unchanged.
+  const same = await sameWork(s);
+  if (same) result.flags = [...result.flags, same.flag];
   if (isVision) {
     result.visuals = (data as AiVisionEvaluation).visuals ?? [];
     result.cross_check = cross;
@@ -518,6 +555,10 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
   const seconds = Math.round((Date.now() - started) / 10) / 100;
   const report = {
     ...rendered.report,
+    // Round 14 A1: what a later identical submission may reuse (never sent to students; the faculty view drops ai_raw).
+    ai_key: aiKey,
+    ai_raw: data,
+    ...(reused ? { reused_from: reused.from } : {}),
     attachments: attached.filter((b) => b.type !== 'text').length,
     overrides_used: overrides.length,
     ...(vision ? { vision: { pages_total: vision.pages_total, pages_sent: vision.pages_sent, images_resized: vision.images_resized, note: vision.note } } : {}),
@@ -564,6 +605,19 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
         ]);
       }
     }
+    // The earlier copies get the same flag naming this student (drafts not yet released only; nothing else changes).
+    if (same) {
+      for (const o of same.others) {
+        const flag = { type: SAME_WORK_FLAG, detail: same.detailFor(o.isRepo, s.studentName, new Date(s.submitted_at)), source: 'code' };
+        await db.query(
+          `update public.evaluations set flags = coalesce(flags, '[]'::jsonb) || $2::jsonb,
+                  ai_result = jsonb_set(ai_result, '{flags}', coalesce(ai_result->'flags', '[]'::jsonb) || $2::jsonb), updated_at = now()
+            where submission_id = $1 and released_at is null and ai_result is not null
+              and not exists (select 1 from jsonb_array_elements(coalesce(flags, '[]'::jsonb)) f where f->>'type' = '${SAME_WORK_FLAG}')`,
+          [o.id, JSON.stringify([flag])],
+        );
+      }
+    }
     await db.query('commit');
   } catch (e) {
     await db.query('rollback');
@@ -576,6 +630,102 @@ export async function runEvaluate(submissionId: string): Promise<EvaluateResult>
     `[evaluate] ${s.id} ${s.type}: ${result.total}/${result.max_total} (${result.confidence}) in ${seconds}s · $${meta.usd.toFixed(4)} · cache read ${meta.cache_read_input_tokens}`,
   );
   return { total: result.total, max_total: result.max_total, confidence: result.confidence, meta };
+}
+
+export const SAME_WORK_FLAG = 'same_file';
+
+/**
+ * Round 14 A4: the latest submissions of OTHER students on this assignment with the same work fingerprint (files or
+ * repo + commit, from ingestion). A student's own resubmission never counts; SQL and pasted text have no fingerprint.
+ */
+async function sameWork(s: { id: string; assignment_id: string; student_id: string; type: string; checks: any; studentName?: string }) {
+  const work: string | null = s.checks?.hash?.work ?? null;
+  if (!work) return null;
+  const { rows } = await pool.query(
+    `select x.id, p.name, x.submitted_at, (select name from public.profiles where id = $2) as me
+       from public.evidence_bundles b
+       join public.submissions x on x.id = b.submission_id
+       join public.profiles p on p.id = x.student_id
+      where x.assignment_id = $1 and x.is_latest and x.student_id <> $2 and x.id <> $3 and b.checks->'hash'->>'work' = $4
+      order by x.submitted_at asc`,
+    [s.assignment_id, s.student_id, s.id, work],
+  );
+  if (!rows.length) return null;
+  const isRepo = s.type === 'github';
+  const detailFor = (repo: boolean, name: string, at: Date, more = 0) =>
+    `${repo ? 'Same repository and commit as' : 'Same file as'} ${name}, submitted ${formatIst(at)}${more ? ` (and ${more} more)` : ''}. Check the work before releasing; no marks were changed.`;
+  s.studentName = rows[0].me ?? 'another student';
+  return {
+    flag: { type: SAME_WORK_FLAG, detail: detailFor(isRepo, rows[0].name, new Date(rows[0].submitted_at), rows.length - 1), source: 'code' as const },
+    others: rows.map((r) => ({ id: r.id as string, isRepo })),
+    detailFor,
+  };
+}
+
+/** Round 14 A1: bump when the evaluation prompt or postprocess changes meaningfully, so older drafts are not reused. */
+export const EVAL_REUSE_VERSION = 'r14';
+
+/**
+ * The reuse key: a hash of everything the AI reads for this submission. The student's own upload names are replaced
+ * by their position (a renamed copy of the same file reads the same), except for code uploads, where the file name
+ * is cited as evidence. Images and PDFs count by their bytes. Pure, unit-tested.
+ */
+export function evaluationKey(x: { type: string; system: string[]; user: Anthropic.Beta.BetaContentBlockParam[]; fileNames: string[]; model: string; effort: string; vision: boolean }): string {
+  const names = x.type === 'code' || x.type === 'github' ? [] : [...x.fileNames].filter(Boolean).sort((p, q) => q.length - p.length);
+  const norm = (t: string) => names.reduce((acc, n) => acc.split(n).join(`<file ${x.fileNames.indexOf(n) + 1}>`), t);
+  const blocks = x.user.map((b: any) => {
+    if (b.type === 'text') return { t: norm(b.text) };
+    const data = b.source?.data;
+    return { k: b.type, m: b.source?.media_type, h: typeof data === 'string' ? createHash('sha256').update(data).digest('hex') : null };
+  });
+  return createHash('sha256')
+    .update(JSON.stringify({ v: EVAL_REUSE_VERSION, type: x.type, model: x.model, effort: x.effort, vision: x.vision, system: x.system, blocks }))
+    .digest('hex');
+}
+
+/** Round 14 A1: a session lock per reuse key while the AI answers; busy → the job waits (no attempt used). */
+async function lockKey(key: string): Promise<() => Promise<void>> {
+  const id = BigInt.asIntN(64, BigInt(`0x${key.slice(0, 16)}`)).toString();
+  const client = await pool.connect();
+  try {
+    const { rows } = await client.query('select pg_try_advisory_lock($1::bigint) as ok', [id]);
+    if (!rows[0]?.ok) throw new DeferJob('the same work is being evaluated now; this one reuses its draft', SAME_WORK_RETRY_MS);
+  } catch (e) {
+    client.release();
+    throw e;
+  }
+  let done = false;
+  return async () => {
+    if (done) return;
+    done = true;
+    await client.query('select pg_advisory_unlock($1::bigint)', [id]).catch(() => undefined);
+    client.release();
+  };
+}
+
+export const SAME_WORK_RETRY_MS = 20_000;
+
+/**
+ * Round 14 A1: an earlier successful AI draft on this assignment with the same key. Never a draft that used the
+ * fallback model, one with a skill missing, or one whose answer no longer fits the schema.
+ */
+async function reusableDraft(assignmentId: string, key: string, ids: Set<string>, vision: boolean): Promise<{ data: AiEvaluation | AiVisionEvaluation; meta: AiMeta; from: string } | null> {
+  const { rows } = await pool.query(
+    `select e.id, e.model, e.ingestion_report->'ai_raw' as raw
+       from public.evaluations e join public.submissions x on x.id = e.submission_id
+      where x.assignment_id = $1 and e.ingestion_report->>'ai_key' = $2 and e.ai_result is not null
+        and coalesce(e.fallback_used, false) = false and e.ingestion_report ? 'ai_raw'
+      order by e.created_at asc limit 1`,
+    [assignmentId, key],
+  );
+  const r = rows[0];
+  if (!r?.raw) return null;
+  const parsed = (vision ? aiVisionSchema : aiEvaluationSchema).safeParse(r.raw);
+  if (!parsed.success) return null;
+  const marked = parsed.data.criteria.map((c) => c.criterion_id);
+  if ([...ids].some((id) => !marked.includes(id))) return null;
+  const meta: AiMeta = { model: r.model, effort: env.AI_EFFORT_EVAL, attempts: 0, ms: 0, input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, usd: 0, fallback_used: false, mock: r.model === 'mock' };
+  return { data: parsed.data, meta, from: r.id };
 }
 
 /** What the student sees when their work looks like a different task (before the deadline; no marks). */

@@ -124,7 +124,7 @@ submissionLiveRouter.get('/faculty/submissions/:id', requireAuth, requireRole('f
                from public.jobs j where j.submission_id = s.id order by j.created_at desc limit 1) as job,
             b.type as bundle_type, b.bundle, b.size_bytes, b.ms, b.checks,
             (select json_build_object('ai_result', e.ai_result, 'total_ai', e.total_ai, 'penalty_applied', e.penalty_applied, 'confidence', e.confidence,
-                                      'badge', e.badge, 'flags', e.flags, 'ingestion_report', e.ingestion_report, 'model', e.model,
+                                      'badge', e.badge, 'flags', e.flags, 'ingestion_report', e.ingestion_report - 'ai_raw' - 'ai_key', 'model', e.model,
                                       'input_tokens', e.input_tokens, 'output_tokens', e.output_tokens, 'cache_read_tokens', e.cache_read_tokens,
                                       'cache_write_tokens', e.cache_write_tokens, 'cost_usd', e.cost_usd, 'seconds', e.seconds,
                                       'fallback_used', e.fallback_used, 'created_at', e.created_at, 'updated_at', e.updated_at,

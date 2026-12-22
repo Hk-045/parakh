@@ -1,4 +1,4 @@
-import { ML_CHECK_IDS, modellingCode, modellingTask } from './applicable.js';
+import { ML_CHECK_IDS, WEB_TASK_RE, modellingCode, modellingTask } from './applicable.js';
 /**
  * Static checks (CLAUDE.md §8, domain-aware repo checks): code READS the submission, it never runs it.
  * Every finding is a heuristic with a file:line or cell reference. The AI gets them as facts it may
@@ -100,13 +100,21 @@ const isServer = (f: SrcFile) => isCode(f) && !isClient(f);
 // ---------------------------------------------------------------------------------------------
 // Project kind: a web app, a command-line tool, a library, or a notebook.
 
-export type ProjectKind = 'web' | 'cli' | 'library' | 'notebook';
-export const PROJECT_LABEL: Record<ProjectKind, string> = { web: 'web app', cli: 'command-line tool', library: 'library', notebook: 'notebook' };
+export type ProjectKind = 'web' | 'cli' | 'library' | 'notebook' | 'script';
+export const PROJECT_LABEL: Record<ProjectKind, string> = { web: 'web app', cli: 'command-line tool', library: 'library', notebook: 'notebook', script: 'standalone script' };
+
+/**
+ * Round 14 A2: the task asks for a web app or an API (task, rubric, grader notes or requirements). Then routes, HTTP
+ * validation, error middleware and auth are judged even if the submission has none (missing is a real finding).
+ */
+export function webTask(task: string | undefined): boolean {
+  return !!task && WEB_TASK_RE.test(task);
+}
 
 const WEB_FRAMEWORK = /\b(require\(\s*['"](express|koa|fastify|@hapi\/hapi|next)['"]\s*\)|from\s+['"](express|koa|fastify|next(\/[\w-]+)?|@hapi\/hapi)['"]|from\s+(fastapi|flask|django|starlette)\b|import\s+(fastapi|flask|django|streamlit|gradio)\b|from\s+(streamlit|gradio)\b)/;
 const CLI_SIGNAL = /\bprocess\.argv\b|\bsys\.argv\b|\bargparse\b|\bArgumentParser\(|^\s*import\s+click\b|@click\.command|\btyper\.(Typer|run)\b|\bcommander\b|\byargs\b|\bparseArgs\(|\breadline\.createInterface\(|^\s*\w+\s*=\s*input\(/;
 
-export function detectProject(files: SrcFile[], routes: Route[], clientServerSplit: boolean): { kind: ProjectKind; reason: string } {
+export function detectProject(files: SrcFile[], routes: Route[], clientServerSplit: boolean, opts: { scriptFallback?: boolean } = {}): { kind: ProjectKind; reason: string } {
   const code = files.filter(isCode);
   if (routes.length) return { kind: 'web', reason: `${routes.length} HTTP ${routes.length === 1 ? 'route' : 'routes'} (${routes[0].file}:${routes[0].line})` };
   const web = grep(code, WEB_FRAMEWORK);
@@ -119,6 +127,9 @@ export function detectProject(files: SrcFile[], routes: Route[], clientServerSpl
   if (pkgBin) return { kind: 'cli', reason: `"bin" in ${pkgBin.path}` };
   const lib = files.find((f) => /(^|\/)(setup\.py|pyproject\.toml|package\.json)$/.test(f.path) && f.lines.some((l) => /"(main|exports|module)"\s*:|\[project\]|setup\(/.test(l)));
   if (lib && code.length) return { kind: 'library', reason: `a package (${lib.path}) with no server, no CLI entry` };
+  // Round 14 A2: a few code files with no server, no HTML and no CLI entry are a script, not an app (the caller
+  // decides when this applies: code uploads and small repos whose task does not ask for a web app).
+  if (opts.scriptFallback) return { kind: 'script', reason: `${code.length} code ${code.length === 1 ? 'file' : 'files'} with no server, routes or HTML` };
   return { kind: 'web', reason: 'no CLI or library signals, so checked as an app' };
 }
 
@@ -321,26 +332,102 @@ function validationCheck(files: SrcFile[], project: ProjectKind = 'web'): Static
   return { id: 'validation', group: 'quality', label: 'Input validation', status: 'warn', detail: 'none found (no schema library, no 400 responses)', refs: [], missing: true, topics };
 }
 
-function errorHandlingCheck(files: SrcFile[]): StaticCheck {
+/** Calls to an LLM or another service over the network: the places that most need error handling. */
+const EXTERNAL_CALL = /\b(?:requests\.(?:get|post|put|patch|delete)|httpx\.(?:get|post)|urllib\.request\.urlopen)\s*\(|\bfetch\s*\(|\baxios(?:\.(?:get|post|put|patch|delete))?\s*\(/;
+
+/**
+ * Round 14 A2: a call is handled only when a try block really covers it (Python: an enclosing "try:" at a smaller
+ * indent, before any def/class; JS/TS: an enclosing "try {" by brace depth; or a .catch( on the call within a few
+ * lines). A try somewhere else in the file does not count.
+ */
+export function insideTry(lines: string[], idx: number, python: boolean): boolean {
+  if (lines.slice(idx, idx + 6).some((l) => /\.catch\s*\(/.test(l))) return true;
+  if (python) {
+    const indent = (l: string) => l.match(/^\s*/)![0].replace(/\t/g, '    ').length;
+    let min = indent(lines[idx] ?? '');
+    for (let j = idx - 1; j >= 0 && min > 0; j--) {
+      const l = lines[j];
+      if (!l.trim() || /^\s*#/.test(l)) continue;
+      const ind = indent(l);
+      if (ind >= min) continue;
+      min = ind;
+      if (/^\s*try\s*:/.test(l)) return true;
+      if (/^\s*(?:async\s+)?(?:def|class)\s/.test(l)) return false;
+    }
+    return false;
+  }
+  let depth = 0;
+  for (let j = idx - 1; j >= 0; j--) {
+    const l = lines[j].replace(/\/\/.*$/, '');
+    for (let k = l.length - 1; k >= 0; k--) {
+      if (l[k] === '}') depth++;
+      else if (l[k] === '{') {
+        if (depth > 0) depth--;
+        else if (/\btry\s*$/.test(l.slice(0, k))) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** LLM and network calls not covered by any try (file:line). */
+export function uncoveredCalls(files: SrcFile[], re: RegExp): { file: string; line: number }[] {
+  return grep(files.filter(isCode), re)
+    .filter((c) => !/^\s*(?:#|\/\/|\*)/.test(c.text))
+    .filter((c) => !insideTry(files.find((f) => f.path === c.file)!.lines, c.line - 1, /\.py$/i.test(c.file)))
+    .map((c) => ({ file: c.file, line: c.line }));
+}
+
+function errorHandlingCheck(files: SrcFile[], project: ProjectKind = 'web'): StaticCheck {
   const server = files.filter(isServer);
-  const middleware = grep(server, /\(\s*err\w*\s*,\s*req\w*\s*,\s*res\w*\s*,\s*next\w*\s*\)|exception_handler|errorhandler\(|@app\.errorhandler/);
+  const web = project === 'web';
+  const middleware = web ? grep(server, /\(\s*err\w*\s*,\s*req\w*\s*,\s*res\w*\s*,\s*next\w*\s*\)|exception_handler|errorhandler\(|@app\.errorhandler/) : [];
   const tries = grep(server, /\btry\s*\{|^\s*try\s*:/);
   const topics = ['error', 'robust', 'handling', 'quality'];
   const parts: string[] = [];
   if (middleware.length) parts.push(`error middleware (${refsText(middleware.slice(0, 2).map((m) => ref(m.file, m.line)))})`);
-  if (tries.length) parts.push(`${tries.length} try/catch ${tries.length === 1 ? 'block' : 'blocks'}`);
+  if (tries.length) parts.push(`${tries.length} try/${/\.py$/i.test(tries[0].file) ? 'except' : 'catch'} ${tries.length === 1 ? 'block' : 'blocks'}`);
   const r = [...middleware, ...tries].slice(0, 4).map((m) => ref(m.file, m.line));
+  // Round 14 A2: an API or LLM call outside every try is not handled, whatever else the code catches.
+  const outside = uncoveredCalls(files, new RegExp(`${LLM_CALL.source}|${EXTERNAL_CALL.source}`));
+  if (outside.length) {
+    const o = outside.slice(0, 3).map((c) => ref(c.file, c.line));
+    return { id: 'error_handling', group: 'quality', label: 'Error handling', status: 'warn', detail: `${parts.length ? `${parts.join(', ')}, but the` : 'The'} API ${outside.length === 1 ? 'call' : 'calls'} at ${refsText(o)} ${outside.length === 1 ? 'is' : 'are'} outside any try block`, refs: o, missing: true, topics };
+  }
   if (parts.length) return { id: 'error_handling', group: 'quality', label: 'Error handling', status: 'pass', detail: parts.join(', '), refs: r, topics };
-  return { id: 'error_handling', group: 'quality', label: 'Error handling', status: 'warn', detail: 'none found (no error middleware, no try/catch)', refs: [], missing: true, topics };
+  return { id: 'error_handling', group: 'quality', label: 'Error handling', status: 'warn', detail: web ? 'none found (no error middleware, no try/catch)' : 'no try/except or try/catch found', refs: [], missing: true, topics };
 }
 
 const RUN_STEPS = /\b(npm (install|i|ci|start|run \w+)|yarn( install| start| dev)?|pnpm (install|dev|start)|pip install|python3? [\w/.-]+\.py|uvicorn |flask run|streamlit run|docker(-| )compose up|node [\w/.-]+\.js|poetry install)\b/i;
 
-function readmeCheck(files: SrcFile[], hasReadme: boolean): StaticCheck {
+/** "python app.py", "node server.js", "streamlit run ui/app.py": the file the README tells people to run. */
+const RUN_FILE = /\b(?:python3?|py|node|streamlit\s+run|nodemon|ts-node|tsx)\s+(?:-\S+\s+)*((?:\.\/)?[\w./-]+\.(?:py|m?js|cjs|ts))\b/gi;
+
+/** Round 14 A2: files the README says to run that are not in the submission (only when every path is known). */
+export function missingRunFiles(readme: SrcFile, known: string[]): { file: string; line: number; command: string }[] {
+  const have = known.map((p) => p.replace(/^\.\//, '').toLowerCase());
+  const out: { file: string; line: number; command: string }[] = [];
+  readme.lines.forEach((l, i) => {
+    for (const m of l.matchAll(RUN_FILE)) {
+      const f = m[1].replace(/^\.\//, '');
+      const low = f.toLowerCase();
+      const found = have.some((p) => p === low || p.endsWith(`/${low}`));
+      if (!found && !out.some((o) => o.file === f)) out.push({ file: f, line: i + 1, command: m[0].trim() });
+    }
+  });
+  return out;
+}
+
+function readmeCheck(files: SrcFile[], hasReadme: boolean, known?: string[]): StaticCheck {
   const topics = ['readme', 'documentation', 'docs', 'setup', 'run steps', 'instructions'];
   const readme = files.find((f) => /(^|\/)readme(\.\w+)?$/i.test(f.path) && f.path.split('/').length <= 2);
   if (!readme && !hasReadme) return { id: 'readme', group: 'structure', label: 'README run steps', status: 'fail', detail: 'no README', refs: [], missing: true, topics };
   const steps = readme ? grep([readme], RUN_STEPS) : [];
+  const absent = readme && known ? missingRunFiles(readme, known) : [];
+  if (absent.length) {
+    const r = absent.slice(0, 3).map((a) => ref(readme!.path, a.line));
+    return { id: 'readme', group: 'structure', label: 'README run steps', status: 'warn', detail: `the README says to run ${absent.map((a) => `\`${a.command}\``).slice(0, 3).join(', ')}, but ${absent.map((a) => a.file).slice(0, 3).join(', ')} ${absent.length === 1 ? 'is' : 'are'} not in the submission (${refsText(r)})`, refs: r, missing: true, topics };
+  }
   if (steps.length) {
     const r = [ref(readme!.path, steps[0].line, steps[Math.min(steps.length, 4) - 1].line)];
     return { id: 'readme', group: 'structure', label: 'README run steps', status: 'pass', detail: `run steps found: ${[...new Set(steps.map((s) => s.text.match(RUN_STEPS)![0].trim()))].slice(0, 4).join(', ')} (${refsText(r)})`, refs: r, topics };
@@ -437,14 +524,10 @@ function genaiChecks(files: SrcFile[], prompts: PromptFound[]): StaticCheck[] {
   const topicsLlm = ['llm', 'error', 'robust', 'retry', 'reliab', 'handling'];
   if (calls.length) {
     const callFiles = [...new Set(calls.map((c) => c.file))].map((p) => files.find((f) => f.path === p)!);
-    const near = (re: RegExp) =>
-      calls.some((c) => {
-        const f = files.find((x) => x.path === c.file)!;
-        return f.lines.slice(Math.max(0, c.line - 25), c.line + 15).some((l) => re.test(l));
-      });
     const anyIn = (re: RegExp) => callFiles.some((f) => f.lines.some((l) => re.test(l)));
     const parts = {
-      'error handling': near(/\btry\b|\bcatch\b|\bexcept\b/),
+      // Round 14 A2: ✓ only when a try really covers every call (a try elsewhere in the file does not count).
+      'error handling': calls.every((c) => insideTry(files.find((x) => x.path === c.file)!.lines, c.line - 1, /\.py$/i.test(c.file))),
       retries: anyIn(/retry|retries|tenacity|backoff|max_retries|maxRetries/i),
       timeout: anyIn(/timeout/i),
       max_tokens: anyIn(/max_tokens|maxTokens|max_output_tokens|max_new_tokens|maxOutputTokens/),
@@ -521,9 +604,12 @@ export interface DsCell {
 }
 
 const TRANSFORMER = /\b(StandardScaler|MinMaxScaler|RobustScaler|MaxAbsScaler|Normalizer|OneHotEncoder|OrdinalEncoder|LabelEncoder|TargetEncoder|SimpleImputer|KNNImputer|IterativeImputer|PCA|TruncatedSVD|TfidfVectorizer|CountVectorizer|SelectKBest|PolynomialFeatures|KBinsDiscretizer|SMOTE)\s*\(/;
+/** Round 14 A2: resampling (oversampling or undersampling). Before the split, copies of test rows reach training. */
+const RESAMPLE_CALL = /\.fit_resample\s*\(|(?:^|[^.\w])resample\s*\([^)]*\breplace\s*=\s*True|\.sample\s*\([^)]*\breplace\s*=\s*True/;
+export const LEAKAGE_NOTHING_FOUND = 'No leakage pattern found by this check (it looks at scaler/model fitting and resampling only)';
 const MODEL = /\b(LogisticRegression|LinearRegression|Ridge|Lasso|ElasticNet|RandomForest\w*|GradientBoosting\w*|DecisionTree\w*|XGB\w*|LGBM\w*|CatBoost\w*|SVC|SVR|KNeighbors\w*|GaussianNB|MLP\w*|AdaBoost\w*|ExtraTrees\w*)\s*\(/;
 const FIT = /\b([A-Za-z_]\w*)\.(fit_transform|fit_resample|fit)\(\s*([^,)]*)/;
-const TRANSFORMER_NAME = /scaler|encoder|imputer|vectori[sz]er|pca|normali[sz]er|selector|smote|poly/i;
+const TRANSFORMER_NAME = /scaler|encoder|imputer|vectori[sz]er|pca|normali[sz]er|selector|smote|poly|sampler|adasyn/i;
 
 const where = (c: DsCell, line: number): StaticRef => (c.cell !== undefined ? { cell: c.cell, line_start: line, line_end: line } : ref(c.file!, line));
 const whereText = (c: DsCell, line: number) => (c.cell !== undefined ? `Cell ${c.cell}` : `${c.file}:${line}`);
@@ -569,7 +655,7 @@ export function dsChecks(cells: DsCell[], notebook: { not_run: number[]; errors:
       const n = codeWithSource.length - counted.length;
       checks.push({ id: 'order', group: 'ds', label: 'Execution order', status: 'unverified', detail: `Partly verified: the ${counted.length} cells that ran are in order; ${n} ${n === 1 ? 'cell has' : 'cells have'} no execution count`, refs: [], topics: topicsRun });
     } else {
-      checks.push({ id: 'order', group: 'ds', label: 'Execution order', status: 'pass', detail: 'cells ran top to bottom', refs: [], topics: topicsRun });
+      checks.push({ id: 'order', group: 'ds', label: 'Execution order', status: 'pass', detail: 'cells ran top to bottom (this is the run order only; it does not show the outputs are right)', refs: [], topics: topicsRun });
     }
 
     // Tracebacks: read from saved outputs, so "none" means something only when outputs were saved.
@@ -613,9 +699,29 @@ export function dsChecks(cells: DsCell[], notebook: { not_run: number[]; errors:
   const leaks: { s: (typeof stmts)[number]; call: string; why: string }[] = [];
   const topicsLeak = ['leak', 'preprocess', 'scaling', 'pipeline', 'feature', 'model', 'validation', 'evaluation'];
   if (split) {
+    // Round 14 A2: resampling before the split whose result flows into train_test_split (names followed through
+    // assignments; a fit_resample whose result can't be followed counts, as before).
+    const lhs = (t: string) => (t.match(/^\s*([A-Za-z_][\w\s,()[\]]*?)\s*=(?!=)/)?.[1] ?? '').split(/[\s,()[\]]+/).filter(Boolean);
+    const words = (t: string) => new Set(t.match(/\b[A-Za-z_]\w*\b/g) ?? []);
+    const resampled = new Set<number>();
+    for (const s of stmts) {
+      if (s.pos >= split.pos) break;
+      if (!RESAMPLE_CALL.test(s.text)) continue;
+      const tainted = new Set(lhs(s.text));
+      for (const t of stmts) {
+        if (t.pos <= s.pos || t.pos >= split.pos) continue;
+        const rhs = t.text.replace(/^[^=]*=(?!=)/, '');
+        if ([...words(rhs)].some((w) => tainted.has(w))) for (const n of lhs(t.text)) tainted.add(n);
+      }
+      const flows = !tainted.size || [...words(split.text.replace(/^[^=]*=(?!=)/, ''))].some((w) => tainted.has(w));
+      if (flows) {
+        resampled.add(s.pos);
+        leaks.push({ s, call: s.text.trim().slice(0, 80), why: `resamples the data before train_test_split (${whereText(split.c, split.line)}), so copies of test rows end up in training` });
+      }
+    }
     for (const s of stmts) {
       const m = s.text.match(FIT);
-      if (!m || /\bcross_val|GridSearch|Pipeline\(/.test(s.text)) continue;
+      if (!m || /\bcross_val|GridSearch|Pipeline\(/.test(s.text) || resampled.has(s.pos)) continue;
       const [, obj, method, argRaw] = m;
       const arg = argRaw.trim();
       const isTransformer = transformers.has(obj) || (TRANSFORMER_NAME.test(obj) && !models.has(obj)) || TRANSFORMER.test(s.text);
@@ -640,7 +746,8 @@ export function dsChecks(cells: DsCell[], notebook: { not_run: number[]; errors:
       for (const l of leaks) if (l.s.c.cell !== undefined) flags.push({ cell: l.s.c.cell, kind: 'leakage', detail: `${l.call} ${l.why}` });
     } else {
       const fits = stmts.filter((s) => FIT.test(s.text) && s.pos > split.pos);
-      checks.push({ id: 'leakage', group: 'ds', label: 'Data leakage', status: 'pass', detail: fits.length ? 'no leakage pattern: preprocessing and models are fitted after the split, on training data' : 'no fit before the split found', refs: fits.slice(0, 2).map((s) => where(s.c, s.line)), topics: topicsLeak });
+      // Round 14 A2: absence of a pattern is not proof: say what the check looked at.
+      checks.push({ id: 'leakage', group: 'ds', label: 'Data leakage', status: 'pass', detail: fits.length ? `${LEAKAGE_NOTHING_FOUND}: preprocessing and models are fitted after the split, on training data` : 'no fit before the split found', refs: fits.slice(0, 2).map((s) => where(s.c, s.line)), topics: topicsLeak });
     }
   } else {
     checks.push({ id: 'leakage', group: 'ds', label: 'Data leakage', status: 'info', detail: "can't be checked without a train/test split", refs: [], topics: topicsLeak });
@@ -702,6 +809,10 @@ export function checkRepo(input: {
   hasEnvExample: boolean;
   clientServerSplit: boolean;
   genaiLibraries: string[];
+  /** Round 14 A2: the assignment's words (task, rubric, grader notes). Undefined (older callers): every check, as before. */
+  task?: string;
+  /** Every path in the submission, when all are known (for "README runs a file that is not there"). */
+  knownPaths?: string[];
 }): StaticReport {
   const { files } = input;
   const routes = findRoutes(files);
@@ -712,8 +823,21 @@ export function checkRepo(input: {
   // Final audit P2: a GenAI project is judged as a GenAI app: no client/server, CRUD or login checks
   // (an FSD assignment that uses an LLM still gets them).
   const genaiOnly = genai && input.domain !== 'FSD';
-  const project = detectProject(files, routes, input.clientServerSplit);
+  // Round 14 A2: web checks (routes, HTTP validation, middleware, auth, README) only when the task asks for a web app
+  // or the code is one (routes, a web framework, client/server folders, HTML pages). A code upload or a small repo
+  // with none of these is a script. No AI call, and not by file extension alone.
+  const taskKnown = input.task !== undefined;
+  const askedWeb = webTask(input.task);
+  const fewFiles = files.filter(isCode).length <= 3;
+  const project = detectProject(files, routes, input.clientServerSplit, { scriptFallback: taskKnown && !askedWeb && (input.kind === 'code' || fewFiles) });
   const isApp = project.kind === 'web';
+  const isScript = project.kind === 'script';
+  const asks = (re: RegExp) => !!input.task && re.test(input.task);
+  const readme = files.some((f) => /(^|\/)readme(\.\w+)?$/i.test(f.path)) || input.hasReadme;
+  const wantReadme = !taskKnown || !isScript || readme || asks(/\breadme|documentation|run steps|how to run|instructions to run|setup steps/i);
+  const hasCalls = grep(files.filter(isCode), new RegExp(`${LLM_CALL.source}|${EXTERNAL_CALL.source}`)).length > 0;
+  const wantErrors = !isScript || hasCalls || asks(/\berror|exception|robust|try\s*\/?\s*(?:except|catch)/i);
+  const wantValidation = !isScript || asks(/\bvalidat|input check|invalid input|sanitis|sanitiz/i);
   const checks: StaticCheck[] = [];
   const domains: StaticReport['domains'] = [];
   if (fsd) {
@@ -734,7 +858,7 @@ export function checkRepo(input: {
     const lines = routes.map((r) => r.line);
     const files2 = [...new Set(routes.map((r) => r.file))];
     const routeTopics = ['route', 'api', 'endpoint', 'rest', 'backend'];
-    checks.push(
+    if (!isScript) checks.push(
       !isApp
         ? na('routes', 'api', 'Routes', project.kind, routeTopics)
         : routes.length
@@ -755,13 +879,14 @@ export function checkRepo(input: {
     } else if (isApp) {
       checks.push(crudCheck(routes));
       checks.push(...authChecks(files, routes, input.domain === 'FSD'));
-    } else {
+    } else if (!isScript) {
       checks.push(na('crud', 'api', 'CRUD', project.kind, ['crud', 'api', 'route', 'endpoint', 'rest', 'backend']));
       checks.push(na('auth', 'auth', 'Auth', project.kind, ['auth', 'login', 'password', 'protected', 'user']));
     }
-    checks.push(validationCheck(files, project.kind));
-    checks.push(errorHandlingCheck(files));
-    checks.push(readmeCheck(files, input.hasReadme));
+    if (wantValidation) checks.push(validationCheck(files, isScript ? 'cli' : project.kind));
+    if (wantErrors) checks.push(errorHandlingCheck(files, project.kind));
+    if (wantReadme) checks.push(readmeCheck(files, input.hasReadme, input.knownPaths));
+    // Secrets are always checked.
     checks.push(envCheck(input.envCommitted, input.hasEnvExample));
   }
   const prompts = genai ? extractPrompts(files) : [];
@@ -774,7 +899,9 @@ export function checkRepo(input: {
     const r = dsChecks(sklearnFiles.map((f) => ({ file: f.path, type: 'code', lines: f.lines })), null);
     checks.push(...r.checks);
   }
-  if (!fsd && !(ds && sklearnFiles.length)) checks.push(readmeCheck(files, input.hasReadme));
+  if (!fsd && !(ds && sklearnFiles.length) && wantReadme) checks.push(readmeCheck(files, input.hasReadme, input.knownPaths));
+  // Round 14 A2: the secrets check runs on every kind of code.
+  if (!fsd && !checks.some((c) => c.id === 'env_committed')) checks.push(envCheck(input.envCommitted, input.hasEnvExample));
   return { ...summarise(input.kind, domains, checks, prompts, [], []), project: project.kind, project_reason: project.reason };
 }
 

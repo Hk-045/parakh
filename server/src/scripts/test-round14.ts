@@ -1,0 +1,313 @@
+// Round 14 PART A: pure checks (no database, no server, no AI: nothing here calls a model).
+// A1 same work → same AI input key; A2 static checks fit the task and agree with the marks; A3 difference numbers
+// hidden before the deadline; A4 work fingerprint; A5 blank SQL questions; A6 sheet names in Excel instructions.
+// Run: npm run test:round14 -w server
+const { evaluationKey, EVAL_REUSE_VERSION } = await import('../engines/evaluate/index.js');
+const { postprocess } = await import('../engines/evaluate/postprocess.js');
+const { workHash } = await import('../ingest/hash.js');
+const { checkRepo, checkNotebook, dsChecks, insideTry, missingRunFiles, LEAKAGE_NOTHING_FOUND, webTask } = await import('../engines/static/checks.js');
+const { runStaticChecks } = await import('../engines/static/index.js');
+const { applicableStaticReport } = await import('../engines/static/applicable.js');
+const { presentEvidenceChecks, presentResultChecks, presentLabel } = await import('../lib/checkLabels.js');
+const { hideAnswers, answerSecrets, withoutDerived } = await import('../lib/answer-guard.js');
+const { runQuickChecks, blankQuestionsText } = await import('../submissions/checks.js');
+const { checkSqlAnswers, eventLine } = await import('../engines/sql/compare.js');
+const { missingSheets, sheetWarnings, DATASET_SHEETS } = await import('../assignments/sheets.js');
+
+let failures = 0;
+let passes = 0;
+function check(label: string, ok: boolean, detail: unknown = '') {
+  if (ok) passes++;
+  else failures++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${!ok && detail !== '' ? `  (${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 500)})` : ''}`);
+}
+type Ai = import('../engines/evaluate/schema.js').AiEvaluation;
+
+// ---------------------------------------------------------------- A1: the reuse key
+{
+  const base = {
+    type: 'excel',
+    system: ['RULES', '<assignment>Clean the Data sheet</assignment><rubric>…</rubric>'],
+    user: [
+      { type: 'text' as const, text: 'Verified facts: Total revenue ✗' },
+      { type: 'text' as const, text: '<submission>\nWorkbook: sales_clean.xlsx · 2 sheets\n</submission>' },
+      { type: 'text' as const, text: 'Mark this submission now.' },
+    ],
+    fileNames: ['sales_clean.xlsx'],
+    model: 'claude-opus-5-5',
+    effort: 'high',
+    vision: false,
+  };
+  const k = evaluationKey(base);
+  check('A1 key: same input → same key', k === evaluationKey({ ...base }));
+  const renamed = { ...base, fileNames: ['My Work (final).xlsx'], user: base.user.map((b) => ({ ...b, text: b.text.replace('sales_clean.xlsx', 'My Work (final).xlsx') })) };
+  check('A1 key: a renamed copy of the same workbook → same key', k === evaluationKey(renamed));
+  check('A1 key: rubric/task changed → new key', k !== evaluationKey({ ...base, system: ['RULES', '<assignment>Clean the Data sheet</assignment><rubric>changed</rubric>'] }));
+  check('A1 key: grader notes / prompt rules changed → new key', k !== evaluationKey({ ...base, system: ['RULES v2', base.system[1]] }));
+  check('A1 key: faculty examples (few-shot) added → new key', k !== evaluationKey({ ...base, user: [...base.user.slice(0, 2), { type: 'text' as const, text: 'Past faculty corrections…' }, base.user[2]] }));
+  check('A1 key: model changed → new key', k !== evaluationKey({ ...base, model: 'claude-sonnet-5-5' }));
+  check('A1 key: effort changed → new key', k !== evaluationKey({ ...base, effort: 'medium' }));
+  check('A1 key: different facts (other work) → new key', k !== evaluationKey({ ...base, user: [{ type: 'text' as const, text: 'Verified facts: Total revenue ✓' }, ...base.user.slice(1)] }));
+  const code = { ...base, type: 'code', fileNames: ['app.py'], user: [{ type: 'text' as const, text: '<submission>### app.py</submission>' }] };
+  const codeRenamed = { ...code, fileNames: ['main.py'], user: [{ type: 'text' as const, text: '<submission>### main.py</submission>' }] };
+  check('A1 key: code uploads keep the file name (it is cited as evidence)', evaluationKey(code) !== evaluationKey(codeRenamed));
+  const img = (data: string) => ({ ...base, type: 'dashboard', vision: true, user: [{ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png' as const, data } }] });
+  check('A1 key: images count by their bytes', evaluationKey(img('AAAA')) === evaluationKey(img('AAAA')) && evaluationKey(img('AAAA')) !== evaluationKey(img('BBBB')));
+  check('A1 key: a version constant is part of it', typeof EVAL_REUSE_VERSION === 'string' && EVAL_REUSE_VERSION.length > 0);
+}
+
+// ---------------------------------------------------------------- A1: one root cause, one deduction (no false disagreement)
+{
+  const rubric = [
+    { id: 'clean', name: 'Data cleaning', description: 'Duplicates removed.', max_marks: 5, levels: [] },
+    { id: 'rev', name: 'Revenue summary', description: 'Total revenue is correct.', max_marks: 5, levels: [] },
+  ];
+  const ai = (revReason: string, revMarks: number): Ai => ({
+    relevance: 'relevant',
+    relevance_note: 'Matches.',
+    requirements: [],
+    criteria: [
+      { criterion_id: 'clean', marks: 3, max_marks: 5, reason: 'Partial: one duplicate order is left.', lost_because: 'One duplicate order is left.', evidence: [{ check: 'Data cleaning' }], confidence: 'high' },
+      { criterion_id: 'rev', marks: revMarks, max_marks: 5, reason: revReason, lost_because: '', evidence: [{ check: 'Total revenue 2024' }], confidence: 'high' },
+    ],
+    total: 3 + revMarks,
+    strengths: [],
+    improvements: [],
+    confidence: 'high',
+    flags: [],
+  });
+  const index = { files: {}, questions: [], sheets: { Data: 10 }, pages: 0, samples: 0, checks: ['Data cleaning', 'Total revenue 2024'] };
+  const failedRefs = { 'check:Total revenue 2024': 'wrong value in Summary!B2' };
+  const same = postprocess({ ai: ai('Full: the SUMIFS is right; same root cause as Data cleaning, no further deduction.', 5), rubric, index, latePenaltyPct: 0, engineRan: true, fallbackUsed: false, cutRatio: 0, failedRefs } as never);
+  check('A1 root cause: full marks naming "same root cause as Data cleaning" → no AI/code disagreement flag', !same.flags.some((f) => f.type === 'ai_code_disagree'), same.flags);
+  const plain = postprocess({ ai: ai('Full: right.', 5), rubric, index, latePenaltyPct: 0, engineRan: true, fallbackUsed: false, cutRatio: 0, failedRefs } as never);
+  check('A1 root cause: full marks on a wrong value with no root-cause note → still flagged', plain.flags.some((f) => f.type === 'ai_code_disagree'), plain.flags);
+}
+
+// ---------------------------------------------------------------- A4: the work fingerprint
+{
+  const a = Buffer.from('same bytes');
+  check('A4 hash: same file bytes, different names → same fingerprint', workHash('excel', {}, [{ buffer: a }]) === workHash('excel', {}, [{ buffer: Buffer.from('same bytes') }]));
+  check('A4 hash: different bytes → different fingerprint', workHash('excel', {}, [{ buffer: a }]) !== workHash('excel', {}, [{ buffer: Buffer.from('other') }]));
+  check('A4 hash: file order does not matter', workHash('dashboard', {}, [{ buffer: a }, { buffer: Buffer.from('b') }]) === workHash('dashboard', {}, [{ buffer: Buffer.from('b') }, { buffer: a }]));
+  check('A4 hash: SQL answers never get one', workHash('sql', {}, []) === null);
+  check('A4 hash: pasted code (no file) never gets one', workHash('code', {}, []) === null);
+  const r1 = workHash('github', { github_url: 'https://github.com/Kabir/Todo-App', commit_sha: 'ABC123' }, []);
+  const r2 = workHash('github', { github_url: 'https://github.com/kabir/todo-app.git', commit_sha: 'abc123' }, []);
+  check('A4 hash: same repo + commit (any case, .git) → same fingerprint', !!r1 && r1 === r2);
+  check('A4 hash: another commit → different fingerprint', r1 !== workHash('github', { github_url: 'https://github.com/kabir/todo-app', commit_sha: 'def456' }, []));
+  check('A4 hash: another subfolder → different fingerprint', r1 !== workHash('github', { github_url: 'https://github.com/kabir/todo-app/tree/main/server', commit_sha: 'abc123' }, []));
+}
+
+// ---------------------------------------------------------------- A2: leakage, resampling before the split
+{
+  const cells = (srcs: string[]) => srcs.map((s, i) => ({ cell: i + 1, type: 'code' as const, lines: s.split('\n'), execution_count: i + 1, has_outputs: true }));
+  const leak = (srcs: string[]) => dsChecks(cells(srcs), { not_run: [], errors: [], metrics: [] }).checks.find((c) => c.id === 'leakage')!;
+  const smote = leak([
+    'import pandas as pd\nfrom imblearn.over_sampling import SMOTE\nfrom sklearn.model_selection import train_test_split',
+    'sm = SMOTE(random_state=42)\nX_res, y_res = sm.fit_resample(X, y)',
+    'X_train, X_test, y_train, y_test = train_test_split(X_res, y_res, test_size=0.2)',
+  ]);
+  check('A2 leakage: SMOTE.fit_resample before train_test_split → fail', smote.status === 'fail' && /resamples the data before train_test_split/.test(smote.detail), smote);
+  const ros = leak([
+    'ros = RandomOverSampler()\nXb, yb = ros.fit_resample(X, y)',
+    'X_tr, X_te, y_tr, y_te = train_test_split(Xb, yb)',
+  ]);
+  check('A2 leakage: RandomOverSampler before the split → fail', ros.status === 'fail', ros);
+  const up = leak([
+    'minority_up = resample(minority, replace=True, n_samples=len(majority), random_state=1)\nbalanced = pd.concat([majority, minority_up])',
+    'X = balanced.drop(columns=["churn"])\ny = balanced["churn"]',
+    'X_train, X_test, y_train, y_test = train_test_split(X, y, random_state=1)',
+  ]);
+  check('A2 leakage: sklearn resample(replace=True) flowing into the split → fail', up.status === 'fail', up);
+  const samp = leak([
+    'extra = df[df.churn == 1].sample(n=300, replace=True)\ndf2 = pd.concat([df, extra])',
+    'X_train, X_test, y_train, y_test = train_test_split(df2.drop("churn", axis=1), df2.churn)',
+  ]);
+  check('A2 leakage: .sample(replace=True) flowing into the split → fail', samp.status === 'fail', samp);
+  const unused = leak([
+    'boot = df.sample(frac=1.0, replace=True)\nprint(boot.mean())',
+    'X_train, X_test, y_train, y_test = train_test_split(X, y)',
+    'model = LogisticRegression()\nmodel.fit(X_train, y_train)',
+  ]);
+  check('A2 leakage: a bootstrap sample that never reaches the split → not leakage', unused.status !== 'fail', unused);
+  const after = leak([
+    'X_train, X_test, y_train, y_test = train_test_split(X, y, random_state=0)',
+    'sm = SMOTE()\nX_train_res, y_train_res = sm.fit_resample(X_train, y_train)',
+    'model = LogisticRegression()\nmodel.fit(X_train_res, y_train_res)',
+  ]);
+  check('A2 leakage: SMOTE on the training split only → no leakage', after.status === 'pass', after);
+  check('A2 leakage: "nothing found" says what the check looked at', after.detail.startsWith(LEAKAGE_NOTHING_FOUND), after.detail);
+  check('A2 leakage: the shown name of a clean result is not "No data leakage found"', presentLabel(after) === 'No leakage pattern found by this check', presentLabel(after));
+  const scaler = leak(['scaler = StandardScaler()\nX = scaler.fit_transform(X)', 'X_train, X_test, y_train, y_test = train_test_split(X, y)']);
+  check('A2 leakage: scaler fitted before the split still caught (unchanged)', scaler.status === 'fail', scaler);
+}
+
+// ---------------------------------------------------------------- A2: try really covering the API call
+{
+  const py = ['import openai', 'client = openai.OpenAI()', 'def ask(q):', '    resp = client.chat.completions.create(model="x", messages=[q])', '    return resp', '', 'try:', '    print(ask("hi"))', 'except Exception as e:', '    print(e)'];
+  check('A2 try: Python call outside any try → not covered', !insideTry(py, 3, true));
+  const pyIn = ['def ask(q):', '    try:', '        resp = client.chat.completions.create(model="x")', '    except Exception:', '        return None'];
+  check('A2 try: Python call inside try → covered', insideTry(pyIn, 2, true));
+  const js = ['async function ask(q) {', '  try {', '    const r = await openai.chat.completions.create({ model: "x" });', '    return r;', '  } catch (e) { return null; }', '}'];
+  check('A2 try: JS call inside try { } → covered', insideTry(js, 2, false));
+  const jsOut = ['try { setup(); } catch (e) {}', 'const r = await openai.chat.completions.create({ model: "x" });'];
+  check('A2 try: JS call after a closed try → not covered', !insideTry(jsOut, 1, false));
+  const jsCatch = ['const r = await openai.chat.completions.create({ model: "x" })', '  .catch((e) => null);'];
+  check('A2 try: .catch( on the call → covered', insideTry(jsCatch, 0, false));
+
+  // The live zip: API call outside try/except, README runs app.py which is not in the zip, GenAI task.
+  const files = [
+    { path: 'chatbot.py', lines: ['import os', 'from openai import OpenAI', 'client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])', 'def answer(q):', '    r = client.chat.completions.create(model="gpt", messages=[{"role": "user", "content": q}], max_tokens=200, timeout=20)', '    return r.choices[0].message.content', '', 'try:', '    print(answer(input("Q: ")))', 'except KeyboardInterrupt:', '    pass'] },
+    { path: 'README.md', lines: ['# Chatbot', 'pip install openai', 'python app.py'] },
+  ];
+  const r = checkRepo({ kind: 'code', files, domain: 'GenAI', hasReadme: true, envCommitted: [], hasEnvExample: false, clientServerSplit: false, genaiLibraries: ['openai'], task: 'Build a small GenAI chatbot script that answers questions with an LLM. Handle API errors.', knownPaths: ['chatbot.py', 'README.md'] });
+  const by = (id: string) => r.checks.find((c) => c.id === id);
+  check('A2 zip: "Error handling" is not Passed when the API call is outside every try', by('error_handling')?.status === 'warn' && /outside any try/.test(by('error_handling')!.detail), by('error_handling'));
+  check('A2 zip: "LLM call handling" shows error handling ✗', !!by('llm_handling') && /error handling ✗/.test(by('llm_handling')!.detail), by('llm_handling'));
+  check('A2 zip: README runs app.py, which is not in the zip → needs attention', by('readme')?.status === 'warn' && /app\.py/.test(by('readme')!.detail), by('readme'));
+  check('A2 zip: no web checks for a chatbot script (routes, CRUD, auth)', !by('routes') && !by('crud') && !by('auth'), r.checks.map((c) => c.id));
+  check('A2 zip: the secrets check always stays', !!by('env_committed'));
+  check('A2 README: a file that is there is not "missing"', missingRunFiles({ path: 'README.md', lines: ['python src/app.py'] }, ['src/app.py']).length === 0);
+  check('A2 README: unknown paths (incomplete listing) → no claim', (() => {
+    const x = checkRepo({ kind: 'repo', files, domain: 'GenAI', hasReadme: true, envCommitted: [], hasEnvExample: false, clientServerSplit: false, genaiLibraries: ['openai'], task: 'chatbot' });
+    return x.checks.find((c) => c.id === 'readme')?.status !== 'warn' || !/not in the submission/.test(x.checks.find((c) => c.id === 'readme')!.detail);
+  })());
+}
+
+// ---------------------------------------------------------------- A2: checks by task (standalone script vs web app)
+{
+  const script = [{ path: 'stats.py', lines: ['nums = [3, 1, 4, 1, 5]', 'print(sum(nums) / len(nums))', 'print(max(nums))', 'print(min(nums))', 'print(sorted(nums))'] }];
+  const task = 'Write a Python script that prints the mean, max, min and the sorted list of the given numbers.';
+  const r = runStaticChecks('code', { files: script.map((f) => ({ path: f.path, numbered: f.lines.map((l, i) => `${i + 1}| ${l}`).join('\n') })), facts: { has_readme: false }, genai: { libraries: [] } }, 'DS', task)!;
+  const ids = r.checks.map((c) => c.id);
+  check('A2 script: a 5-line standalone script gets no routes / 400 / middleware / README / auth checks', !['routes', 'crud', 'auth', 'validation', 'error_handling', 'readme'].some((id) => ids.includes(id)), ids);
+  check('A2 script: nothing "needs attention" for it', !r.checks.some((c) => c.status === 'warn' || c.status === 'fail'), r.checks);
+  check('A2 script: detected as a standalone script', r.project === 'script', r.project);
+  check('A2 script: the secrets check stays', ids.includes('env_committed'), ids);
+  const asked = runStaticChecks('code', { files: script.map((f) => ({ path: f.path, numbered: f.lines.map((l, i) => `${i + 1}| ${l}`).join('\n') })), facts: { has_readme: false }, genai: { libraries: [] } }, 'FSD', 'Build a REST API with Express: routes for /todos with validation and error middleware.')!;
+  check('A2 script: when the task asks for an API, missing routes are still a finding', asked.checks.some((c) => c.id === 'routes' && c.status === 'warn'), asked.checks.map((c) => `${c.id}:${c.status}`));
+  check('A2 webTask: "REST API" is a web task, "print the mean" is not', webTask('Build a REST API') && !webTask(task));
+
+  const express = [
+    { path: 'server/index.js', lines: ["const express = require('express')", 'const app = express()', "app.get('/todos', (req, res) => res.json([]))", "app.post('/todos', (req, res) => { if (!req.body.title) return res.status(400).json({}); res.json({}) })", "app.delete('/todos/:id', (req, res) => res.json({}))", 'app.listen(3000)'] },
+    { path: 'README.md', lines: ['npm install', 'node server/index.js'] },
+  ];
+  const fs = checkRepo({ kind: 'repo', files: express, domain: 'FSD', hasReadme: true, envCommitted: [], hasEnvExample: false, clientServerSplit: false, genaiLibraries: [], task: 'Build a full-stack todo app with an Express API.', knownPaths: express.map((f) => f.path) });
+  const fids = fs.checks.map((c) => c.id);
+  check('A2 full-stack: routes, CRUD, auth, validation, errors and README still checked', ['routes', 'crud', 'auth', 'validation', 'error_handling', 'readme'].every((id) => fids.includes(id)), fids);
+  check('A2 full-stack: README with a real file is a pass', fs.checks.find((c) => c.id === 'readme')?.status === 'pass', fs.checks.find((c) => c.id === 'readme'));
+  const old = checkRepo({ kind: 'repo', files: express, domain: 'FSD', hasReadme: true, envCommitted: [], hasEnvExample: false, clientServerSplit: false, genaiLibraries: [] });
+  check('A2 full-stack: without the task (older callers) the same web checks run', ['routes', 'crud', 'auth'].every((id) => old.checks.some((c) => c.id === id)));
+
+  // A stored report from before this round (a script checked "as an app"): web problems hidden at read time.
+  const stored = {
+    kind: 'code', project: 'web', project_reason: 'no CLI or library signals, so checked as an app', total: 7, passed: 1,
+    checks: [
+      { id: 'structure', label: 'Structure', status: 'info', detail: 'one app folder' },
+      { id: 'routes', label: 'Routes', status: 'warn', detail: 'no Express, FastAPI or Flask routes found' },
+      { id: 'validation', label: 'Input validation', status: 'warn', detail: 'none found (no schema library, no 400 responses)' },
+      { id: 'error_handling', label: 'Error handling', status: 'warn', detail: 'none found (no error middleware, no try/catch)' },
+      { id: 'readme', label: 'README run steps', status: 'fail', detail: 'no README' },
+      { id: 'env_committed', label: '.env committed', status: 'pass', detail: 'no .env file committed' },
+    ],
+  };
+  const shown = applicableStaticReport(stored, task) as typeof stored;
+  check('A2 stored: an old script report shows none of the web problems', !shown.checks.some((c) => c.status === 'warn' || c.status === 'fail') && shown.checks.length === 1, shown.checks);
+  check('A2 stored: a task that asked for an API keeps them', (applicableStaticReport(stored, 'Build an Express API') as typeof stored).checks.length === 6);
+}
+
+// ---------------------------------------------------------------- A2: chips under a skill that lost marks
+{
+  const checks = [{ id: 'leakage', label: 'Data leakage', status: 'pass', detail: `${LEAKAGE_NOTHING_FOUND}: …` }];
+  const lost = presentEvidenceChecks([{ check: 'Data leakage' }], checks, { lostMarks: true });
+  check('A2 chip: a skill that lost marks shows the neutral check name, not a passing one', lost[0].check === 'Data leakage check', lost);
+  const kept = presentEvidenceChecks([{ check: 'Data leakage' }], checks);
+  check('A2 chip: a full-marks skill keeps the result name', kept[0].check === 'No leakage pattern found by this check', kept);
+  const res = presentResultChecks({ criteria: [{ marks: 7, max_marks: 10, evidence: [{ check: 'Data leakage' }] }, { marks: 5, max_marks: 5, evidence: [{ check: 'Data leakage' }] }] }, { static: { checks } });
+  check('A2 chip: the shared helper (faculty review, concerns) uses the same rule', res.criteria![0].evidence![0].check === 'Data leakage check' && res.criteria![1].evidence![0].check === 'No leakage pattern found by this check', res);
+  const order = checkNotebook({ cells: [{ index: 1, type: 'code', execution_count: 1, source: '1| x = 1', outputs: [{}] }, { index: 2, type: 'code', execution_count: 2, source: '1| print(x)', outputs: [{}] }], not_run: [], errors: [], metrics: [] }, 'Clean the data');
+  const oc = order.checks.find((c) => c.id === 'order')!;
+  check('A2 order: "ran in order" says it is the run order only, not that outputs are right', /run order only/.test(oc.detail) && presentLabel(oc) === 'Run order: top to bottom', [oc.detail, presentLabel(oc)]);
+}
+
+// ---------------------------------------------------------------- A3: numbers that give the answer away
+{
+  const sec = answerSecrets({ excel: { checks: [{ kind: 'value', label: 'Total revenue 2024', expected: '11585000', found: { value: '11806400' } }] } }, null, {});
+  check('A3 derived: the difference to the expected value is protected', (sec.derived ?? []).includes(221400), sec.derived);
+  const t = hideAnswers('Partial: One duplicate order is left, inflating total revenue by 221,400. Your total of 11,806,400 is too high.', sec);
+  check('A3 derived: "by 221,400" is cut, the meaning stays', !/221,?400/.test(t) && /One duplicate order is left, inflating total revenue\./.test(t) && /11,806,400/.test(t), t);
+  check('A3 derived: the student\'s own value stays', /11,806,400/.test(t), t);
+  const pct = hideAnswers('Revenue is about 1.9% too high because one order is counted twice.', sec);
+  check('A3 derived: a percentage gap goes, the direction stays', !/1\.9/.test(pct) && /too high because one order is counted twice/.test(pct), pct);
+  check('A3 derived: withoutDerived leaves unrelated numbers alone', withoutDerived('Row 214 has 12 items.', [221400]) === 'Row 214 has 12 items.');
+  const clause = hideAnswers('Incorrect number: states ROC-AUC about 0.98, printed 0.963; no top 3 churn drivers given.', { numbers: [0.963], words: [] });
+  check('A3 clause: the part without a protected value keeps its meaning', /no top 3 churn drivers given\.$/.test(clause) && !/0\.963/.test(clause) && /^Incorrect number: /.test(clause), clause);
+  check('A3 clause: the replaced part still says the number is wrong', /does not match the expected result/.test(clause), clause);
+  const whole = hideAnswers('Partial: Q2 shows 5350 instead of 3540.', { numbers: [3540], words: [] }, true);
+  check('A3 unchanged: a sentence that is only about the value still gets the clean line', !/3540/.test(whole) && /after the deadline/.test(whole), whole);
+  const none = 'Partial: the SUMIFS ignores the region filter.';
+  check('A3 unchanged: text with no protected value is returned exactly', hideAnswers(none, sec) === none);
+}
+
+// ---------------------------------------------------------------- A5: blank SQL questions
+{
+  check('A5 words: one blank', blankQuestionsText(['Q3']) === 'Q3 is blank. You can still submit; blank questions get no marks.');
+  check('A5 words: three blanks', blankQuestionsText(['Q3', 'Q4', 'Q5']) === 'Q3, Q4 and Q5 are blank. You can still submit; blank questions get no marks.');
+  const schema = 'CREATE TABLE t (id INTEGER, v INTEGER);';
+  const seed = 'INSERT INTO t VALUES (1, 10), (2, 20);';
+  const a = { submission_type: 'sql' as const, sql_schema: schema, sql_seed: seed, question_count: 5 };
+  const partial = await runQuickChecks(a, { sql_answers: ['SELECT id FROM t', 'SELECT SUM(v) FROM t', '', '', ''] } as never);
+  check('A5 server: 2 answered + 3 blank is accepted (no blocking error)', partial.ok && !partial.checks.some((c) => c.level === 'error'), partial.checks);
+  check('A5 server: the blank warning names Q3, Q4 and Q5', partial.checks.some((c) => c.level === 'warning' && c.text === blankQuestionsText(['Q3', 'Q4', 'Q5'])), partial.checks);
+  const all = await runQuickChecks(a, { sql_answers: ['', '', '', '', ''] } as never);
+  check('A5 server: all blank → "Answer at least one question."', !all.ok && all.checks.some((c) => c.level === 'error' && c.text === 'Answer at least one question.'), all.checks);
+  const none = await runQuickChecks(a, {} as never);
+  check('A5 server: no answers at all → blocked too', !none.ok, none.checks);
+  const qs = [1, 2, 3, 4, 5].map((n) => ({ label: `Q${n}`, prompt: `q${n}`, reference_query: n === 2 ? 'SELECT SUM(v) FROM t' : 'SELECT id FROM t', order_matters: false, expected_output: null }));
+  const rep = await checkSqlAnswers(schema, seed, qs as never, [{ label: 'Q1', query: 'SELECT id FROM t' }, { label: 'Q2', query: 'SELECT SUM(v) FROM t' }, { label: 'Q3', query: '' }, { label: 'Q4', query: '' }, { label: 'Q5', query: '' }]);
+  const blanks = rep.results.filter((r) => r.status === 'empty');
+  check('A5 engine: blank questions are not run and are "not answered" (not failed)', blanks.length === 3 && blanks.every((r) => r.chip === 'not answered' && r.got_rows === null), blanks);
+  check('A5 engine: pipeline line says "not answered"', eventLine(blanks[0]) === 'Q3 · not answered', eventLine(blanks[0]));
+  check('A5 engine: the answered ones matched', rep.matched === 2, rep.matched);
+
+  // Marks: over the whole question set; 2 right of 5 never earns full Joins/Aggregation/Readability.
+  const rubric = [
+    { id: 'out', name: 'Correct output', description: 'Each query returns the expected rows.', max_marks: 10, levels: [] },
+    { id: 'agg', name: 'Aggregation', description: 'GROUP BY and aggregates used well.', max_marks: 5, levels: [] },
+    { id: 'read', name: 'Readability', description: 'Clear, formatted SQL.', max_marks: 5, levels: [] },
+  ];
+  const aiFull: Ai = {
+    relevance: 'off_topic', relevance_note: 'Most questions are missing.', requirements: [],
+    criteria: rubric.map((r) => ({ criterion_id: r.id, marks: r.max_marks, max_marks: r.max_marks, reason: 'Full: right.', lost_because: '', evidence: [{ question: 'Q1' }], confidence: 'high' as const })),
+    total: 20, strengths: [], improvements: [], confidence: 'high',
+    flags: [{ type: 'suspicious', detail: 'Three answers are blank.' }],
+  };
+  const out = postprocess({
+    ai: aiFull, rubric, index: { files: {}, questions: ['Q1', 'Q2', 'Q3', 'Q4', 'Q5'], sheets: {}, pages: 0, samples: 0 }, latePenaltyPct: 0, engineRan: true, fallbackUsed: false, cutRatio: 0,
+    questionStatus: { Q1: 'match', Q2: 'match', Q3: 'empty', Q4: 'empty', Q5: 'empty' },
+    work: { blank: { labels: ['Q3', 'Q4', 'Q5'], total: 5 } },
+  } as never);
+  const m = Object.fromEntries(out.criteria.map((c) => [c.criterion_id, c.marks]));
+  check('A5 marks: no skill gets full marks with 3 of 5 blank (2/5 share)', m.out === 4 && m.agg === 2 && m.read === 2, m);
+  check('A5 marks: blanks alone are not off-topic and not a suspicious flag', out.relevance === 'relevant' && !out.flags.some((f) => f.type === 'off_topic' || f.type === 'suspicious'), [out.relevance, out.flags]);
+  const typed = postprocess({
+    ai: { ...aiFull, relevance: 'relevant', flags: [] }, rubric, index: { files: {}, questions: ['Q1', 'Q2', 'Q3', 'Q4', 'Q5'], sheets: {}, pages: 0, samples: 0 }, latePenaltyPct: 0, engineRan: true, fallbackUsed: false, cutRatio: 0,
+    questionStatus: { Q1: 'match', Q2: 'match', Q3: 'match', Q4: 'match', Q5: 'match' },
+    work: { hardcoded: { labels: ['Q5'], total: 5 } },
+  } as never);
+  check('A5 unchanged: the hardcoded-answer rule still takes its share (4/5)', typed.criteria.find((c) => c.criterion_id === 'out')!.marks === 8, typed.criteria);
+}
+
+// ---------------------------------------------------------------- A6: sheet names
+{
+  const task = ['On the Sales sheet, enter formulas in E2 and F2.', 'Add a sheet called Summary and put the totals there.', 'Use the Data sheet for lookups.'];
+  check('A6 sheets: "Sales" is named but missing; "Summary" is created by the student; "Data" exists', JSON.stringify(missingSheets(task, DATASET_SHEETS)) === JSON.stringify(['Sales']), missingSheets(task, DATASET_SHEETS));
+  check('A6 sheets: the warning text', sheetWarnings(task, DATASET_SHEETS)[0] === 'Your instructions mention a sheet called Sales, but the workbook has Data.', sheetWarnings(task, DATASET_SHEETS));
+  check('A6 sheets: "sheet named Orders" is caught too', missingSheets(['Open the sheet named Orders and clean it.'], DATASET_SHEETS).includes('Orders'));
+  check('A6 sheets: "create a new sheet Pivot" is not a warning', missingSheets(['Create a new Pivot sheet with a pivot table.'], DATASET_SHEETS).length === 0);
+  check('A6 sheets: correct instructions → no warning', sheetWarnings(['On the Data sheet, enter formulas in E2.'], DATASET_SHEETS).length === 0);
+}
+
+console.log(`\n${passes} passed, ${failures} failed`);
+process.exit(failures ? 1 : 0);

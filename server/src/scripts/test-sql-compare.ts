@@ -85,7 +85,8 @@ async function runner() {
   check('YEAR() → "error (dialect)", logic left to the AI', st.Q2.status === 'dialect_error' && /^error \(dialect\)/.test(st.Q2.summary) && eventLine(st.Q2) === 'Q2 × dialect error', st.Q2.summary);
   check('unknown column → "error" with the message', st.Q3.status === 'error' && /amout/.test(st.Q3.error ?? ''), st.Q3.summary);
   check('a write query is refused (error), never run', st.Q4.status === 'error');
-  check('event lines: "Q1 · no answer", "Q3 × error"', eventLine(st.Q1) === 'Q1 · no answer' && eventLine(st.Q3) === 'Q3 × error');
+  // Round 14 A5: a blank question is "not answered" (not a failure).
+  check('event lines: "Q1 · not answered", "Q3 × error"', eventLine(st.Q1) === 'Q1 · not answered' && eventLine(st.Q3) === 'Q3 × error');
 
   const expected = { columns: ['region_name', 'total'], rows: [['North', '10'], ['South', 20]] };
   const stored = await checkSqlAnswers(d.sql_schema, d.sql_seed, [{ label: 'Q1', reference_query: 'x', order_matters: false, expected_output: expected }], [

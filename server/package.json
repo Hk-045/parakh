@@ -41,7 +41,8 @@
     "test:redaction": "tsx src/scripts/test-redaction.ts",
     "test:round12d": "tsx src/scripts/test-round12d.ts",
     "test:round13-db": "tsx src/scripts/test-guard.ts && tsx src/scripts/test-round13-db.ts",
-    "test:round13": "tsx src/scripts/test-round13.ts"
+    "test:round13": "tsx src/scripts/test-round13.ts",
+    "test:round14": "tsx src/scripts/test-round14.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

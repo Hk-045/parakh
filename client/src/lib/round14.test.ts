@@ -3,6 +3,7 @@
 import { asksForFormulas, STUDENT_UPLOADS, tooBigText, uploadGuidance } from './uploadText'
 import { withoutOwnNumber } from './questionText'
 import { answerKeySummary } from './answerKey'
+import { bandText, domainCells, scoreLine, NO_RESULTS } from './overviewText'
 import { outputsMatchText, typedInLine, typedInReason } from './typedIn'
 
 declare const process: { exitCode: number }
@@ -57,4 +58,15 @@ check('14.2 #2 SQL model answers → answer key ready', answerKeySummary(sqlDoc)
 check('14.2 #2 Excel expected values', answerKeySummary({ submission_type: 'excel', questions: [], value_checks: [{}, {}] }) === 'Answer key ready: 2 expected values')
 check('14.2 #2 nothing → the old line', answerKeySummary({ submission_type: 'notebook', questions: [] }) === 'No answer key yet: the AI marks from the rubric alone')
 check('14.2 #2 grader notes', answerKeySummary({ submission_type: 'code', grader_notes: 'x', questions: [{}, {}] }) === 'Answer key ready for 2 questions')
+
+// Round 14.3
+check('14.3 score line', scoreLine([3, 10, 23, 41, 26]) === '67 of 103 results are 75% or above. 3 are below 40%.', scoreLine([3, 10, 23, 41, 26]))
+check('14.3 score line, one result', scoreLine([0, 0, 0, 1, 0]) === '1 of 1 result is 75% or above. It is not below 40%.', scoreLine([0, 0, 0, 1, 0]))
+check('14.3 score line, one low', scoreLine([1, 0, 0, 0, 0]) === '0 of 1 result are 75% or above. 1 is below 40%.', scoreLine([1, 0, 0, 0, 0]))
+check('14.3 score line, none', scoreLine([0, 0, 0, 0, 0]) === null && NO_RESULTS === 'No released results yet. Marks appear here after faculty release them.')
+check('14.3 bar text', bandText(41, 103) === '41 results (40%)' && bandText(1, 4) === '1 result (25%)')
+const full = domainCells({ domain: 'DA', assignments: 5, expected: 53, submitted: 48, submission_rate: 90.6, late: 4, waiting: 7, released: 30, average: 83.2, weakest: 'Correctness' })
+check('14.3 domain cells', full.name === 'Data Analytics' && full.submitted === '48 of 53 (91%)' && full.average === '83%' && full.weakest === 'Correctness', full)
+const empty = domainCells({ domain: 'GenAI', assignments: 0, expected: 0, submitted: 0, submission_rate: null, late: 0, waiting: 0, released: 0, average: null, weakest: null })
+check('14.3 no data → "–", never 0%', Object.entries(empty).every(([k, v]) => k === 'name' || v === '–') && empty.name === 'Generative AI', empty)
 process.exitCode = failures ? 1 : 0

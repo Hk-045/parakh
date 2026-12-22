@@ -1,5 +1,6 @@
 // Round 10: admin reports (server: lib/reports.ts, definitions in lib/metrics.ts).
 import { formatIstDate } from './deadline'
+import type { DomainRowData } from './overviewText'
 
 export type Health = 'needs_attention' | 'on_track' | 'no_data'
 export interface Line {
@@ -18,6 +19,10 @@ export interface AdminOverview {
   attention: { kind: AttentionKind; /** Round 13 #19: every kind of alert in this row (one row per faculty member) */ kinds?: AttentionKind[]; id: string; title: string; reason: string; to: string }[]
   attention_more: number
   students_needing_help: { count: number; rule: string; items: { id: string; name: string; batch_id: string; batch: string; reasons: string[] }[] }
+  /** Round 14.3: one row per domain (DA, DS, FSD, GenAI); an assignment shared by two domains counts in each */
+  domains?: DomainRowData[]
+  /** Round 14.3: released results in five bands (<40, 40–<60, 60–<75, 75–<90, 90–100); "all" counts each result once */
+  score_bands?: Record<'all' | 'DA' | 'DS' | 'FSD' | 'GenAI', number[]>
 }
 
 export type AttentionKind = 'batch' | 'faculty' | 'results_overdue' | 'review_requests'

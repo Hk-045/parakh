@@ -498,5 +498,42 @@ type Ai = import('../engines/evaluate/schema.js').AiEvaluation;
   check('14.2 #4c: bucket unchanged (still "Needs a closer look", so counts stay 5 ready / 4 closer look)', queueBucket({ status: 'needs_manual_review', confidence: null, flags: [], has_ai: false, scheduled: false, injection: false } as never) === 'closer_look');
 }
 
+// ================================================================ Round 14.3: Overview domains and score bands
+{
+  const { bandOf, scoreBands, domainRows, scoreBandsByDomain, summarize } = await import('../lib/metrics.js');
+  check('14.3 bands: edges have no gap for decimals', [0, 39.99, 40, 59.99, 60, 74.99, 75, 89.99, 90, 100].map(bandOf).join(',') === '0,0,1,1,2,2,3,3,4,4', [0, 39.99, 40, 59.99, 60, 74.99, 75, 89.99, 90, 100].map(bandOf));
+  const now = new Date('2026-12-22T12:00:00Z');
+  const past = '2026-12-01T00:00:00Z';
+  const pair = (o: Record<string, unknown>) => ({
+    assignment_id: 'a1', title: 'A', created_by: null, total_marks: 10, deadline: past, cohort_id: 'da1', student_id: 's1', student_name: 'S', enrolled_at: '2026-01-01T00:00:00Z',
+    removed_at: null, deactivated_at: null, submission_id: null, sub_cohort_id: null, status: null, is_late: false, submitted_at: null, ready_at: null, total_final: null,
+    released_at: null, release_at: null, ai_changed: null, ...o,
+  }) as never;
+  const released = (student: string, cohort: string, assignment: string, marks: number, late = false) =>
+    pair({ assignment_id: assignment, student_id: student, cohort_id: cohort, sub_cohort_id: cohort, submission_id: `${assignment}-${student}`, status: 'released', total_final: marks, is_late: late, submitted_at: past, released_at: past });
+  const batches = [{ id: 'da1', domain: 'DA' }, { id: 'ds1', domain: 'DS' }];
+  const pairs = [
+    released('s1', 'da1', 'a1', 3.95), released('s2', 'da1', 'a1', 6), released('s3', 'da1', 'a1', 9.5, true),
+    // a2 is shared by DA and DS; s4 is in both batches: one result
+    released('s4', 'da1', 'a2', 8), released('s4', 'ds1', 'a2', 8),
+    pair({ assignment_id: 'a2', student_id: 's5', cohort_id: 'ds1', submission_id: 'x', sub_cohort_id: 'ds1', status: 'ai_draft_ready', submitted_at: past }),
+    pair({ assignment_id: 'a2', student_id: 's6', cohort_id: 'ds1' }),
+  ];
+  const all = scoreBandsByDomain(batches, pairs, now);
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  check('14.3 bands: "All" counts the shared result once (4 released results)', sum(all.all) === 4 && JSON.stringify(all.all) === '[1,0,1,1,1]', all.all);
+  check('14.3 bands: each domain counts its own (DA 4, DS 1)', sum(all.DA) === 4 && sum(all.DS) === 1 && sum(all.FSD) === 0, all);
+  check('14.3 bands: the five bars add up to the released results of the filter', sum(all.all) === summarize(pairs, now).released && sum(all.DS) === summarize(pairs.filter((p: any) => p.cohort_id === 'ds1'), now).released);
+  const rows = domainRows(batches, pairs, [], now);
+  const da = rows.find((r) => r.domain === 'DA')!;
+  const ds = rows.find((r) => r.domain === 'DS')!;
+  check('14.3 domains: four rows in order DA, DS, FSD, GenAI', rows.map((r) => r.domain).join(',') === 'DA,DS,FSD,GenAI');
+  check('14.3 domains: DA numbers (2 assignments, 4 of 4 submitted, 1 late, 0 waiting)', da.assignments === 2 && da.submitted === 4 && da.expected === 4 && da.late === 1 && da.waiting === 0, da);
+  check('14.3 domains: DS (shared assignment counted here too; 1 waiting; 2 of 3 submitted)', ds.assignments === 1 && ds.waiting === 1 && ds.submitted === 2 && ds.expected === 3, ds);
+  check('14.3 domains: no data → nulls, not 0% (the client shows "–")', rows[2].assignments === 0 && rows[2].average === null && rows[2].submission_rate === null && rows[2].weakest === null, rows[2]);
+  check('14.3 domains: waiting equals the Overview rule (summarize) per domain', ds.waiting === summarize(pairs.filter((p: any) => p.cohort_id === 'ds1'), now).waiting);
+  check('14.3 scoreBands empty', JSON.stringify(scoreBands([], now)) === '[0,0,0,0,0]');
+}
+
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

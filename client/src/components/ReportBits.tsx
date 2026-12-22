@@ -197,9 +197,9 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
 }
 
 /** Segmented domain filter: All / DA / DS / FSD / GenAI. */
-export function DomainFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function DomainFilter({ value, onChange, labels, label = 'Domain' }: { value: string; onChange: (v: string) => void; labels?: Record<string, string>; label?: string }) {
   return (
-    <div role="radiogroup" aria-label="Domain" className="inline-flex flex-wrap rounded-lg border bg-card p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap rounded-lg border bg-card p-0.5">
       {['All', 'DA', 'DS', 'FSD', 'GenAI'].map((d) => (
         <button
           key={d}
@@ -212,7 +212,7 @@ export function DomainFilter({ value, onChange }: { value: string; onChange: (v:
             value === d ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
           )}
         >
-          {d}
+          {labels?.[d] ?? d}
         </button>
       ))}
     </div>

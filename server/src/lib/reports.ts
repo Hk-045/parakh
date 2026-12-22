@@ -9,6 +9,8 @@ import {
   RULE_TEXT,
   batchHealth,
   batchLine,
+  domainRows,
+  scoreBandsByDomain,
   facultyHealth,
   facultyLine,
   isClosed,
@@ -404,7 +406,7 @@ export async function facultyReport(allIds: string[], demoOnly: boolean, faculty
 export async function overview(allIds: string[], demoOnly: boolean, now = new Date()) {
   // Round 13 #2: one scope for every number here: batches that are not archived (see activeBatchIds).
   const ids = await activeBatchIds(allIds);
-  const [batches, pairs, faculty, requests] = await Promise.all([batchesIn(ids), workPairs(ids), facultyIn(ids, demoOnly), requestRows(ids)]);
+  const [batches, pairs, faculty, requests, skills] = await Promise.all([batchesIn(ids), workPairs(ids), facultyIn(ids, demoOnly), requestRows(ids), skillRows(ids)]);
   const active = batches.filter((b) => !b.archived_at);
   const activeIds = new Set(active.map((b) => b.id));
   const activePairs = pairs.filter((p) => activeIds.has(p.cohort_id));
@@ -469,6 +471,9 @@ export async function overview(allIds: string[], demoOnly: boolean, now = new Da
     attention,
     attention_more: batchItems.length + facultyItems.length - attention.length,
     students_needing_help: { count: help.length, rule: RULE_TEXT.student, items: help.map(({ needs_help: _n, ...x }) => x) },
+    // Round 14.3: per domain (an assignment shared by two domains counts in each) and released results in five bands.
+    domains: domainRows(active, activePairs, skills.filter((r) => activeIds.has(r.cohort_id)), now),
+    score_bands: scoreBandsByDomain(active, activePairs, now),
   };
 }
 

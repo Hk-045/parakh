@@ -534,3 +534,76 @@ export function facultyLine(
     text: s.waiting ? `${teaches} On track: no review has waited more than ${RULES.faculty.oldestDays} days.` : `${teaches} On track: no reviews waiting.`,
   };
 }
+
+// ---- Round 14.3: Overview "How each domain is doing" and "How students are scoring" ---------------------------
+
+export const OVERVIEW_DOMAINS = ['DA', 'DS', 'FSD', 'GenAI'] as const;
+export type OverviewDomain = (typeof OVERVIEW_DOMAINS)[number];
+
+/** Score bands with no gaps for decimal marks: <40, 40 to <60, 60 to <75, 75 to <90, 90 to 100. */
+export const SCORE_BANDS = [40, 60, 75, 90] as const;
+export function bandOf(pct: number): number {
+  let i = 0;
+  while (i < SCORE_BANDS.length && pct >= SCORE_BANDS[i]) i++;
+  return i;
+}
+
+/** Released results in five bands, each (assignment, student) once (uniquePairs). */
+export function scoreBands(rows: WorkPair[], now: Date): number[] {
+  const out = [0, 0, 0, 0, 0];
+  for (const p of uniquePairs(rows, now).filter(isReleased)) out[bandOf(scorePct(p))]++;
+  return out;
+}
+
+export interface DomainRow {
+  domain: OverviewDomain;
+  assignments: number;
+  expected: number;
+  submitted: number;
+  submission_rate: number | null;
+  late: number;
+  waiting: number;
+  released: number;
+  average: number | null;
+  weakest: string | null;
+}
+
+/**
+ * One row per domain, from the same summarize() the Overview tiles and batch reports use. A domain's rows are the
+ * pairs of its batches, so an assignment given to batches of two domains counts in each.
+ */
+export function domainRows(
+  batches: { id: string; domain: string }[],
+  pairs: WorkPair[],
+  skills: (SkillRow & { cohort_id: string; key: string })[],
+  now: Date,
+): DomainRow[] {
+  const domainOf = new Map(batches.map((b) => [b.id, b.domain]));
+  return OVERVIEW_DOMAINS.map((domain) => {
+    const mine = pairs.filter((p) => domainOf.get(p.cohort_id) === domain);
+    const s = summarize(mine, now);
+    // A student reaching one result through two batches of the domain counts once (same key).
+    const seen = new Set<string>();
+    const skillList = skills.filter((r) => domainOf.get(r.cohort_id) === domain && !seen.has(r.key) && !!seen.add(r.key));
+    return {
+      domain,
+      assignments: s.assignments,
+      expected: s.expected,
+      submitted: s.submitted,
+      submission_rate: s.submission_rate,
+      late: s.submitted - s.on_time,
+      waiting: s.waiting,
+      released: s.released,
+      average: s.average,
+      weakest: weakSkills(skillList, 1)[0]?.label ?? null,
+    };
+  });
+}
+
+/** "All" counts each result once even when its assignment belongs to two domains; each domain counts its own. */
+export function scoreBandsByDomain(batches: { id: string; domain: string }[], pairs: WorkPair[], now: Date): Record<'all' | OverviewDomain, number[]> {
+  const domainOf = new Map(batches.map((b) => [b.id, b.domain]));
+  const out = { all: scoreBands(pairs, now) } as Record<'all' | OverviewDomain, number[]>;
+  for (const d of OVERVIEW_DOMAINS) out[d] = scoreBands(pairs.filter((p) => domainOf.get(p.cohort_id) === d), now);
+  return out;
+}

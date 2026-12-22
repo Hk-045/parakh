@@ -11,6 +11,7 @@ import { StatsSkeleton, StillLoading } from '@/components/LoadingSkeleton'
 import { InfoTip, LINK, Tile, Tiles } from '@/components/ReportBits'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DomainTable, ScoreBands } from './OverviewSections'
 
 const FROM_OVERVIEW: FromState = { from: { to: '/admin', label: 'Overview' } }
 
@@ -53,6 +54,8 @@ export default function AdminOverview() {
             />
           </Tiles>
           <Attention d={d!} />
+          {d!.domains && <DomainTable rows={d!.domains} />}
+          {d!.score_bands && <ScoreBands bands={d!.score_bands} />}
         </div>
       )}
     </>

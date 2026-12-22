@@ -185,11 +185,19 @@ export function markedUnder(reason: string, rubric: { name: string }[]): string[
   return out;
 }
 
+const listWords = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+/** Round 14.1: "Q2, Q3 and Q5 were not answered, so they earn no marks here" */
+export function blankCapWhy(labels: string[]): string {
+  return `${listWords(labels)} ${labels.length === 1 ? 'was' : 'were'} not answered, so ${labels.length === 1 ? 'it earns' : 'they earn'} no marks here`;
+}
+const BLANK_CAP_WHY = /^Q?[\w.]+(?:, Q?[\w.]+)*(?: and Q?[\w.]+)? (?:was|were) not answered, so (?:it earns|they earn) no marks here$/;
+
 export function capForWork(r: { name: string; description?: string; max_marks: number }, marks: number, work: PostprocessInput['work'], notes: string[], readsUnreadable?: boolean): number {
   if (!work) return marks;
   const text = `${r.name} ${r.description ?? ''}`;
   let cap = r.max_marks;
   let why = '';
+  let blankOnly = false;
   if (work.notebookNotRun && OUTPUT_DEPENDENT.test(text)) {
     cap = r.max_marks / 2;
     why = 'the notebook was not run, so no output shows these results (typed numbers get no credit)';
@@ -232,18 +240,26 @@ export function capForWork(r: { name: string; description?: string; max_marks: n
     const share = (r.max_marks * Math.max(0, real)) / setSize;
     if (share < cap) {
       cap = share;
-      const parts: string[] = [];
-      if (typedIn.length) parts.push(`${typedIn.join(' and ')} ${typedIn.length === 1 ? 'returns' : 'return'} typed-in values instead of reading the tables`);
-      if (blankQs.length) parts.push(`${blankQs.join(', ')} ${blankQs.length === 1 ? 'was' : 'were'} not answered`);
-      why = `${parts.join('; ')}, so ${typedIn.length + blankQs.length === 1 ? 'it earns' : 'they earn'} nothing here; only the other ${Math.max(0, real)} of ${setSize} queries count`;
+      if (!typedIn.length) {
+        // Round 14.1: blanks only. Rounded to the nearest half mark below (0.8 → 1), and said plainly.
+        blankOnly = true;
+        why = blankCapWhy(blankQs);
+      } else {
+        const parts: string[] = [];
+        parts.push(`${typedIn.join(' and ')} ${typedIn.length === 1 ? 'returns' : 'return'} typed-in values instead of reading the tables`);
+        if (blankQs.length) parts.push(`${blankQs.join(', ')} ${blankQs.length === 1 ? 'was' : 'were'} not answered`);
+        why = `${parts.join('; ')}, so ${typedIn.length + blankQs.length === 1 ? 'it earns' : 'they earn'} nothing here; only the other ${Math.max(0, real)} of ${setSize} queries count`;
+      }
     }
   }
   if (work.staleResults?.length && RESULT_DEPENDENT.test(text) && r.max_marks * 0.75 < cap) {
+    blankOnly = false;
     cap = r.max_marks * 0.75;
     // Round 3 P2-11: one shared execution-order warning (the "Execution order" check says which cells); criteria point at it.
     why = 'cells ran out of order, so the printed results may be stale (see the execution-order check)';
   }
-  cap = Math.floor(cap * 2) / 2; // whole or half marks
+  // Whole or half marks: down for every cap, except the blank-questions cap, which goes to the nearest half (0.8 → 1).
+  cap = blankOnly ? Math.min(r.max_marks, Math.round(cap * 2) / 2) : Math.floor(cap * 2) / 2;
   if (marks > cap) {
     notes.push(`capped by code from ${marks} to ${cap}: ${why}`);
     return cap;
@@ -567,6 +583,9 @@ export function postprocess(input: PostprocessInput): StoredResult {
   // suspicious on their own. When an answered query ran on the assignment's tables, the work is on topic.
   const blank = input.work?.blank;
   const ranOnTables = !!blank?.labels.length && Object.entries(input.questionStatus ?? {}).some(([q, st]) => !blank.labels.includes(q) && (st === 'match' || st === 'mismatch'));
+  // Round 14.1: every written query has a code result (it ran and was compared), so blanks are the only gap.
+  const answeredChecked = !!blank?.labels.length && Object.entries(input.questionStatus ?? {}).filter(([q]) => !blank.labels.includes(q)).length > 0
+    && Object.entries(input.questionStatus ?? {}).every(([q, st]) => blank.labels.includes(q) || st === 'match' || st === 'mismatch');
   const ai: AiEvaluation = ranOnTables
     ? {
         ...input.ai,
@@ -687,7 +706,10 @@ export function postprocess(input: PostprocessInput): StoredResult {
       confidence = 'low';
       unknownNameDoubts.push(r.name);
     }
-    if (capped) {
+    // Round 14.1: blanks alone never send the work to a closer look when every written query was run and checked.
+    const capNote = capped ? notes.find((n) => n.startsWith('capped by code'))?.split(': ').slice(1).join(': ') ?? '' : '';
+    const blankCapOnly = capped && BLANK_CAP_WHY.test(capNote) && answeredChecked;
+    if (capped && !blankCapOnly) {
       confidence = lower(confidence, 'medium');
       cappedNames.push(r.name);
       if (notes.some((n) => /could not be read/.test(n))) unreadableCapped.push(r.name);
@@ -718,7 +740,7 @@ export function postprocess(input: PostprocessInput): StoredResult {
       notes.push(`a saved chart image is missing or blank (${input.blankCharts}): check this skill`.slice(0, 300));
       blankChartRows.push(r.name);
     }
-    const lostBecause = marks >= r.max_marks ? '' : (capped && capWhy ? `Marks capped by code: ${capWhy}.` : headlineFor(got.lost_because ?? '', got.reason));
+    const lostBecause = marks >= r.max_marks ? '' : capped && capWhy ? (BLANK_CAP_WHY.test(capWhy) ? `${capWhy}.` : `Marks capped by code: ${capWhy}.`) : headlineFor(got.lost_because ?? '', got.reason);
     return { criterion_id: r.id, name: r.name, marks, max_marks: r.max_marks, reason, lost_because: lostBecause, evidence: kept, confidence, notes, ...(level ? { level } : {}), ...(capped ? { ai_marks: beforeCap } : {}) };
   });
   // One mistake, one deduction (audit P1-11): two criteria losing marks for the same wrong SQL question, and the

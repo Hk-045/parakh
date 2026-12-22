@@ -6,7 +6,7 @@ import { latePenalty } from '../submissions/checks.js';
 import { findTemplate } from '../assignments/templates.js';
 import { POSITIVE_ONLY_NAMES, type CohortKey, type SeedUser } from './data.js';
 import { insertTemplateAssignment, dayAt2359Ist, type InsertedAssignment } from './assignments.js';
-import { FIXTURES_DIR, fixtureFiles, loadFixtures, type AiResult, type Fixture } from './fixtures.js';
+import { FIXTURES_DIR, fixtureFiles, loadFixtures, seedChecks, type AiResult, type Fixture } from './fixtures.js';
 import { ASSIGNMENT_PLAN, CONCERNS, STORIES, rng, type AssignmentPlan, type Level } from './plan.js';
 
 /** Storage folder of the replayed files. Everything under demo/ belongs to the demo and is replaced on reset. */
@@ -262,12 +262,12 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
         id: subId, assignment_id: a.id, student_id: studentId, cohort_id: ctx.cohortIds[cohort], type: sub.type,
         github_url: sub.github_url, deployed_url: sub.deployed_url, commit_sha: sub.commit_sha, file_paths: sub.file_paths ?? [],
         text_answer: sub.text_answer, sql_answers: sub.sql_answers, insights_text: sub.insights_text, sample_outputs: sub.sample_outputs,
-        submitted_at: submittedAt.toISOString(), is_late: late.isLate, status, receipt_code: receipt, checks: sub.checks,
+        submitted_at: submittedAt.toISOString(), is_late: late.isLate, status, receipt_code: receipt, checks: seedChecks(sub.checks),
         late_penalty_pct: late.pct, manual_review_reason: sub.manual_review_reason,
       });
       if (f.bundle) {
         const b = fill(f.bundle, ids);
-        bundles.push({ submission_id: subId, type: b.type, bundle: b.bundle, size_bytes: b.size_bytes, ms: b.ms, checks: b.checks, created_at: at(f.events.find((e) => e.stage === 'ingest_done')?.offset_ms ?? 2000) });
+        bundles.push({ submission_id: subId, type: b.type, bundle: b.bundle, size_bytes: b.size_bytes, ms: b.ms, checks: seedChecks(b.checks), created_at: at(f.events.find((e) => e.stage === 'ingest_done')?.offset_ms ?? 2000) });
       }
       for (const e of f.events) {
         const message =

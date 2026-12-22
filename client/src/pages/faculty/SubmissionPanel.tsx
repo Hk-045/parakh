@@ -148,6 +148,7 @@ export const FLAG_LABEL: Record<string, string> = {
   suspicious: 'Check originality',
   missing_criterion: 'Skill not marked',
   ai_fallback: 'Fallback model used',
+  same_file: 'Same file as another student',
   other: 'Note',
 }
 
@@ -200,6 +201,9 @@ export function needsReviewReason(x: {
   const f = has('different_dataset') ?? has('ai_code_disagree') ?? has('hardcoded_output') ?? has('ungrounded_claim') ?? x.flags.find((k) => k.type !== 'partial_match')
   if (f) {
     switch (f.type) {
+      // Round 14.1: the whole same-file message, once (the flag list below then does not repeat it).
+      case 'same_file':
+        return f.detail.replace(/[.\s]+$/, '')
       case 'ungrounded_claim':
         return `A quote the AI cites wasn't found in the work${f.detail.match(/: "([^"]+)"/) ? ` (${f.detail.match(/: "([^"]+)"/)![1]})` : ''}`
       default:

@@ -605,7 +605,31 @@ export interface DsCell {
 
 const TRANSFORMER = /\b(StandardScaler|MinMaxScaler|RobustScaler|MaxAbsScaler|Normalizer|OneHotEncoder|OrdinalEncoder|LabelEncoder|TargetEncoder|SimpleImputer|KNNImputer|IterativeImputer|PCA|TruncatedSVD|TfidfVectorizer|CountVectorizer|SelectKBest|PolynomialFeatures|KBinsDiscretizer|SMOTE)\s*\(/;
 /** Round 14 A2: resampling (oversampling or undersampling). Before the split, copies of test rows reach training. */
-const RESAMPLE_CALL = /\.fit_resample\s*\(|(?:^|[^.\w])resample\s*\([^)]*\breplace\s*=\s*True|\.sample\s*\([^)]*\breplace\s*=\s*True/;
+const RESAMPLE_START = /(?:^|[^.\w])resample\s*\(|\.sample\s*\(/g;
+/** Round 14.1: the arguments of the call whose "(" is at `open`, with nested brackets kept (".sample((y == 0).sum(), replace=True)"). */
+function callArgs(text: string, open: number): string {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '(' || ch === '[' || ch === '{') depth++;
+    else if (ch === ')' || ch === ']' || ch === '}') {
+      depth--;
+      if (depth === 0) return text.slice(open + 1, i);
+    }
+  }
+  return text.slice(open + 1);
+}
+/** fit_resample, or resample(...) / .sample(...) with replace=True anywhere in its (balanced) arguments. */
+export function isResampleCall(text: string): boolean {
+  if (/\.fit_resample\s*\(/.test(text)) return true;
+  for (const m of text.matchAll(RESAMPLE_START)) {
+    const open = (m.index ?? 0) + m[0].length - 1;
+    if (/\breplace\s*=\s*True\b/.test(callArgs(text, open))) return true;
+  }
+  return false;
+}
+/** Bracket depth change of a line (strings are rare enough here to ignore). */
+const depthOf = (t: string) => (t.match(/[([{]/g)?.length ?? 0) - (t.match(/[)\]}]/g)?.length ?? 0);
 export const LEAKAGE_NOTHING_FOUND = 'No leakage pattern found by this check (it looks at scaler/model fitting and resampling only)';
 const MODEL = /\b(LogisticRegression|LinearRegression|Ridge|Lasso|ElasticNet|RandomForest\w*|GradientBoosting\w*|DecisionTree\w*|XGB\w*|LGBM\w*|CatBoost\w*|SVC|SVR|KNeighbors\w*|GaussianNB|MLP\w*|AdaBoost\w*|ExtraTrees\w*)\s*\(/;
 const FIT = /\b([A-Za-z_]\w*)\.(fit_transform|fit_resample|fit)\(\s*([^,)]*)/;
@@ -704,16 +728,32 @@ export function dsChecks(cells: DsCell[], notebook: { not_run: number[]; errors:
     const lhs = (t: string) => (t.match(/^\s*([A-Za-z_][\w\s,()[\]]*?)\s*=(?!=)/)?.[1] ?? '').split(/[\s,()[\]]+/).filter(Boolean);
     const words = (t: string) => new Set(t.match(/\b[A-Za-z_]\w*\b/g) ?? []);
     const resampled = new Set<number>();
+    // Round 14.1: a call that spans lines is read whole (same cell, until its brackets close).
+    const full = (s: (typeof stmts)[number]) => {
+      let text = s.text;
+      let depth = depthOf(text);
+      for (let i = stmts.indexOf(s) + 1; depth > 0 && i < stmts.length && stmts[i].c === s.c && i - stmts.indexOf(s) <= 12; i++) {
+        text += ` ${stmts[i].text.trim()}`;
+        depth += depthOf(stmts[i].text);
+      }
+      return text;
+    };
+    // "a = ...; b = ..." is two statements.
+    const parts = (t: string) => t.split(';').filter((x) => x.trim());
+    const splitText = full(split);
     for (const s of stmts) {
       if (s.pos >= split.pos) break;
-      if (!RESAMPLE_CALL.test(s.text)) continue;
-      const tainted = new Set(lhs(s.text));
+      const text = full(s);
+      if (!isResampleCall(text)) continue;
+      const tainted = new Set(parts(text).flatMap((x) => (isResampleCall(x) ? lhs(x) : [])));
       for (const t of stmts) {
         if (t.pos <= s.pos || t.pos >= split.pos) continue;
-        const rhs = t.text.replace(/^[^=]*=(?!=)/, '');
-        if ([...words(rhs)].some((w) => tainted.has(w))) for (const n of lhs(t.text)) tainted.add(n);
+        for (const part of parts(full(t))) {
+          const rhs = part.replace(/^[^=]*=(?!=)/, '');
+          if ([...words(rhs)].some((w) => tainted.has(w))) for (const n of lhs(part)) tainted.add(n);
+        }
       }
-      const flows = !tainted.size || [...words(split.text.replace(/^[^=]*=(?!=)/, ''))].some((w) => tainted.has(w));
+      const flows = !tainted.size || [...words(splitText.replace(/^[^=]*=(?!=)/, ''))].some((w) => tainted.has(w));
       if (flows) {
         resampled.add(s.pos);
         leaks.push({ s, call: s.text.trim().slice(0, 80), why: `resamples the data before train_test_split (${whereText(split.c, split.line)}), so copies of test rows end up in training` });

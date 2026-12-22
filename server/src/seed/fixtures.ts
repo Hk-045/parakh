@@ -95,3 +95,14 @@ export function fixtureFiles(f: Fixture): string[] {
   for (const p of (f.bundle?.bundle?.page_images ?? []) as { path: string }[]) out.push(p.path.replace(`{{FILES}}/${f.key}/`, ''));
   return out;
 }
+
+/**
+ * Round 14.1: seed submissions are never compared for "Same file" (many seed students reuse one recorded notebook or
+ * repo on purpose). Their evidence bundles are written without the work hash, so neither a Reset nor a re-recorded
+ * fixture can put the flag on the demo queue. Marked by the seed path itself, not by names.
+ */
+export function seedChecks<T>(checks: T): T {
+  if (!checks || typeof checks !== 'object' || !('hash' in (checks as object))) return checks;
+  const { hash: _hash, ...rest } = checks as Record<string, unknown>;
+  return rest as T;
+}

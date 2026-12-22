@@ -11,7 +11,21 @@ export function studentRubricText(text: string): string;
 export function studentRubricText(text: string | null | undefined): string | null | undefined;
 export function studentRubricText(text: string | null | undefined): string | null | undefined {
   if (!text) return text;
-  return text.replace(INTERNAL_PREFIX, (_m, lead: string, first: string) => `${lead}${first.toUpperCase()}`);
+  return blankCapText(text.replace(INTERNAL_PREFIX, (_m, lead: string, first: string) => `${lead}${first.toUpperCase()}`));
+}
+
+/**
+ * Round 14.1: the blank-SQL cap in plain words for students, also for results stored before it:
+ * "Marks capped by code: Q2, Q3, Q5 were not answered, so they earn nothing here; only the other 2 of 5 queries count."
+ * → "Q2, Q3 and Q5 were not answered, so they earn no marks here." Typed-in caps keep their wording. Marks unchanged.
+ */
+const BLANK_CAP_OLD = /(?:Marks capped by code:\s*)?((?:Q[\w.]+)(?:,\s*Q[\w.]+)*(?:\s+and\s+Q[\w.]+)?) (was|were) not answered, so (?:it earns|they earn) (?:nothing|no marks) here(?:; only the other \d+ of \d+ queries count)?/g;
+export function blankCapText(text: string): string {
+  return text.replace(BLANK_CAP_OLD, (_m, list: string, verb: string) => {
+    const xs = list.split(/,\s*|\s+and\s+/).filter(Boolean);
+    const words = xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+    return `${words} ${verb} not answered, so ${xs.length === 1 ? 'it earns' : 'they earn'} no marks here`;
+  });
 }
 
 /**

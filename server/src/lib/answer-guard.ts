@@ -351,6 +351,12 @@ function guardSentence(sentence: string, s: AnswerSecrets, sql: boolean): string
   const base = trimmed;
   const isLeak = (t: string) => leaks(t, s) || (!!s.derived?.length && derivedIn(t, s.derived));
   if (!isLeak(base)) return base;
+  // Round 14.1: only the number goes when the sentence still says something without it
+  // ("… in Calc!I4 is typed in as 54389.67 instead of a formula." → "… is typed in instead of a formula.").
+  // (Praise of a correct value keeps its own clean line: "Your submitted … figure matches the required calculation.")
+  const praise = POSITIVE.test(base) && !NEGATIVE.test(base);
+  const cut = praise ? base : withoutNamedNumbers(base, s);
+  if (cut !== base && !isLeak(cut) && keepsMeaning(cut)) return cut;
   const prefix = base.match(LEVEL)?.[1] ?? '';
   const body = base.slice(prefix.length);
   const parts = body.split(/;\s+/);
@@ -367,6 +373,27 @@ function guardSentence(sentence: string, s: AnswerSecrets, sql: boolean): string
     return `${prefix}${fixed.join('; ')}${end}`;
   }
   return cleanSentence(base, sql, s);
+}
+
+/** " as 54389.67", " of 11,806,400", " = 4970", ": 0.963": a protected or derived number after a joining word, cut out. */
+const NAMED_NUMBER = /\s+(?:as|at|of|=|:)\s*((?:₹|\$|Rs\.?|INR)?\s?-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?:₹|\$|Rs\.?|INR)?\s?-?\d+(?:\.\d+)?)(?![\w]|\.\d)/gi;
+function withoutNamedNumbers(sentence: string, s: AnswerSecrets): string {
+  let blocked = false;
+  const out = sentence.replace(NAMED_NUMBER, (m, num: string, at: number) => {
+    const n = toNumber(num.replace(/^(?:₹|\$|Rs\.?|INR)\s?/, ''));
+    if (!(s.numbers.some((x) => Math.abs(x - n) < 0.005) || isDerived(num, s.derived ?? []))) return m;
+    // "expected revenue of X", "the correct total is X": the number IS the point; leave it to the clean line.
+    if (/\b(?:expected|should|correct|right|actual|true|required)\b(?:\s+\S+){0,4}\s*$/i.test(sentence.slice(0, at))) blocked = true;
+    return '';
+  });
+  return blocked ? sentence : out;
+}
+/** A sentence left with a dangling word ("… is typed in as.", "Revenue of.") or almost nothing has lost its meaning. */
+function keepsMeaning(t: string): boolean {
+  const body = t.replace(LEVEL, '').trim();
+  if (body.split(/\s+/).length < 4) return false;
+  if (/\b(?:of|as|at|the|a|an|than|to|is|be|was|were|by|instead|got|returns?|shows?|equals?)\s*[.!?,;:]?$/i.test(body)) return false;
+  return !/\b(?:as|of|at|than|to|by)\s*[,;:.]/i.test(body);
 }
 
 function derivedIn(t: string, derived: number[]): boolean {

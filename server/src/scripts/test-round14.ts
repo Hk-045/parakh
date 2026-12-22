@@ -3,7 +3,9 @@
 // hidden before the deadline; A4 work fingerprint; A5 blank SQL questions; A6 sheet names in Excel instructions.
 // Run: npm run test:round14 -w server
 const { evaluationKey, EVAL_REUSE_VERSION } = await import('../engines/evaluate/index.js');
-const { postprocess } = await import('../engines/evaluate/postprocess.js');
+const { postprocess, blankCapWhy } = await import('../engines/evaluate/postprocess.js');
+const { blankCapText } = await import('../lib/studentText.js');
+const { loadFixtures, seedChecks } = await import('../seed/fixtures.js');
 const { workHash } = await import('../ingest/hash.js');
 const { checkRepo, checkNotebook, dsChecks, insideTry, missingRunFiles, LEAKAGE_NOTHING_FOUND, webTask } = await import('../engines/static/checks.js');
 const { runStaticChecks } = await import('../engines/static/index.js');
@@ -356,6 +358,82 @@ type Ai = import('../engines/evaluate/schema.js').AiEvaluation;
   check('B9 server: two PDFs → "Upload one PDF only. Remove the extra file."', two.checks.some((c) => c.level === 'error' && c.text === 'Upload one PDF only. Remove the extra file.'), two.checks);
   const big = await runQuickChecks({ submission_type: 'code' } as never, { files: [f('project.zip', 500 * MB)] } as never);
   check('B9 server: a big ZIP gets the ZIP advice, not the notebook advice', big.checks.some((c) => c.level === 'error' && c.text.includes('Remove node_modules')) && !big.checks.some((c) => /notebook/i.test(c.text)), big.checks);
+}
+
+// ================================================================ Round 14.1
+// ---------------------------------------------------------------- 1: the live oversampling cell
+{
+  const cells = (srcs: string[]) => srcs.map((s, i) => ({ cell: i + 1, type: 'code' as const, lines: s.split('\n'), execution_count: i + 1, has_outputs: true }));
+  const leak = (srcs: string[]) => dsChecks(cells(srcs), { not_run: [], errors: [], metrics: [] }).checks.find((c) => c.id === 'leakage')!;
+  const live = leak([
+    'import pandas as pd\nfrom sklearn.model_selection import train_test_split',
+    [
+      'churned = X[y == 1].sample((y == 0).sum(), replace=True, random_state=42)',
+      'Xb = pd.concat([X[y == 0], churned]); yb = pd.Series([0] * (y == 0).sum() + [1] * len(churned))',
+      'X_train, X_test, y_train, y_test = train_test_split(Xb, yb.values, test_size=0.2, random_state=42)',
+    ].join('\n'),
+  ]);
+  check('14.1 #1: the live cell (nested brackets in .sample, followed through concat) → leakage found', live.status !== 'pass' && /resampl/i.test(live.detail), live);
+  const multi = leak([
+    'import pandas as pd\nfrom sklearn.model_selection import train_test_split',
+    'churned = X[y == 1].sample(\n    (y == 0).sum(),\n    replace=True,\n    random_state=42,\n)\nXb = pd.concat([X[y == 0], churned])\nyb = pd.Series([0] * (y == 0).sum() + [1] * len(churned))',
+    'X_train, X_test, y_train, y_test = train_test_split(\n    Xb, yb.values, test_size=0.2\n)',
+  ]);
+  check('14.1 #1: the same call over several lines → leakage found', multi.status !== 'pass', multi);
+  const after = leak([
+    'import pandas as pd\nfrom sklearn.model_selection import train_test_split',
+    'X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)',
+    'churned = X_train[y_train == 1].sample((y_train == 0).sum(), replace=True, random_state=42)\nXb = pd.concat([X_train[y_train == 0], churned])',
+  ]);
+  check('14.1 #1: resampling only the training part after the split → no flag', after.status === 'pass', after);
+  const noReplace = leak([
+    'from sklearn.model_selection import train_test_split',
+    'small = df.sample(frac=0.5, random_state=1)',
+    'X_train, X_test, y_train, y_test = train_test_split(small.drop(columns="y"), small.y)',
+  ]);
+  check('14.1 #1: a plain .sample without replace=True is not resampling', noReplace.status === 'pass', noReplace);
+}
+
+// ---------------------------------------------------------------- 2: blank SQL cap rounding, confidence, words
+{
+  const rubric = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: `Skill ${id}`, description: 'SQL skill.', max_marks: 2, levels: [] }));
+  const ai: Ai = {
+    relevance: 'relevant', relevance_note: '', requirements: [],
+    criteria: rubric.map((r) => ({ criterion_id: r.id, marks: 2, max_marks: 2, reason: 'Right on the answered questions.', lost_because: '', evidence: [{ question: 'Q1' }], confidence: 'high' as const })),
+    total: 10, strengths: [], improvements: [], confidence: 'high', flags: [],
+  };
+  const base = { ai, rubric, index: { files: {}, questions: ['Q1', 'Q2', 'Q3', 'Q4', 'Q5'], sheets: {}, pages: 0, samples: 0 }, latePenaltyPct: 0, engineRan: true, fallbackUsed: false, cutRatio: 0 };
+  const out = postprocess({ ...base, questionStatus: { Q1: 'match', Q2: 'empty', Q3: 'empty', Q4: 'match', Q5: 'empty' }, work: { blank: { labels: ['Q2', 'Q3', 'Q5'], total: 5 } } } as never);
+  check('14.1 #2: 2 of 5 answered on a 2-mark skill → cap 0.8 rounds to 1 (not 0.5)', out.criteria.every((c) => c.marks === 1), out.criteria.map((c) => c.marks));
+  check('14.1 #2: blanks alone keep high confidence when the written queries ran and were checked', out.confidence === 'high', [out.confidence, out.confidence_reasons]);
+  check('14.1 #2: the words', out.criteria[0].lost_because === 'Q2, Q3 and Q5 were not answered, so they earn no marks here.', out.criteria[0].lost_because);
+  const errored = postprocess({ ...base, questionStatus: { Q1: 'match', Q2: 'empty', Q3: 'empty', Q4: 'error', Q5: 'empty' }, work: { blank: { labels: ['Q2', 'Q3', 'Q5'], total: 5 } } } as never);
+  check('14.1 #2: a written query that errored still lowers confidence (not only blanks)', errored.confidence !== 'high', errored.confidence);
+  const typed = postprocess({ ...base, questionStatus: { Q1: 'match', Q2: 'match', Q3: 'match', Q4: 'match', Q5: 'match' }, work: { hardcoded: { labels: ['Q2', 'Q3', 'Q5'], total: 5 } } } as never);
+  check('14.1 #2 unchanged: the typed-in cap still rounds down (0.8 → 0.5)', typed.criteria.every((c) => c.marks === 0.5), typed.criteria.map((c) => c.marks));
+  check('14.1 #2: blankCapWhy wording', blankCapWhy(['Q3']) === 'Q3 was not answered, so it earns no marks here');
+  check('14.1 #2: stored old wording reads the new way for students', blankCapText('Marks capped by code: Q2, Q3, Q5 were not answered, so they earn nothing here; only the other 2 of 5 queries count.') === 'Q2, Q3 and Q5 were not answered, so they earn no marks here.', blankCapText('Marks capped by code: Q2, Q3, Q5 were not answered, so they earn nothing here; only the other 2 of 5 queries count.'));
+  check('14.1 #2: typed-in cap wording is left alone', blankCapText('Marks capped by code: Q5 returns typed-in values instead of reading the tables, so it earns nothing here.').startsWith('Marks capped by code: Q5 returns'));
+}
+
+// ---------------------------------------------------------------- 4: only the number goes
+{
+  const sec = answerSecrets({ excel: { checks: [{ kind: 'value', label: 'Average order value', expected: '54389.67', found: { value: '54389.67' } }] } }, null, {});
+  const faculty = 'Average order value in Calc!I4 is typed in as 54389.67 instead of a formula.';
+  check('14.1 #4: the number is cut, the meaning stays', hideAnswers(faculty, sec) === 'Average order value in Calc!I4 is typed in instead of a formula.', hideAnswers(faculty, sec));
+  const point = 'The expected average order value of 54389.67 was not reached.';
+  check('14.1 #4: a sentence whose point is the expected value still gets the clean line', !hideAnswers(point, sec).includes('54389') && hideAnswers(point, sec) !== 'The expected average order value was not reached.', hideAnswers(point, sec));
+}
+
+// ---------------------------------------------------------------- 5: seed data never gets "Same file"
+{
+  const fixtures = await loadFixtures();
+  const withHash = [...fixtures.values()].filter((f: any) => f.bundle?.checks?.hash || f.submission?.checks?.hash).length;
+  const withFlag = [...fixtures.values()].filter((f: any) => JSON.stringify(f).includes('same_file') || JSON.stringify(f).includes('Same file as')).length;
+  check(`14.1 #5: no recorded fixture (${fixtures.size}) carries a work hash, so Reset cannot match seed students`, withHash === 0, withHash);
+  check('14.1 #5: no recorded fixture carries a "Same file" flag (queue buckets come from the stored flags)', withFlag === 0, withFlag);
+  const stripped = seedChecks({ hash: { work: 'abc' }, sql: { matched: 1 } } as any);
+  check('14.1 #5: the seed writes checks without the hash even if a fixture is re-recorded', !('hash' in stripped) && stripped.sql.matched === 1, stripped);
 }
 
 console.log(`\n${passes} passed, ${failures} failed`);

@@ -61,16 +61,67 @@ function fill<T>(value: T, ids: { submission: string; assignment: InsertedAssign
 }
 
 // Faculty notes on the ~15% of criteria they changed while reviewing (direction decides the note).
+// Round 14.2 #4b: each note names the place the AI cited (Q3, Sales!E2, app.py line 12, page 2) and no note repeats
+// within one result. The random draw that picked a note still happens (same seeded sequence for everything else);
+// it only chooses where to start in the list.
 const NOTES_UP = [
-  'Gave {amount} back: the core of this is right and the slip is small.',
-  'Raised a little: this meets most of the "Full" level description.',
-  'A bit more generous here: the rest of the work shows the student understands this.',
+  'Gave {amount} back: the slip in {where} is small and the method around it is right.',
+  'Raised {amount}: {where} gets the main idea right, so this meets most of the level.',
+  '{Amount} back: the rest of the work shows {where} was a slip, not a gap in understanding.',
 ];
 const NOTES_DOWN = [
-  'Lowered a little: the gap the AI points out matters more than its marks suggest.',
-  'Stricter than the AI here: the missing part is a core requirement of this criterion.',
-  'Took off a bit more: the issue noted above affects the whole criterion, not just one part.',
+  'Lowered {amount}: the problem in {where} changes the result, so it weighs more than the AI gave it.',
+  'Took off {amount} more: {where} is the core of this skill and it is not fully right.',
+  '{Amount} less: {where} misses a step this skill asks for.',
 ];
+
+/** The place a criterion's first evidence points at, in words ("Q3", "Sales!E2", "app.py line 12", "page 2"). */
+function evidencePlace(evidence: unknown[] | undefined): string {
+  const e = (evidence ?? [])[0] as Record<string, unknown> | undefined;
+  if (!e) return 'the part the AI noted';
+  if (e.question) return String(e.question);
+  if (e.sheet) return `${e.sheet}${e.cell ? `!${e.cell}` : ''}`;
+  if (e.cell !== undefined && e.cell !== null && !e.file) return `cell ${e.cell}`;
+  if (e.file) return `${e.file}${e.line_start ? ` line ${e.line_start}` : ''}`;
+  if (e.page) return `page ${e.page}`;
+  if (e.sample) return `sample ${e.sample}`;
+  return 'the part the AI noted';
+}
+
+/** A specific note, never one already used in this result (`used` holds the templates taken). */
+export function facultyNote(up: boolean, step: number, evidence: unknown[] | undefined, picked: string, used: Set<string>): string {
+  const list = up ? NOTES_UP : NOTES_DOWN;
+  const start = Math.max(0, list.indexOf(picked));
+  let template = list[start];
+  for (let i = 0; i < list.length; i++) {
+    const t = list[(start + i) % list.length];
+    if (!used.has(t)) {
+      template = t;
+      break;
+    }
+  }
+  used.add(template);
+  const amount = step === 0.5 ? 'half a mark' : 'a mark';
+  return template.replace('{where}', evidencePlace(evidence)).replace('{amount}', amount).replace('{Amount}', amount.charAt(0).toUpperCase() + amount.slice(1));
+}
+
+/**
+ * Round 14.2 #4a: a light review keeps the AI's marks except one skill, moved by half a mark in the direction the
+ * full review chose, with its own note. Runs after the seeded draw, so no random number is used or skipped.
+ */
+export function lightenReview<C extends { marks: number; ai_marks: number; max_marks: number; edited: boolean; faculty_note: string; evidence: unknown[] }>(
+  review: { criteria: C[]; edits: number; total: number },
+): { criteria: C[]; edits: number; total: number } {
+  const first = review.criteria.findIndex((c) => c.edited);
+  if (first === -1) return review;
+  const criteria = review.criteria.map((c, i) => {
+    if (i !== first) return c.edited ? { ...c, marks: c.ai_marks, edited: false, faculty_note: '' } : c;
+    const up = c.marks > c.ai_marks;
+    const marks = Math.min(c.max_marks, Math.max(0, c.ai_marks + (up ? 0.5 : -0.5)));
+    return { ...c, marks, edited: marks !== c.ai_marks, faculty_note: marks !== c.ai_marks ? facultyNote(up, 0.5, c.evidence, '', new Set()) : '' };
+  });
+  return { criteria, edits: criteria.filter((c) => c.edited).length, total: round2(criteria.reduce((t, c) => t + c.marks, 0)) };
+}
 
 interface Ctx {
   now: Date;
@@ -263,15 +314,20 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
         github_url: sub.github_url, deployed_url: sub.deployed_url, commit_sha: sub.commit_sha, file_paths: sub.file_paths ?? [],
         text_answer: sub.text_answer, sql_answers: sub.sql_answers, insights_text: sub.insights_text, sample_outputs: sub.sample_outputs,
         submitted_at: submittedAt.toISOString(), is_late: late.isLate, status, receipt_code: receipt, checks: seedChecks(sub.checks),
-        late_penalty_pct: late.pct, manual_review_reason: sub.manual_review_reason,
+        late_penalty_pct: late.pct, manual_review_reason: story?.manualReason?.[plan.key] ?? sub.manual_review_reason,
       });
       if (f.bundle) {
         const b = fill(f.bundle, ids);
         bundles.push({ submission_id: subId, type: b.type, bundle: b.bundle, size_bytes: b.size_bytes, ms: b.ms, checks: seedChecks(b.checks), created_at: at(f.events.find((e) => e.stage === 'ingest_done')?.offset_ms ?? 2000) });
       }
+      // Round 14.2 #4c: a story's own manual-review reason replaces the recorded one in the pipeline too.
+      const ownReason = story?.manualReason?.[plan.key];
       for (const e of f.events) {
-        const message =
+        const recorded =
           e.stage === 'submitted' && late.isLate ? `Submitted ${late.daysLate} ${late.daysLate === 1 ? 'day' : 'days'} late (−${late.pct}% at release)` : e.message;
+        const message = ownReason && sub.manual_review_reason
+          ? recorded.replace(sub.manual_review_reason, ownReason).replace(/Notebook opens fine: /, '')
+          : recorded;
         events.push({ submission_id: subId, stage: e.stage, message, level: e.stage === 'submitted' && late.isLate ? 'warning' : e.level, created_at: at(e.offset_ms) });
       }
 
@@ -293,6 +349,7 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
           const reviewedBy = faculty;
           const edit = () => {
             let edits = 0;
+            const usedNotes = new Set<string>();
             const criteria = r.criteria.map((c) => {
               let marks = c.marks;
               let note = '';
@@ -304,7 +361,7 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
                 if (next >= 0 && next <= c.max_marks) {
                   marks = next;
                   // The note names the amount actually changed (audit P1-18: never "half a mark" on a 3 → 4 change).
-                  note = pick(up ? NOTES_UP : NOTES_DOWN, rand).replace('{amount}', step === 0.5 ? 'half a mark' : 'a mark');
+                  note = facultyNote(up, step, c.evidence, pick(up ? NOTES_UP : NOTES_DOWN, rand), usedNotes);
                   edits++;
                 }
               }
@@ -314,6 +371,7 @@ export async function seedDemoStory(db: PoolClient, ctx: Ctx): Promise<StorySumm
           };
           let review = edit();
           for (let tries = 0; seq && tries < 40 && (review.edits === 0 || review.total === r.total || seenTotals.has(`${answer}|${review.total}`)); tries++) review = edit();
+          if (story?.lightReview?.includes(plan.key)) review = lightenReview(review);
           const { criteria, edits } = review;
           seenTotals.add(`${answer}|${review.total}`);
           if (reviewedOnly) {

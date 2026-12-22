@@ -250,7 +250,7 @@ export async function cohortProgress(cohortId: string, now = new Date()) {
     criterionRows([cohortId], null),
     // Students enrolled but with no published assignment yet still show up (empty row).
     pool.query<{ id: string; name: string }>(
-      `select p.id, p.name from public.cohort_students cs join public.profiles p on p.id = cs.student_id where cs.cohort_id = $1 and cs.removed_at is null order by p.name`,
+      `select p.id, p.name from public.cohort_students cs join public.profiles p on p.id = cs.student_id where cs.cohort_id = $1 and cs.removed_at is null and p.deactivated_at is null order by p.name`, // Round 14.2 #5: active students only, the admin batch report's rule
       [cohortId],
     ),
   ]);

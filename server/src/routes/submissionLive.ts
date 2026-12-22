@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { typedInMatches } from '../lib/typedIn.js';
 import { answerSecrets, hideAnswers } from '../lib/answer-guard.js';
 import { z } from 'zod';
 import { pool } from '../lib/db.js';
@@ -157,7 +158,8 @@ submissionLiveRouter.get('/faculty/submissions/:id', requireAuth, requireRole('f
         url: (await signedUrl(SUBMISSION_BUCKET, p.path).catch(() => null))?.url ?? null,
       })),
     ),
-    sql_check: checks?.sql ?? null,
+    // Round 14.2 #1: matching outputs whose answers the AI found typed in (no credit), named for the summary and tabs.
+    sql_check: checks?.sql ? { ...checks.sql, typed_in: typedInMatches((r.evaluation?.final_result ?? r.evaluation?.ai_result)?.criteria, checks.sql.results) } : null,
     // Round 12D #6: each check's name agrees with its result ("No .env file committed", not ".env committed ✓").
     excel_check: checks?.excel ? { ...checks.excel, checks: (checks.excel.checks ?? []).map(presentCheck) } : null,
     // Round 13 #9a: only the checks that apply to this task (no modelling checks on a non-modelling notebook).

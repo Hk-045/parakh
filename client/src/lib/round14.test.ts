@@ -2,6 +2,8 @@
 // Round 14 B7/B8/B9 (client): upload guidance per type, question number shown once, file-size advice.
 import { asksForFormulas, STUDENT_UPLOADS, tooBigText, uploadGuidance } from './uploadText'
 import { withoutOwnNumber } from './questionText'
+import { answerKeySummary } from './answerKey'
+import { outputsMatchText, typedInLine, typedInReason } from './typedIn'
 
 declare const process: { exitCode: number }
 let failures = 0
@@ -45,4 +47,14 @@ const MB = 1024 * 1024
 check('B9 client ZIP', tooBigText('p.zip', 32 * MB, 10 * MB) === 'This ZIP is 32 MB. The limit is 10 MB. Remove node_modules, build files or datasets and upload again.', tooBigText('p.zip', 32 * MB, 10 * MB))
 check('B9 client notebook', tooBigText('n.ipynb', 12 * MB, 10 * MB).endsWith('Clear very large outputs, but keep the ones your answers need.'))
 check('B9 client PDF', tooBigText('d.pdf', 30 * MB, 20 * MB).endsWith('Export a smaller PDF or smaller screenshots.'))
+
+// Round 14.2
+check('14.2 #1 outputs wording', outputsMatchText(5, 5) === '5 of 5 outputs match the expected result')
+check('14.2 #1 typed-in line', typedInLine(['Q2', 'Q5']) === 'Q2 and Q5 match, but the answers look typed in, so they earned no credit.')
+check('14.2 #1 queue reason', typedInReason('Outputs match, but Q2 and Q5 look typed in, so they earned no credit. Check before releasing.') === 'Outputs match, but Q2 and Q5 look typed in')
+const sqlDoc = { submission_type: 'sql', grader_notes: '', questions: [1, 2, 3, 4, 5].map(() => ({ reference_query: 'SELECT 1' })) }
+check('14.2 #2 SQL model answers → answer key ready', answerKeySummary(sqlDoc) === 'Answer key ready for 5 questions', answerKeySummary(sqlDoc))
+check('14.2 #2 Excel expected values', answerKeySummary({ submission_type: 'excel', questions: [], value_checks: [{}, {}] }) === 'Answer key ready: 2 expected values')
+check('14.2 #2 nothing → the old line', answerKeySummary({ submission_type: 'notebook', questions: [] }) === 'No answer key yet: the AI marks from the rubric alone')
+check('14.2 #2 grader notes', answerKeySummary({ submission_type: 'code', grader_notes: 'x', questions: [{}, {}] }) === 'Answer key ready for 2 questions')
 process.exitCode = failures ? 1 : 0

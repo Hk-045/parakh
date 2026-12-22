@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { answerKeySummary } from '@/lib/answerKey'
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight, Loader2, Lock, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { DOMAINS, type Domain } from '@/lib/types'
 import { TYPE_LABEL, hasOuterOrderBy, type DraftDoc, type Question, type ValueCheck, type QuestionCheckState } from '@/lib/assignments'
@@ -29,15 +30,12 @@ const WARNING_LINE = /\b(warning|inconsisten|mismatch|but only|does not match|do
  * Round 12B #14: the grader notes as "Answer key & marking guide", folded by default with a one-line summary. Any
  * warning line in them stays visible while folded. The content and how it is made are unchanged.
  */
-function AnswerKey({ notes, questions, readOnly, onChange }: { notes: string; questions: number; readOnly?: boolean; onChange: (v: string) => void }) {
+function AnswerKey({ notes, summary, readOnly, onChange }: { notes: string; summary: string; readOnly?: boolean; onChange: (v: string) => void }) {
   const [open, setOpen] = useState(false)
   const warnings = notes
     .split(/\n+/)
     .map((l) => l.replace(/^[\s*•-]+/, '').trim())
     .filter((l) => l && WARNING_LINE.test(l))
-  const summary = notes.trim()
-    ? `Answer key ready for ${questions} ${questions === 1 ? 'question' : 'questions'}`
-    : 'No answer key yet: the AI marks from the rubric alone'
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-dashed bg-muted/40 p-3" data-testid="answer-key">
       <button type="button" aria-expanded={open} aria-controls="d-grader-body" onClick={() => setOpen(!open)} className="flex items-start gap-1.5 text-left">
@@ -176,7 +174,7 @@ export default function DraftCard({ doc, onChange, readOnly, saveLabel, footer, 
             <Label htmlFor="d-notes">{NOTES_LABEL[doc.submission_type]}</Label>
             <Textarea id="d-notes" rows={3} value={doc.type_notes} onChange={(e) => onChange({ type_notes: e.target.value })} />
           </div>
-          <AnswerKey notes={doc.grader_notes ?? ''} questions={doc.questions.length} readOnly={readOnly} onChange={(v) => onChange({ grader_notes: v })} />
+          <AnswerKey notes={doc.grader_notes ?? ''} summary={answerKeySummary(doc)} readOnly={readOnly} onChange={(v) => onChange({ grader_notes: v })} />
         </div>
 
         <Block

@@ -235,7 +235,7 @@ test('#11 #13 #15 result header and skills: one "Released", the checks line, "Vi
   await expect(page.getByText(/see why below/)).toHaveCount(0)
   // Rubric level: the output skill says what the code counted; a level only when one equals the mark.
   const skill = page.locator(`#skill-${first.id}`)
-  await expect(skill.getByTestId('level-line')).toContainText('1 of 3 answers matched.')
+  await expect(skill.getByTestId('level-line')).toContainText('1 of 3 outputs matched.')
   await expect(skill.getByTestId('level-line')).not.toContainText('This falls in')
   const full = fx.rubric[1] as { id: string; name: string; max_marks: number }
   await expect(page.locator(`#skill-${full.id}`).getByTestId('level-line')).toContainText(`This falls in the Full level, worth ${full.max_marks} of ${full.max_marks} marks.`)

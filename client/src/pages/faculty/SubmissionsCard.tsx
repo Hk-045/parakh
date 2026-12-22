@@ -34,6 +34,7 @@ interface Row {
   release_at: string | null;
   confidence: "high" | "medium" | "low" | null;
   confidence_reasons: string[] | null;
+  less_sure?: string[] | null;
   flags: { type: string; detail: string }[];
   injection: { at: string } | null;
   bucket: "ready" | "closer_look" | null;
@@ -58,8 +59,8 @@ function attentionReason(r: Row): string | null {
   if (r.bucket !== "closer_look") return null;
   if (r.status && MANUAL.includes(r.status)) return r.manual_review_reason ?? "There is no AI draft: mark it yourself";
   return (
-    needsReviewReason({ flags: r.flags ?? [], injection: r.injection, confidence: r.confidence, reasons: r.confidence_reasons }) ??
-    (r.confidence === "medium" ? "Medium confidence: check it, then release it on its own" : "Check it, then release it on its own")
+    needsReviewReason({ flags: r.flags ?? [], injection: r.injection, confidence: r.confidence, reasons: r.confidence_reasons, lessSure: r.less_sure }) ??
+    "Check it, then release it on its own"
   );
 }
 

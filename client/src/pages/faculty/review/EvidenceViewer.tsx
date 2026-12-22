@@ -72,7 +72,7 @@ export default function EvidenceViewer({ viewer, detail, focus }: { viewer: View
     <div className="flex flex-col gap-5">
       {viewer.kind === 'files' && <FilesViewer viewer={viewer} focus={focus} report={detail?.static_check ?? null} />}
       {viewer.kind === 'notebook' && <NotebookViewer viewer={viewer} focus={focus} report={detail?.static_check ?? null} />}
-      {viewer.kind === 'sql' && <SqlViewer viewer={viewer} focus={focus} checks={detail?.sql_check?.results ?? []} />}
+      {viewer.kind === 'sql' && <SqlViewer viewer={viewer} focus={focus} checks={detail?.sql_check?.results ?? []} typedIn={detail?.sql_check?.typed_in ?? []} />}
       {viewer.kind === 'excel' && <ExcelViewer viewer={viewer} focus={focus} />}
       {viewer.kind === 'pages' && <PagesViewer pages={detail?.pages ?? []} insights={viewer.insights} focus={focus} />}
       {viewer.kind === 'none' && (
@@ -286,9 +286,10 @@ function SqlText({ text }: { text: string }) {
   )
 }
 
-const QUESTION_KIND = (c?: QuestionCheck): VerifyKind => (!c ? 'info' : c.status === 'match' ? 'passed' : c.status === 'empty' ? 'not_run' : 'failed')
+// Round 14.2 #1: a matching output whose answer looks typed in (no credit) gets a warning, not a green tick.
+const QUESTION_KIND = (c?: QuestionCheck, typed?: boolean): VerifyKind => (!c ? 'info' : typed ? 'warning' : c.status === 'match' ? 'passed' : c.status === 'empty' ? 'not_run' : 'failed')
 
-function SqlViewer({ viewer, focus, checks }: { viewer: Extract<Viewer, { kind: 'sql' }>; focus: Focus; checks: QuestionCheck[] }) {
+function SqlViewer({ viewer, focus, checks, typedIn = [] }: { viewer: Extract<Viewer, { kind: 'sql' }>; focus: Focus; checks: QuestionCheck[]; typedIn?: string[] }) {
   const firstWrong = checks.find((c) => c.status !== 'match')?.label
   const [label, setLabel] = useState<string>(firstWrong ?? viewer.questions[0]?.label ?? '')
   useEffect(() => {
@@ -310,7 +311,11 @@ function SqlViewer({ viewer, focus, checks }: { viewer: Extract<Viewer, { kind: 
               onClick={() => setLabel(x.label)}
               className={cn('rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', x.label === label && 'ring-2 ring-primary/50')}
             >
-              <VerifyChip label={`${x.label}${!ck || ck.status === 'match' ? '' : ` ${chipText(ck.chip)}`}`} kind={QUESTION_KIND(ck)} className="cursor-pointer" />
+              <VerifyChip
+                label={`${x.label}${typedIn.includes(x.label) ? ' typed in' : !ck || ck.status === 'match' ? '' : ` ${chipText(ck.chip)}`}`}
+                kind={QUESTION_KIND(ck, typedIn.includes(x.label))}
+                className="cursor-pointer"
+              />
             </button>
           )
         })}

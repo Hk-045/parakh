@@ -42,6 +42,7 @@ interface QueueItem {
   release_at?: string | null
   manual_review_reason?: string | null
   confidence_reasons?: string[]
+  less_sure?: string[]
   /** Round 12B #9: an earlier submission of this student was already reviewed; that review isn't applied to this one. */
   resubmitted_after_review?: boolean
   /** Round 14 B4: "Inactive student" / "No longer in this batch" (label only) */
@@ -449,8 +450,8 @@ function QueuePanel({
             r.bucket === 'closer_look'
               ? r.status === 'needs_manual_review' || r.status === 'manual_review'
                 ? (r.manual_review_reason ?? 'There is no AI draft: mark it yourself')
-                : (needsReviewReason({ flags: r.flags, injection: r.injection, confidence: r.confidence, reasons: r.confidence_reasons }) ??
-                  (r.confidence === 'medium' ? 'Medium confidence: check it, then release it on its own' : 'Check it, then release it on its own'))
+                : (needsReviewReason({ flags: r.flags, injection: r.injection, confidence: r.confidence, reasons: r.confidence_reasons, lessSure: r.less_sure }) ??
+                  'Check it, then release it on its own')
               : null
           const total = r.total_final ?? r.total_ai
           const active = r.id === selected

@@ -467,6 +467,8 @@ facultyRouter.get('/faculty/assignments/:id/submissions', async (req, res) => {
             e.total_ai::float as total_ai, e.total_final::float as total_final, e.reviewed_at, e.released_at, e.release_at,
             e.confidence, coalesce(e.flags, '[]'::jsonb) as flags, (e.ai_result is not null) as has_ai,
             coalesce(e.ai_result->'confidence_reasons', '[]'::jsonb) as confidence_reasons,
+            -- Round 14.2 #6: the skills the AI was less sure about (the medium-confidence reason names them)
+            (select coalesce(jsonb_agg(c->>'name'), '[]'::jsonb) from jsonb_array_elements(coalesce(e.ai_result->'criteria', '[]'::jsonb)) c where c->>'confidence' in ('medium', 'low')) as less_sure,
             (select json_build_object('at', i->>'at')
                from public.evidence_bundles ib, jsonb_array_elements(coalesce(ib.checks->'safety'->'injection', '[]'::jsonb)) i
               where ib.submission_id = s.id limit 1) as injection

@@ -144,6 +144,10 @@ export interface StudentStory {
   positive?: boolean;
   /** assignment keys whose draft stays waiting for faculty review (never released by the seed) */
   hold?: string[];
+  /** Round 14.2 #4a: assignment keys where the faculty review is light: one skill, half a mark, with a specific note */
+  lightReview?: string[];
+  /** Round 14.2 #4c: assignment key → the manual-review reason shown instead of the recorded one */
+  manualReason?: Record<string, string>;
 }
 
 export const STORIES: Record<string, StudentStory> = {
@@ -156,7 +160,7 @@ export const STORIES: Record<string, StudentStory> = {
   // waits as an AI draft in Adfar's queue; the RAG chatbot is left open.
   Arman: { positive: true, answers: { code: 'code-ok', fsd: 'fsd-lite', rag: 'none' }, hold: ['fsd'] },
   // Riya (student3, DA): a mid student; the SQL practice is open for her too.
-  'Riya Sharma': { level: 'mid', answers: { excel: 'excel-good', dash: 'dash-mistakes', sql: 'none' } },
+  'Riya Sharma': { level: 'mid', answers: { excel: 'excel-good', dash: 'dash-mistakes', sql: 'none' }, lightReview: ['sqlq'] },
   // The one prompt-injection flag (FSD, Adfar's queue).
   'Kabir Sethi': { level: 'mid', answers: { fsd: 'fsd-flagged', excel: 'excel-typed', dash: 'dash-good', sql: 'none', rag: 'none' }, early: { fsd: 1.2 } },
   // Submitted the wrong repo (a PDF chatbot for the task manager): off-topic, 0 marks, Adfar decides.
@@ -171,7 +175,10 @@ export const STORIES: Record<string, StudentStory> = {
   // Pipeline stories in Neha's queue: one notebook uploaded without running it (low confidence, top of the queue)
   // and one whose stored file could not be read (manual review).
   'Imran Qureshi': { level: 'mid', answers: { nb: 'nb-not-run' }, early: { nb: 1.2 } },
-  'Abhishek Mohanty': { level: 'mid', answers: { nb: 'nb-manual' }, late: { nb: 0 } },
+  'Abhishek Mohanty': {
+    level: 'mid', answers: { nb: 'nb-manual' }, late: { nb: 0 },
+    manualReason: { nb: "The notebook file is damaged, so it couldn't be opened after 3 tries." },
+  },
   // Code zip with a committed (fake) key and .env.
   'Pranav Goswami': { level: 'weak', answers: { code: 'code-secrets' } },
   // Concerns (fictional students): resolved with a change, resolved with marks kept, and one open.

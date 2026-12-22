@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 export default function SettingsPage() {
   const [confirmReset, setConfirmReset] = useState(false)
   const reset = useApiMutation({
-    fn: () => api<ResetSummary>('/admin/reset-demo', { method: 'POST' }),
+    fn: () => api<ResetSummary>('/admin/reset-demo', { method: 'POST', body: JSON.stringify({ confirm: 'RESET' }) }),
     success: (s) => `Demo data restored: ${s.cohorts} batches, ${s.students} students, ${s.story.submissions} submissions.`,
     invalidate: [['admin'], ['me']],
   })
@@ -44,6 +44,7 @@ export default function SettingsPage() {
         description="Demo batches, demo users and everything they created go back to the starting state. Real users and their data are not touched."
         confirmLabel="Reset demo data"
         destructive
+        typeToConfirm="RESET"
         busyText="Resetting demo data… this takes about a minute."
         onConfirm={() => reset.mutateAsync(undefined)}
       />

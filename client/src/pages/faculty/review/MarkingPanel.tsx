@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { outputsMatchText, typedInLine } from '@/lib/typedIn'
 import { CalendarClock, Eye, Info, Loader2, MoreHorizontal, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -214,7 +215,14 @@ export default function MarkingPanel({
   const t = totals(data, marking)
   const safety = detail?.safety_check
   const reviewReason = ai
-    ? needsReviewReason({ flags: ai.flags, injection: safety?.injection[0] ?? null, secrets: safety?.secrets ?? null, confidence: ai.confidence, reasons: ai.confidence_reasons })
+    ? needsReviewReason({
+        flags: ai.flags,
+        injection: safety?.injection[0] ?? null,
+        secrets: safety?.secrets ?? null,
+        confidence: ai.confidence,
+        reasons: ai.confidence_reasons,
+        lessSure: (ai.criteria ?? []).filter((c) => c.confidence !== 'high').map((c) => c.name),
+      })
     : null
   const disagree = (ai?.flags ?? []).filter((f) => f.type === 'ai_code_disagree' && !(reviewReason && sameText(f.detail, reviewReason)))
   const offTopic = ai?.relevance === 'off_topic'
@@ -921,7 +929,11 @@ function EarlierReviewNote({ r, rubric }: { r: EarlierReview; rubric: RubricRow[
 /** The code check's own result, kept apart from confidence. */
 function codeFact(d: Detail | undefined): string | null {
   if (!d) return null
-  if (d.sql_check) return `${d.sql_check.matched} of ${d.sql_check.total} answers correct (checked by running them).`
+  if (d.sql_check) {
+    // Round 14.2 #1: outputs match (a fact of code); answers the AI found typed in are said next to it.
+    const typed = d.sql_check.typed_in ?? []
+    return `${outputsMatchText(d.sql_check.matched, d.sql_check.total)} (checked by running them).${typed.length ? ` ${typedInLine(typed)}` : ''}`
+  }
   const cross = d.evaluation?.ai_result?.cross_check
   if (cross?.total) return `${cross.matched} of ${cross.total} dashboard numbers match the data (checked by code).`
   if (d.excel_check?.total) return `${d.excel_check.passed} of ${d.excel_check.total} workbook checks passed (checked by code).`

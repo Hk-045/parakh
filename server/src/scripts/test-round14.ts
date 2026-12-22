@@ -436,5 +436,67 @@ type Ai = import('../engines/evaluate/schema.js').AiEvaluation;
   check('14.1 #5: the seed writes checks without the hash even if a fixture is re-recorded', !('hash' in stripped) && stripped.sql.matched === 1, stripped);
 }
 
+// ================================================================ Round 14.2
+{
+  const { typedInMatches, typedInLine, typedInFlag, withTypedInFlag } = await import('../lib/typedIn.js');
+  const { queueRank, queueBucket } = await import('../routes/review.js');
+  const { resetConfirmed } = await import('../routes/admin.js');
+  const { facultyNote, lightenReview } = await import('../seed/replay.js');
+  const { STORIES } = await import('../seed/plan.js');
+
+  // #1 typed-in answers whose outputs match
+  const results = [1, 2, 3, 4, 5].map((n) => ({ label: `Q${n}`, status: 'match' }));
+  const criteria = [
+    { marks: 2, max_marks: 4, reason: 'Q1, Q3 and Q4 compute the answer. Q2 and Q5 hard-code the expected customer names in the WHERE clause instead of deriving them, so they earn no credit.', lost_because: '' },
+    { marks: 2, max_marks: 2, reason: 'Joins are right.', lost_because: '' },
+  ];
+  const typed = typedInMatches(criteria, results);
+  check('14.2 #1: Q2 and Q5 (matching, but typed in per the AI) are named', JSON.stringify(typed) === '["Q2","Q5"]', typed);
+  check('14.2 #1: the summary line', typedInLine(typed) === 'Q2 and Q5 match, but the answers look typed in, so they earned no credit.', typedInLine(typed));
+  check('14.2 #1: no typed-in words → nothing named', typedInMatches([{ marks: 3, max_marks: 4, reason: 'Q2 misses the 2024 filter.' }], results).length === 0);
+  check('14.2 #1: "no values are hard-coded in Q2" does not count', typedInMatches([{ marks: 3, max_marks: 4, reason: 'No values are hard-coded in Q2; Q4 misses a filter.' }], results).length === 0);
+  check('14.2 #1: a full-marks criterion never names a question', typedInMatches([{ marks: 4, max_marks: 4, reason: 'Q2 hard-codes nothing; well done.' }], results).length === 0);
+  const flag = typedInFlag(typed);
+  check('14.2 #1: reuses the hardcoded-output flag, reason "Outputs match, but Q2 and Q5 look typed in"', flag.type === 'hardcoded_output' && flag.detail.startsWith('Outputs match, but Q2 and Q5 look typed in'), flag);
+  const row = { status: 'ai_draft_ready', confidence: 'high', has_ai: true, scheduled: false, injection: false, flags: withTypedInFlag([], criteria, results) };
+  check('14.2 #1: a stored high-confidence draft with typed-in answers goes to "Needs a closer look" (not bulk release)', queueBucket(row as never) === 'closer_look', queueBucket(row as never));
+  check('14.2 #1: the flag is added once', withTypedInFlag(row.flags, criteria, results).length === 1);
+  const pp = postprocess({
+    ai: { relevance: 'relevant', relevance_note: '', requirements: [], criteria: [{ criterion_id: 'c', marks: 2, max_marks: 4, reason: criteria[0].reason, lost_because: 'Q2 and Q5 are hard-coded.', evidence: [{ question: 'Q2' }], confidence: 'high' }], total: 2, strengths: [], improvements: [], confidence: 'high', flags: [] },
+    rubric: [{ id: 'c', name: 'Query correctness', description: 'Correct results.', max_marks: 4, levels: [] }],
+    index: { files: {}, questions: ['Q1', 'Q2', 'Q3', 'Q4', 'Q5'], sheets: {}, pages: 0, samples: 0 }, latePenaltyPct: 0, engineRan: true, fallbackUsed: false, cutRatio: 0,
+    questionStatus: { Q1: 'match', Q2: 'match', Q3: 'match', Q4: 'match', Q5: 'match' },
+  } as never);
+  check('14.2 #1: new evaluations carry the flag (and are not high confidence)', pp.flags.some((f) => f.type === 'hardcoded_output' && f.detail.startsWith('Outputs match')) && pp.confidence !== 'high', [pp.flags, pp.confidence]);
+
+  // #3 reset needs the typed word on the server too
+  check('14.2 #3: reset refused without { confirm: "RESET" }', !resetConfirmed(undefined) && !resetConfirmed({}) && !resetConfirmed({ confirm: 'reset' }) && resetConfirmed({ confirm: 'RESET' }));
+
+  // #4 seed: specific, distinct notes; Riya light review; Abhishek's reason and place
+  const used = new Set<string>();
+  const n1 = facultyNote(false, 0.5, [{ question: 'Q3' }], 'Took off {amount} more: {where} is the core of this skill and it is not fully right.', used);
+  const n2 = facultyNote(false, 0.5, [{ question: 'Q4' }], 'Took off {amount} more: {where} is the core of this skill and it is not fully right.', used);
+  check('14.2 #4b: two notes on one result never repeat, and name the place', n1 !== n2 && n1.includes('Q3') && n2.includes('Q4') && !/Stricter than the AI/.test(n1 + n2), [n1, n2]);
+  check('14.2 #4b: the amount reads right', facultyNote(true, 1, [{ sheet: 'Sales', cell: 'E2' }], '', new Set()).includes('a mark') && facultyNote(true, 1, [{ sheet: 'Sales', cell: 'E2' }], '', new Set()).includes('Sales!E2'));
+  const heavy = {
+    criteria: [
+      { marks: 1.5, ai_marks: 2.5, max_marks: 4, edited: true, faculty_note: 'x', evidence: [{ question: 'Q2' }] },
+      { marks: 0.5, ai_marks: 1, max_marks: 2, edited: true, faculty_note: 'x', evidence: [{ question: 'Q2' }] },
+      { marks: 2, ai_marks: 2, max_marks: 2, edited: false, faculty_note: '', evidence: [] },
+    ],
+    edits: 2, total: 4,
+  };
+  const light = lightenReview(heavy);
+  check('14.2 #4a: light review = AI marks except one skill, half a mark, specific note', light.edits === 1 && light.criteria[0].marks === 2 && light.criteria[1].marks === 1 && light.criteria[0].faculty_note.includes('Q2') && light.total === 5, light);
+  check('14.2 #4a: Riya\'s SQL check-in is a light review; Harish untouched (positive, no edits)', !!STORIES['Riya Sharma'].lightReview?.includes('sqlq') && !!STORIES['Harish Kumar'].positive && !STORIES['Harish Kumar'].lightReview);
+  check('14.2 #4c: Abhishek\'s reason is about the file', STORIES['Abhishek Mohanty'].manualReason?.nb === "The notebook file is damaged, so it couldn't be opened after 3 tries.");
+  const manualFile = queueRank({ status: 'needs_manual_review', confidence: null, flags: [], manual_review_reason: STORIES['Abhishek Mohanty'].manualReason!.nb });
+  const ours = queueRank({ status: 'needs_manual_review', confidence: null, flags: [], manual_review_reason: "We couldn't read this submission after 3 tries because of a problem on our side." });
+  const medium = queueRank({ status: 'ai_draft_ready', confidence: 'medium', flags: [] });
+  const high = queueRank({ status: 'ai_draft_ready', confidence: 'high', flags: [] });
+  check('14.2 #4c: a damaged student file sorts last among "closer look" rows (after medium, before ready); our failures stay near the top', manualFile > medium && manualFile < high && ours < medium, [ours, medium, manualFile, high]);
+  check('14.2 #4c: bucket unchanged (still "Needs a closer look", so counts stay 5 ready / 4 closer look)', queueBucket({ status: 'needs_manual_review', confidence: null, flags: [], has_ai: false, scheduled: false, injection: false } as never) === 'closer_look');
+}
+
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

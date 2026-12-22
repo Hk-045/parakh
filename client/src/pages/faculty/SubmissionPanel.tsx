@@ -191,6 +191,8 @@ export function needsReviewReason(x: {
   secrets?: { label: string; at: string }[] | null
   confidence?: 'high' | 'medium' | 'low' | null
   reasons?: string[] | null
+  /** Round 14.2 #6: skills the AI marked with less than high confidence */
+  lessSure?: string[] | null
 }): string | null {
   const place = (at: string) => at.replace(/^(.+?) line (\d+)$/, '$1, line $2').replace(/^(.+?):(\d+)$/, '$1, line $2')
   const first = (t: string) => t.split(/(?<=[.!?])\s/)[0].replace(/[.\s]+$/, '')
@@ -204,6 +206,9 @@ export function needsReviewReason(x: {
       // Round 14.1: the whole same-file message, once (the flag list below then does not repeat it).
       case 'same_file':
         return f.detail.replace(/[.\s]+$/, '')
+      // Round 14.2 #1: typed-in answers whose outputs match, said once (whole message).
+      case 'hardcoded_output':
+        return f.detail.startsWith('Outputs match, but') ? f.detail.replace(/[.\s]+$/, '') : first(f.detail)
       case 'ungrounded_claim':
         return `A quote the AI cites wasn't found in the work${f.detail.match(/: "([^"]+)"/) ? ` (${f.detail.match(/: "([^"]+)"/)![1]})` : ''}`
       default:
@@ -220,8 +225,16 @@ export function needsReviewReason(x: {
       return r.charAt(0).toUpperCase() + r.slice(1)
     }
     if (x.confidence === 'low') return 'The AI draft is not sure about at least one skill'
+    if (x.confidence === 'medium') return lessSureText(x.lessSure)
   }
   return null
+}
+
+/** Round 14.2 #6: the medium-confidence reason when the draft gives no other: "The AI was less sure about Joins. Check it before releasing." */
+export function lessSureText(skills?: string[] | null): string {
+  const xs = [...new Set((skills ?? []).filter(Boolean))]
+  const what = !xs.length ? 'some skills' : xs.length < 2 ? xs[0] : xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`
+  return `The AI was less sure about ${what}. Check it before releasing.`
 }
 
 /** "src/app.js:12-18", "Q2", "Sales!B7", "page 2", "sample 1" */
@@ -455,6 +468,8 @@ export interface SqlCheck {
   total: number
   matched: number
   results: QuestionCheck[]
+  /** Round 14.2 #1: outputs that match but earned no credit (answers look typed in) */
+  typed_in?: string[]
 }
 
 type ExcelStatus = 'pass' | 'warn' | 'fail' | 'skipped'

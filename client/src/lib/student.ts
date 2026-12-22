@@ -192,7 +192,7 @@ export interface StudentResult {
   note_to_student: string | null
   /** Only when at least 5 results in the cohort are released */
   cohort_average: number | null
-  sql: { total: number; matched: number; expected_visible: boolean; results: StudentSqlResult[] } | null
+  sql: { total: number; matched: number; expected_visible: boolean; results: StudentSqlResult[]; typed_in?: string[] } | null
   checks: ResultCheck[] | null
   checks_title: string | null
   /** Round 13 #9b: what the engine did ("We inspected your code and saved outputs. Parakh did not rerun the notebook.") */

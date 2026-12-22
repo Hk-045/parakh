@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { typedInMatches } from '../lib/typedIn.js';
 import { hideTest } from '../lib/testData.js';
 import { answerSecrets, guardDeep, hideAnswers, type ProtectSource } from '../lib/answer-guard.js';
 import { hedgeSampleClaims, isSampleCriterion, presentUncheckedSamples, samplesWereUnchecked } from '../engines/evaluate/samples.js';
@@ -671,6 +672,8 @@ export function studentResultView(o: {
     ? {
         total: checks.sql.total,
         matched: checks.sql.matched,
+        // Round 14.2 #1: outputs that match but earned no credit because the answers look typed in (released marks).
+        typed_in: typedInMatches(f.criteria, checks.sql.results),
         expected_visible: afterDeadline,
         results: (checks.sql.results as any[]).map((r) => ({
           label: r.label,
@@ -755,7 +758,7 @@ export function studentResultView(o: {
       // Round 12D #15: the rubric's own levels (descriptions guarded like any text before the deadline), and, for the
       // one skill that marks SQL outputs, the count the code produced. Nothing is recalculated here.
       levels: levelsOf(o.rubric, c.criterion_id, guard),
-      basis: outputSkill && outputSkill === c.criterion_id && checks.sql ? { matched: Number(checks.sql.matched), total: Number(checks.sql.total), noun: 'answers' } : null,
+      basis: outputSkill && outputSkill === c.criterion_id && checks.sql ? { matched: Number(checks.sql.matched), total: Number(checks.sql.total), noun: 'outputs' } : null,
     })),
     concerns_open: open,
     concern_min_chars: MIN_CONCERN_CHARS,

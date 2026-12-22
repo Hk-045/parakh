@@ -18,6 +18,8 @@ export function checksSummary(r: Pick<StudentResult, 'sql' | 'checks' | 'checks_
       what: empty ? `${n(r.sql.total, 'question', 'questions')} · ${r.sql.total - empty} answered` : `${n(r.sql.total, 'query', 'queries')} run by code`,
       parts: [
         { text: `${r.sql.matched} matched`, tone: 'ok' as const },
+        // Round 14.2 #1: matched, but no credit (the answers look typed in)
+        ...(r.sql.typed_in?.length ? [{ text: `${r.sql.typed_in.length} ${r.sql.typed_in.length === 1 ? 'looks' : 'look'} typed in`, tone: 'warn' as const }] : []),
         ...(wrong ? [{ text: `${wrong} ${wrong === 1 ? 'needs' : 'need'} attention`, tone: 'warn' as const }] : []),
         ...(empty ? [{ text: `${empty} not answered`, tone: 'muted' as const }] : []),
       ],

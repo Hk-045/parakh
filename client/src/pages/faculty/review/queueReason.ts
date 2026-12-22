@@ -1,4 +1,5 @@
 import { flagReason } from '../SubmissionPanel'
+import { TYPED_IN_PREFIX, typedInReason } from '@/lib/typedIn'
 
 /** What the reason reads from a waiting submission (a queue row, or a row the bulk-release preview left behind). */
 export interface ReasonRow {
@@ -19,6 +20,9 @@ export function closerLookReason(r: ReasonRow): { label: string; tone: 'warning'
   if (r.flags.some((f) => f.type === 'off_topic')) return { label: r.status === 'reviewed' ? 'Off-topic · release on its own' : 'Off-topic · needs manual review', tone: 'warning' }
   if (r.injection || r.flags.some((f) => f.type === 'prompt_injection')) return { label: 'Flagged: hidden instruction', tone: 'warning' }
   // Every flag says why; the most telling one goes on the badge.
+  // Round 14.2 #1: "Outputs match, but Q2 and Q5 look typed in"
+  const typed = r.flags.find((f) => f.type === 'hardcoded_output' && f.detail.startsWith(TYPED_IN_PREFIX))
+  if (typed && !r.flags.some((f) => f.type === 'ai_code_disagree')) return { label: typedInReason(typed.detail), tone: 'warning' }
   const first = r.flags.find((f) => f.type === 'ai_code_disagree') ?? r.flags.find((f) => f.type !== 'partial_match')
   if (first) return { label: `Flagged: ${flagReason(first)}`, tone: 'warning' }
   if (r.flags.some((f) => f.type === 'partial_match')) return { label: 'Partial match', tone: 'warning' }

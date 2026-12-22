@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { withTypedInFlag } from '../lib/typedIn.js';
 import { hideTest } from '../lib/testData.js';
 import { FAILED_STATUSES, REVIEWABLE_STATUSES, WAITING_STATUSES } from '../lib/status.js';
 import type { PoolClient } from 'pg';
@@ -45,10 +46,15 @@ const CONFIDENCE_RANK: Record<string, number> = { low: 1, medium: 2, high: 3 };
  */
 export const blockingFlags = (flags: unknown[] | null) => ((flags ?? []) as { type?: string }[]).filter((f) => f?.type !== 'partial_match');
 
-export function queueRank(r: { status: string; confidence: string | null; flags: unknown[] | null }): number {
+const STUDENT_FILE_PROBLEM = /\bfile is damaged\b|\bcouldn't be opened\b|\bcould not be opened\b/i;
+export function queueRank(r: { status: string; confidence: string | null; flags: unknown[] | null; manual_review_reason?: string | null }): number {
   if (!TO_REVIEW.includes(r.status)) return 9;
   if (blockingFlags(r.flags).length) return 0;
-  if (r.status === 'needs_manual_review' || r.status === 'manual_review') return 1;
+  if (r.status === 'needs_manual_review' || r.status === 'manual_review') {
+    // Round 14.2 #4c: a file the student must fix (damaged, can't be opened) waits at the end of "Needs a closer look";
+    // a failure on our side stays near the top.
+    return STUDENT_FILE_PROBLEM.test(r.manual_review_reason ?? '') ? 2.5 : 1;
+  }
   return CONFIDENCE_RANK[r.confidence ?? 'low'] ?? 1;
 }
 
@@ -91,6 +97,21 @@ const STUDENT_NOTE = `case
     when exists (select 1 from public.profiles np where np.id = s.student_id and np.deactivated_at is not null) then 'Inactive student'
     when s.cohort_id is not null and not exists (select 1 from public.cohort_students ncs where ncs.cohort_id = s.cohort_id and ncs.student_id = s.student_id and ncs.removed_at is null) then 'No longer in this batch'
   end`;
+
+/**
+ * Round 14.2 #1: SQL outputs that match but whose answers the AI found typed in get the hardcoded-output flag at read
+ * time too (results stored before the rule), so the queue and bulk release treat them like any flagged draft.
+ * The marks the flag reads are the faculty's when saved, else the AI's: a faculty member who gave credit clears it.
+ */
+const TYPED_COLS = `coalesce(e.final_result->'criteria', e.ai_result->'criteria') as typed_criteria, b.checks->'sql'->'results' as sql_results`;
+function typedInShown(ai: any, final: any, checks: any) {
+  if (!ai || !checks?.sql) return ai;
+  return { ...ai, flags: withTypedInFlag(ai.flags, (final ?? ai).criteria, checks.sql.results) };
+}
+function withTypedIn(r: any): any {
+  const { typed_criteria, sql_results, ...rest } = r;
+  return { ...rest, flags: withTypedInFlag(r.flags, typed_criteria, sql_results) };
+}
 
 async function submissionForReview(req: Request, id: string) {
   if (!isUuid(id)) throw new HttpError(404, "This submission isn't available, or you don't have access.");
@@ -162,9 +183,11 @@ reviewRouter.get('/faculty/review/assignments/:id/queue', async (req, res) => {
             p.name as student_name, c.name as cohort_name,
             e.confidence, e.flags, e.total_ai::float as total_ai, e.total_final::float as total_final, e.reviewed_at, e.released_at,
             e.release_at, (e.ai_result is not null) as has_ai, coalesce(e.ai_result->'confidence_reasons', '[]'::jsonb) as confidence_reasons,
+            -- Round 14.2 #6: the skills the AI was less sure about (the medium-confidence reason names them)
+            (select coalesce(jsonb_agg(c->>'name'), '[]'::jsonb) from jsonb_array_elements(coalesce(e.ai_result->'criteria', '[]'::jsonb)) c where c->>'confidence' in ('medium', 'low')) as less_sure,
             (select json_build_object('at', i->>'at', 'snippet', i->>'snippet')
                from jsonb_array_elements(coalesce(b.checks->'safety'->'injection', '[]'::jsonb)) i limit 1) as injection,
-            exists (${EARLIER_REVIEW_WHERE}) as resubmitted_after_review, ${STUDENT_NOTE} as student_note
+            exists (${EARLIER_REVIEW_WHERE}) as resubmitted_after_review, ${STUDENT_NOTE} as student_note, ${TYPED_COLS}
        from public.submissions s
        join public.profiles p on p.id = s.student_id
        left join public.cohorts c on c.id = s.cohort_id
@@ -174,6 +197,7 @@ reviewRouter.get('/faculty/review/assignments/:id/queue', async (req, res) => {
     [a.id, IN_QUEUE, cohortIds],
   );
   const items = rows
+    .map(withTypedIn)
     .map((r) => ({
       ...r,
       // Round 12B #3: the bucket comes from the bulk-release rule itself (full flag list, before the 3-flag cut below),
@@ -285,7 +309,7 @@ reviewRouter.get('/faculty/review/:id', async (req, res) => {
           evaluation_id: r.id,
           version: r.review_version,
           // Round 12D #5: samples without their PDF read the same in every stored result (words only).
-          ai_result: shownResult(samplesWereUnchecked(r.ai_result) ? presentUncheckedSamples(r.ai_result, s.sample_outputs, isSampleCriterion) : r.ai_result, r.checks),
+          ai_result: typedInShown(shownResult(samplesWereUnchecked(r.ai_result) ? presentUncheckedSamples(r.ai_result, s.sample_outputs, isSampleCriterion) : r.ai_result, r.checks), r.final_result, r.checks),
           final_result: shownResult(r.final_result && samplesWereUnchecked(r.ai_result) ? presentUncheckedSamples(r.final_result, s.sample_outputs, isSampleCriterion, r.ai_result) : r.final_result, r.checks),
           reviewed_at: r.reviewed_at,
           reviewed_by_name: r.reviewed_by_name,
@@ -926,7 +950,7 @@ async function bulkPlan(req: Request, assignmentId: string, mode: BulkMode) {
   const { a, cohortIds } = await assignmentForReview(req, assignmentId);
   const { rows } = await pool.query(
     `select s.id, s.status, e.confidence, e.flags, (e.ai_result is not null) as has_ai, (e.release_at is not null) as scheduled,
-            exists (select 1 from jsonb_array_elements(coalesce(b.checks->'safety'->'injection', '[]'::jsonb))) as injection
+            exists (select 1 from jsonb_array_elements(coalesce(b.checks->'safety'->'injection', '[]'::jsonb))) as injection, ${TYPED_COLS}
        from public.submissions s
        left join public.evaluations e on e.submission_id = s.id
        left join public.evidence_bundles b on b.submission_id = s.id
@@ -938,7 +962,7 @@ async function bulkPlan(req: Request, assignmentId: string, mode: BulkMode) {
   // Round 12C: the rows that need a person (the queue's "Needs a closer look" bucket), with exactly the fields the
   // queue's badge reads, so the confirm dialog names them with the queue's own labels (client: queueReason.ts).
   const behind: { status: string; confidence: string | null; flags: { type: string; detail: string }[]; injection: boolean }[] = [];
-  for (const r of rows) {
+  for (const r of rows.map(withTypedIn)) {
     const d = bulkDecision(r, mode);
     if (d === 'ok') ids.push(r.id);
     else if (d) skipped[d]++;

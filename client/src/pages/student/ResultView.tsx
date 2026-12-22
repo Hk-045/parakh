@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { outputsMatchText, typedInLine } from '@/lib/typedIn'
 import { reasonHeadline } from '@/lib/sentence'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -491,9 +492,14 @@ function SqlResults({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-[15px] font-semibold">Your queries, run by code</h2>
         <span className="text-meta tabular-nums">
-          {sql.matched} of {sql.total} match the expected output
+          {outputsMatchText(sql.matched, sql.total)}
         </span>
       </div>
+      {!!sql.typed_in?.length && (
+        <p className="text-[13px] text-status-warning-fg" data-testid="sql-typed-in">
+          {typedInLine(sql.typed_in)}
+        </p>
+      )}
       <BackLink back={back} onBack={onBack} />
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Questions">
         {sql.results.map((q) => (
@@ -504,12 +510,12 @@ function SqlResults({
             id={`sql-tab-${q.label}`}
             aria-controls="sql-panel"
             aria-label={q.label}
-            title={q.status === 'match' ? 'Matches the expected output' : q.status === 'empty' ? 'Not answered' : 'Does not match the expected output'}
+            title={sql.typed_in?.includes(q.label) ? 'Matches, but the answer looks typed in' : q.status === 'match' ? 'Matches the expected output' : q.status === 'empty' ? 'Not answered' : 'Does not match the expected output'}
             aria-selected={open === q.label}
             onClick={() => setOpen(q.label)}
             className={cn('rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', open === q.label && 'ring-2 ring-primary/40')}
           >
-            <VerifyChip label={q.label} kind={q.status === 'match' ? 'passed' : q.status === 'empty' ? 'not_run' : 'failed'} className="cursor-pointer" />
+            <VerifyChip label={q.label} kind={sql.typed_in?.includes(q.label) ? 'warning' : q.status === 'match' ? 'passed' : q.status === 'empty' ? 'not_run' : 'failed'} className="cursor-pointer" />
           </button>
         ))}
       </div>

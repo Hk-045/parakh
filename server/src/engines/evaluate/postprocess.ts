@@ -1,4 +1,5 @@
 import { ungroundedSqlClaims, type SqlAnswerFacts } from '../sql/facts.js';
+import { typedInMatches, typedInFlag, TYPED_IN_PREFIX } from '../../lib/typedIn.js';
 import type { AiEvaluation, Confidence, Evidence, FinalCriterion, Flag, StoredResult } from './schema.js';
 import { labelOverlap } from '../vision/crosscheck.js';
 import { categoryFor, type Category } from '../../lib/categories.js';
@@ -813,6 +814,11 @@ export function postprocess(input: PostprocessInput): StoredResult {
     flags.push({ type: 'off_topic', detail: `Off-topic submission: ${unprefixed(note, 'Off-topic submission') || "the work doesn't match the assignment"}`, source: 'code' });
   } else if (ai.relevance === 'partial') {
     flags.push({ type: 'partial_match', detail: `Partially matches the task: ${unprefixed(note, 'Partially matches the task') || 'parts of the work belong to a different task'}`, source: 'code' });
+  }
+  // Round 14.2 #1: outputs that match, but whose answers the AI found typed in (no credit): a closer look, not "correct".
+  if (input.questionStatus) {
+    const typedQs = typedInMatches(criteria, Object.entries(input.questionStatus).map(([label, status]) => ({ label, status })));
+    if (typedQs.length && !flags.some((f) => f.type === 'hardcoded_output' && f.detail.startsWith(TYPED_IN_PREFIX))) flags.push(typedInFlag(typedQs));
   }
   if (input.fallbackUsed) {
     confidence = 'low';

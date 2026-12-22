@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   Dialog,
   DialogContent,
@@ -27,16 +29,21 @@ interface Props {
   cancelFirst?: boolean
   /** Round 12B: the cancel button's words when "Cancel" would be unclear (e.g. "Keep editing"). Default "Cancel". */
   cancelLabel?: string
+  /** Round 14.2 #3: the confirm button works only after this exact word is typed (e.g. "RESET"). */
+  typeToConfirm?: string
 }
 
-export default function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, destructive, onConfirm, busyText, secondary, cancelFirst, cancelLabel = 'Cancel' }: Props) {
+export default function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, destructive, onConfirm, busyText, secondary, cancelFirst, cancelLabel = 'Cancel', typeToConfirm }: Props) {
   const [busy, setBusy] = useState<'main' | 'secondary' | null>(null)
+  const [typed, setTyped] = useState('')
+  const typedOk = !typeToConfirm || typed.trim() === typeToConfirm
 
   async function confirm(which: 'main' | 'secondary' = 'main') {
-    if (busy) return
+    if (busy || (which === 'main' && !typedOk)) return
     setBusy(which)
     try {
       await (which === 'main' ? onConfirm() : secondary!.onConfirm())
+      setTyped('')
       onOpenChange(false)
     } catch {
       // caller shows the error toast; keep the dialog open so the user can retry
@@ -46,12 +53,37 @@ export default function ConfirmDialog({ open, onOpenChange, title, description, 
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (busy) return
+        if (!o) setTyped('')
+        onOpenChange(o)
+      }}
+    >
       <DialogContent showCloseButton={false} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
+        {typeToConfirm && (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="type-to-confirm">
+              Type <span className="font-mono font-semibold">{typeToConfirm}</span> to confirm
+            </Label>
+            <Input
+              id="type-to-confirm"
+              value={typed}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={!!busy}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && typedOk) confirm('main')
+              }}
+            />
+          </div>
+        )}
         {busy && busyText && (
           <p className="flex items-center gap-2 text-sm font-medium" role="status">
             <Loader2 className="size-4 animate-spin" /> {busyText}
@@ -67,7 +99,7 @@ export default function ConfirmDialog({ open, onOpenChange, title, description, 
               {secondary.label}
             </Button>
           )}
-          <Button variant={destructive ? 'destructive' : 'default'} disabled={!!busy} onClick={() => confirm('main')}>
+          <Button variant={destructive ? 'destructive' : 'default'} disabled={!!busy || !typedOk} onClick={() => confirm('main')}>
             {busy === 'main' && <Loader2 className="size-4 animate-spin" />}
             {confirmLabel}
           </Button>

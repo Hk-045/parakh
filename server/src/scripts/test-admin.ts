@@ -79,7 +79,7 @@ async function main() {
   const headNoScope = await admin('POST', '/admin/users', { name: 'Head X', email: 'headx@parakh.demo', role: 'head' });
   check('Round 10: the retired head role is refused (400)', headNoScope.status === 400);
 
-  const reset = await admin('POST', '/admin/reset-demo');
+  const reset = await admin('POST', '/admin/reset-demo', { confirm: 'RESET' });
   check('reset demo data', reset.status === 200 && reset.body.extraDemoUsersRemoved === 1, JSON.stringify(reset.body));
   const after = await admin('GET', '/admin/cohorts');
   check('demo-created cohort removed by reset', after.body.length === 4 && !after.body.some((c: any) => c.id === cohortId));

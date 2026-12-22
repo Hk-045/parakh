@@ -306,7 +306,12 @@ adminRouter.post('/admin/users', async (req, res) => {
 // Reset demo data (only demo data; see seed.ts)
 // ---------------------------------------------------------------------------
 let resetRunning = false;
-adminRouter.post('/admin/reset-demo', async (_req, res) => {
+/** Round 14.2 #3: the reset runs only with the word typed in the dialog (also checked here, not only in the client). */
+export const RESET_WORD = 'RESET';
+export const resetConfirmed = (body: unknown) => !!body && typeof body === 'object' && (body as { confirm?: unknown }).confirm === RESET_WORD;
+
+adminRouter.post('/admin/reset-demo', async (req, res) => {
+  if (!resetConfirmed(req.body)) throw new HttpError(400, 'Type RESET to confirm the reset.');
   if (resetRunning) throw new HttpError(409, 'A reset is already running. Wait a few seconds.');
   resetRunning = true;
   try {
